@@ -46,7 +46,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | Command | Action |
 |---|---|
 | `/plan [off\|<message>]` | Enter Plan mode (optionally sending an initial prompt with attachments); `off` exits. |
-| `/btw <question>` | Ask a read-only side question against committed conversation context without polluting the main thread. |
+| `/btw <question>` (alias `/side`) | Ask a read-only side question against committed conversation context without polluting the main thread. |
 | `/queue` | Inspect, edit, reorder, promote to steer, or delete pending messages (`Alt+Q`). |
 | `/goal [<objective>\|edit <objective>\|pause\|resume\|clear]` | Set or manage a multi-turn session goal (`Alt+G` opens the panel). |
 | `/team [on\|off\|status]` | Toggle Agent Teams (`on`/`off`), open the interactive shared task board (`/team`), or print a Markdown summary (`/team status`). |

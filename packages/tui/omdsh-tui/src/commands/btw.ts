@@ -27,13 +27,13 @@ export const inject = ['commands', 'tui', 'omdshSession', 'omdshBtw']
  * so the reader watches it arrive where it will stay. Esc interrupts it the same
  * way it interrupts a turn.
  */
-export async function sideQuestion(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
+export async function sideQuestion(ctx: Context, invocation: CommandInvocation, commandName = 'btw'): Promise<CommandResult> {
   const parent = invocation.agent
   ctx.omdshSession.assertActive(parent)
   const question = invocation.rawInput.trim()
   // Nothing to ask yet, so say how: a prompt here would be a second way to ask
   // the same command, and the reader would have to learn both.
-  if (question === '') return { kind: 'error', text: 'Usage: /btw <your question>' }
+  if (question === '') return { kind: 'error', text: `Usage: /${commandName} <your question>` }
   const consult = (onUpdate: (text: string) => void, signal: AbortSignal) => ctx.omdshBtw.consult(
     parent, question, ctx.omdshSession.selection(parent), signal, onUpdate,
   ).then(reply => {
@@ -65,7 +65,11 @@ export async function sideQuestion(ctx: Context, invocation: CommandInvocation):
 
 export function apply(ctx: Context): void {
   const closing = new AbortController()
-  registerCommands(ctx, [{ name: 'btw', description: 'Ask a separate question from a fixed conversation snapshot', input: { hint: '[question]' },
-    handler: invocation => sideQuestion(ctx, { ...invocation, signal: AbortSignal.any([invocation.signal, closing.signal]) }) }], 'side-question command')
+  const handler = (commandName: string) => (invocation: CommandInvocation) =>
+    sideQuestion(ctx, { ...invocation, signal: AbortSignal.any([invocation.signal, closing.signal]) }, commandName)
+  registerCommands(ctx, [
+    { name: 'btw', description: 'Ask a separate question from a fixed conversation snapshot', input: { hint: '[question]' }, handler: handler('btw') },
+    { name: 'side', description: 'Alias for /btw — ask a separate question from a fixed conversation snapshot', input: { hint: '[question]' }, handler: handler('side') },
+  ], 'side-question command')
   ctx.effect(() => () => { closing.abort() })
 }

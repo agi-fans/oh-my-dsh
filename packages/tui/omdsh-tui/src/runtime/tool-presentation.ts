@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { TuiToolPresentation } from '../chrome/tool-renderers.ts'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
@@ -105,8 +105,27 @@ class HarnessToolPresentation implements ToolPresentationBridge {
     return records
   }
 
+  /**
+   * Look up the presenter definition for a tool name. Under a PTC root,
+   * `ctx.tools.get(name, agent)` exposes only `run_code`, so sub-dispatches
+   * (`tool/ptc-dispatch*`) fall back to the deployment's unscoped native root.
+   */
+  #definition(agent: Agent, name: string): ToolDefinition | undefined {
+    try {
+      const scoped = this.#ctx.tools.get(name, agent)
+      if (scoped !== undefined) return scoped
+    } catch {
+      // A scope without a mounted root throws TOOL_REGISTRY_UNAVAILABLE.
+    }
+    try {
+      return this.#ctx.tools.get(name)
+    } catch {
+      return undefined
+    }
+  }
+
   #presentCall(agent: Agent, name: string, args: unknown): ToolCallView | undefined {
-    const definition = this.#ctx.tools.get(name, agent)
+    const definition = this.#definition(agent, name)
     if (definition?.presentCall === undefined) return undefined
     try {
       return definition.presentCall(args)
@@ -128,7 +147,7 @@ class HarnessToolPresentation implements ToolPresentationBridge {
     const call = this.#presentCall(agent, name, args)
     let result
     try {
-      result = this.#ctx.tools.get(name, agent)?.presentResult?.(args, {
+      result = this.#definition(agent, name)?.presentResult?.(args, {
         // The harness freezes message content; `ToolResult` declares a mutable array.
         content: [...content],
         isError,

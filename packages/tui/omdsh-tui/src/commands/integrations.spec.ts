@@ -15,15 +15,15 @@ async function fixture(interactive = true, uiLanguage: 'en' | 'zh-CN' = 'en') {
     { entryId: 'mcp-disabled', moduleName: '@deepseek-ai/dsh-mcp-client', enabled: false },
     { entryId: 'bash', moduleName: '@deepseek-ai/dsh-bash', enabled: true },
   ])
-  const schemas = vi.fn(() => [{ name: 'mcp__docs__search', description: 'Search documents' }])
+  const getAll = vi.fn((_scope?: unknown) => [{ name: 'mcp__docs__search', description: 'Search documents' }])
   ctx.provide('tui', { prompt, interactive, prefs: () => ({ uiLanguage }) } as never)
   ctx.provide('pluginManager', { listPlugins } as never)
-  ctx.provide('tools', { schemas } as never)
+  ctx.provide('tools', { getAll } as never)
   await ctx.plugin(command)
   const session = ctx.sessions.create(SessionId('mcp-diagnostics'))
   const abort = new AbortController()
   const execute = (line = '/mcp') => ctx.commands.execute({ id: session.id, session } as Agent, line, [], abort.signal)
-  return { ctx, prompt, listPlugins, schemas, session, abort, execute }
+  return { ctx, prompt, listPlugins, getAll, session, abort, execute }
 }
 
 describe('/mcp diagnostics', () => {
@@ -200,4 +200,17 @@ it('labels active static MCP entries as unknown connection health and keeps the 
     )
     expect(zh.prompt.mock.calls[0]![0].detail).toContain('插件注册和工具可用性不代表连接正常或认证已通过')
   } finally { await zh.ctx.fiber.dispose() }
+})
+
+it('lists global mcp__* tools under a PTC root whose scoped entries contain only run_code', async () => {
+  const h = await fixture(false)
+  h.getAll.mockImplementation((scope?: unknown) => scope === undefined
+    ? [{ name: 'mcp__docs__search', description: 'Search documents' }]
+    : [{ name: 'run_code', description: 'Run TypeScript program' }])
+  try {
+    const result = (await h.execute())?.result
+    expect(result?.kind).toBe('success')
+    expect(result?.text).toContain('**docs · Tools: 1**')
+    expect(result?.text).toContain('| `search` | Search documents |')
+  } finally { await h.ctx.fiber.dispose() }
 })

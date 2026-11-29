@@ -96,7 +96,7 @@ describe('composed side consultation', () => {
             output:{schema:{type:'object'},render:()=>[]},execute:async()=>{called=true;return {}}});
           side.ctx.on('tools/pre-execute',async()=>({kind:'allow'}),true);
           const blocked=await ctx.get('tools').execute({calls:[{type:'tool-call',id:'probe-call',name:'scope_local_probe',arguments:'{}'}],agent:side,signal:new AbortController().signal});
-          inspectionResult={goal:ctx.get('goals').get(side)??null,plan:ctx.get('planMode').get(side),blocked,called};
+          inspectionResult={origin:side.session.header.origin,goal:ctx.get('goals').get(side)??null,plan:ctx.get('planMode').get(side),blocked,called};
         } finally {await inspection.dispose()}
         await ask('LATE_PARENT_MUST_NOT_LEAK');
         const second=await ctx.get('omdshBtw').consult(parent,'SIDE_QUESTION_TWO',selection,new AbortController().signal,()=>{},first.topic.sessionId);
@@ -129,6 +129,7 @@ describe('composed side consultation', () => {
       expect(result.first.topic.sessionId).toBe(result.second.topic.sessionId)
       expect(result.first.usage.totalTokens).toBe(8)
       expect(result.second.usage.totalTokens).toBe(8)
+      expect(result.inspectionResult.origin).toBe('side')
       expect(result.inspectionResult.goal).toBeNull()
       expect(result.inspectionResult.plan.active).toBe(false)
       expect(result.inspectionResult.called).toBe(false)
@@ -159,7 +160,7 @@ describe('composed side consultation', () => {
   }, 35_000)
   it('uses the current model without tools and retains a separate session record', async () => {
     const root = home()
-    const turn = await bootTuiTurn({ preset: 'code', home: root, input: '/btw Explain the approach\n',
+    const turn = await bootTuiTurn({ preset: 'code', home: root, input: '/side Explain the approach\n',
       patch: '- id: session-title-llm\n  disabled: true\n' })
     expect(turn.status, turn.output).toBe(0)
     expect(turn.bodies, turn.output).toHaveLength(1)
@@ -169,7 +170,8 @@ describe('composed side consultation', () => {
     expect(turn.output).toContain('completed')
     const names = readdirSync(join(root, 'omdsh/btw'))
     expect(names).toHaveLength(1)
-    expect(JSON.parse(readFileSync(join(root, 'omdsh/btw', names[0]!), 'utf8'))).toMatchObject({ version: 1, question: 'Explain the approach', status: 'completed' })
+    const topic = JSON.parse(readFileSync(join(root, 'omdsh/btw', names[0]!), 'utf8'))
+    expect(topic).toMatchObject({ version: 1, question: 'Explain the approach', status: 'completed' })
   }, 120_000)
 
   it('does not execute an unsolicited tool call, even from a Full access parent', async () => {

@@ -198,4 +198,26 @@ describe('ToolPresentationBridge', () => {
     expect(missing.event(agent, event)).toBeUndefined()
     expect(broken.event(agent, event)).toBeUndefined()
   })
+
+  it('falls back to the unscoped native root for PTC sub-calls and survives unavailable roots', () => {
+    const start = {
+      type: 'tool/ptc-dispatch-start', seq: 2, time: 2, surfaceOp: 'append',
+      data: { rootCallId: 'r1', parentCallId: 'r1', subCallId: 'r1:ptc:1', name: 'read', arguments: { file_path: 'a.ts' } },
+    } as unknown as SessionEvent
+    const agent = { session: { snapshotEvents: () => [] } } as unknown as Agent
+    // Under a PTC root, scoped lookup exposes only `run_code` while unscoped lookup hits the native root.
+    const get = vi.fn((name: string, scope?: unknown) => {
+      if (scope !== undefined) return name === 'run_code' ? { presentCall: () => ({ card: 'generic' as const, title: 'Run code', kind: 'execute' as const }) } : undefined
+      return name === 'read' ? { presentCall: () => ({ card: 'generic' as const, title: 'Read a.ts', kind: 'read' as const }) } : undefined
+    })
+    const bridge = createToolPresentationBridge({ tools: { get } } as unknown as Context)
+    expect(bridge.event(agent, start)).toEqual({ call: { card: 'generic', title: 'Read a.ts', kind: 'read' } })
+    expect(get).toHaveBeenCalledWith('read', agent)
+    expect(get).toHaveBeenCalledWith('read')
+
+    const unavailable = createToolPresentationBridge({
+      tools: { get: () => { throw new Error('TOOL_REGISTRY_UNAVAILABLE') } },
+    } as unknown as Context)
+    expect(unavailable.event(agent, start)).toBeUndefined()
+  })
 })

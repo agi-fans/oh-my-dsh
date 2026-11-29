@@ -716,6 +716,11 @@ export interface TuiService {
     query: string,
     signal?: AbortSignal,
   ) => Promise<readonly { path: string; kind: 'file' | 'directory' }[]>): void
+  /** Replace the optional `@` installed-plugin candidate source used by composer completion. */
+  setPluginSearch?(search?: (
+    query: string,
+    signal?: AbortSignal,
+  ) => Promise<readonly { packageName: string; label?: string; description?: string }[]>): void
   /** Replace the optional Harness image-admission check applied when a paste drafts an image. */
   setImageValidator(validate?: (image: TuiInputImage) => Promise<void>): void
   /** Restore the terminal and settle input immediately, then await bounded integration teardown. */

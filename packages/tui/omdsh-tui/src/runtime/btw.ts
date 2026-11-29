@@ -39,7 +39,7 @@ export function btwSeed(parent: Session, id: SessionId, cwd: string): readonly S
   const prefix = parent.snapshotEvents()
   const seed = prefix.length === 0 ? [] : buildForkSeed(prefix, prefix.at(-1)!.seq)
   const snapshot = Session.create(id, seed, { id, version: SESSION_FORMAT_VERSION, createdAt: Date.now(), cwd,
-    parentSession: parent.id, isSeeded: true, agentPreset: BTW_PRESET }, SessionLogOffset(prefix.length))
+    parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET }, SessionLogOffset(prefix.length))
   snapshot.append('agent-preset/selected', { agentPreset: BTW_PRESET })
   return snapshot.snapshotEvents()
 }
@@ -129,7 +129,7 @@ export class BtwService extends Service {
         const cwd = currentWorkingDirectory(ctx, parent.session)
         const seed = btwSeed(parent.session, id, cwd)
         handle = await ctx.get('agents')!.create({ sessionId: id, seed, inheritedEventCount: SessionLogOffset(prefixEvents),
-          meta: { cwd, parentSession: parent.id, isSeeded: true, agentPreset: BTW_PRESET }, agentOptions: { ...selection, maxTokens: 8192 }, signal, setup })
+          meta: { cwd, parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET }, agentOptions: { ...selection, maxTokens: 8192 }, signal, setup })
       } else {
         const stored = await ctx.get('sessionPersistence')!.stat(id, { signal })
         if (stored === undefined || stored.header.parentSession !== parent.id) throw new Error('The saved consultation no longer matches its parent session.')

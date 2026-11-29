@@ -259,7 +259,7 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
     const paths = fields.map(field => field.path.join('.'))
     const claimed = [...(Object.hasOwn(DEDICATED_FIELDS, ns) ? DEDICATED_FIELDS[ns] ?? [] : []), ...Object.keys(form?.fields ?? {}), ...(webOwned ? WEB_SETTINGS_FIELDS[ns] ?? [] : []), ...(subagentOwned ? SUBAGENT_SETTINGS_FIELDS[ns] ?? [] : [])]
     const owned = paths.filter(path => Object.hasOwn(form?.fields ?? {}, path))
-    const advanced = section.autoGenerate === false && !webOwned && !subagentOwned ? [] : paths.filter(path => !claimed.includes(path))
+    const advanced = section.autoGenerate === false && !webOwned && !subagentOwned ? [] : paths.filter(path => !claimed.some(claim => path === claim || path.startsWith(`${claim}.`)))
     const writable = ctx.settings.writable ? 'Edits apply live to this profile.' : 'This profile is read-only.'
     const formEffect = ctx.settings.writable && form?.staged ? 'Edit the draft, then Apply to save.' : writable
     const defaultPreset = ctx.get('agentPresets')?.defaultId
@@ -469,7 +469,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         if (registry === undefined) throw new Error('Agent presets are unavailable.')
         const presets = (await registry.list()).filter(preset => preset.broken === undefined && preset.id !== BTW_PRESET)
         const chosen = await ctx.tui.prompt({ ...list, title: label, question: 'Choose the default for new sessions',
-          detail: 'Existing sessions keep their preset.', initialValue: registry.defaultId,
+          detail: 'Existing sessions keep their preset.', ...(registry.defaultId === undefined ? {} : { initialValue: registry.defaultId }),
           options: presets.map(preset => ({ label: preset.name ?? formatAgentPreset(preset.id), value: preset.id, description: preset.description ?? preset.id })), signal })
         if (chosen === null || signal.aborted) return
         if (!presets.some(preset => preset.id === chosen)) throw new Error('That Agent preset is unavailable.')

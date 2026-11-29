@@ -102,14 +102,33 @@ async function showMcp(ctx: Context, invocation: CommandInvocation): Promise<Com
   let error = ''
   let diagnostic = ''
 
+  const registeredMcpTools = (): readonly { name: string; description: string }[] => {
+    const service = ctx.get('tools')
+    if (service === undefined) return []
+    try {
+      const scoped = service.getAll(invocation.agent)
+      const mcpScoped = scoped.filter(tool => tool.name.startsWith('mcp__'))
+      if (mcpScoped.length > 0 || !scoped.some(tool => tool.name === 'run_code')) {
+        return mcpScoped.map(tool => ({ name: tool.name, description: tool.description }))
+      }
+    } catch {
+      // Fall back to the deployment's unscoped root when the scoped root is unavailable.
+    }
+    try {
+      return service.getAll().filter(tool => tool.name.startsWith('mcp__'))
+        .map(tool => ({ name: tool.name, description: tool.description }))
+    } catch {
+      return []
+    }
+  }
+
   const load = async (): Promise<void> => {
     try {
       const nextManaged = ctx.get('mcpManager')?.list()
       const next = await ctx.get('pluginManager')?.listPlugins()
       signal.throwIfAborted()
-      const schemas = ctx.get('tools')?.schemas(invocation.agent) ?? []
       const nextEntries = next?.filter(entry => entry.moduleName === '@deepseek-ai/dsh-mcp-client')
-      const nextTools = schemas.filter(schema => schema.name.startsWith('mcp__')).map(schema => ({ name: schema.name, description: schema.description }))
+      const nextTools = registeredMcpTools()
       const nextCalls = recentMcpCalls(invocation.agent.session.snapshotEvents())
       managed = nextManaged
       entries = nextEntries

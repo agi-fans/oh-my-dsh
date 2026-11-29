@@ -16,6 +16,7 @@ import * as LspStdio from '@deepseek-ai/dsh-lsp-stdio'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import * as ToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolLsp from '@deepseek-ai/dsh-tool-lsp'
 import SessionStore from '@deepseek-ai/dsh-session'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
@@ -93,12 +94,13 @@ describe('composed language-server stack', () => {
       await ctx.plugin(SessionProjections)
       await ctx.plugin(WorkingDirectory)
       await ctx.plugin(ToolRuntime)
+      await ctx.plugin(ToolRegistryNative)
       await ctx.plugin(Lsp)
       await ctx.plugin(LspStdio, {
         servers: { fake: { command: process.execPath, args: [fixture], extensionToLanguage: { '.ts': 'typescript' } } },
       })
       await ctx.plugin(ToolLsp)
-      const schema = ctx.tools.schemas().find(candidate => candidate.name === 'lsp')
+      const schema = ctx.tools.getAll().find(candidate => candidate.name === 'lsp')
       expect(schema).toBeDefined()
       const parameters = schema?.parameters as { properties?: Record<string, unknown> } | undefined
       expect(Object.keys(parameters?.properties ?? {}))

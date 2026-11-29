@@ -349,14 +349,14 @@
   - id: tools
     name: '@deepseek-ai/dsh-tools'
 
-  # Execution moved out of the tool registry into executor plugins. Native is the
-  # deployment default; a preset that wants PTC mounts the PTC executor in its own
-  # scope, and the disabled row here keeps startup's required entry present.
-  - id: tool-executor-native
-    name: '@deepseek-ai/dsh-tool-executor-native'
+  # Tool dispatch and lookup route through root registry plugins. Native is the
+  # deployment default; a preset that wants PTC mounts the PTC root registry in
+  # its own scope, and the disabled row here keeps startup's required entry present.
+  - id: tool-registry-native
+    name: '@deepseek-ai/dsh-tool-registry-native'
 
-  - id: tool-executor-ptc
-    name: '@deepseek-ai/dsh-tool-executor-ptc'
+  - id: tool-registry-ptc
+    name: '@deepseek-ai/dsh-tool-registry-ptc'
     disabled: true
 
   - id: skill
@@ -439,13 +439,10 @@
       # Leave time for a default question wait and its recorded sub-call result.
       timeoutMs: 180000
 
+  # Inspection registry plus the process-global Host inspect providers that
+  # Creator's `cordis_inspect` tool reads (Service, Event, Config, Runtime, Tool).
   - id: cordis-host-runner
     name: '@deepseek-ai/dsh-cordis-host-runner'
-
-  # First-party Host inspect providers registered once per process so Creator's
-  # `cordis_inspect` tool exposes Service, Event, Config, Runtime, and Tool APIs.
-  - id: cordis-inspect-providers
-    name: '@deepseek-ai/dsh-tool-cordis/host'
 
   # Human and model workflow contributions. The TUI discovers human commands
   # from dsh-commands and renders unknown tools through its safe fallback.
@@ -594,6 +591,11 @@
     name: '@deepseek-ai/dsh-repeat-tool-reminder'
     config:
       thresholds: [3, 5, 8]
+      # Bookkeeping updates between repeated calls must not hide a loop.
+      exclude: [todo_write, team_task_update, update_goal]
+      # Waiting for a subagent, a background job, or a user answer changes
+      # state, so a repeat after one is not a loop.
+      restartCountAfter: [wait_agent, job_output, ask_user_question]
       argumentsPreviewChars: 500
 
   - id: subagent

@@ -182,6 +182,32 @@ describe('searchAtSuggestions', () => {
       },
     ])
   })
+
+  it('lists installed plugins as canonical dsh-plugin mentions and skips them for file-only queries', async () => {
+    const result = await searchAtSuggestions('@work', 5, {
+      ...opts,
+      searchPlugins: async () => [
+        { packageName: '@deepseek-ai/dsh-experimental-tool-worktree', label: 'Git Worktrees', description: 'Isolated worktree sessions' },
+        { packageName: 'not a package', label: 'Invalid' },
+      ],
+    })
+    expect(result?.items).toContainEqual({ value: '', label: 'Plugins', kind: 'heading' })
+    expect(result?.items).toContainEqual({
+      value: '@[Git Worktrees](dsh-plugin:@deepseek-ai/dsh-experimental-tool-worktree)',
+      label: 'Git Worktrees',
+      description: 'Isolated worktree sessions',
+      kind: 'plugin',
+    })
+    expect(result?.items.some(item => item.label === 'Invalid')).toBe(false)
+
+    let queried = false
+    const quoted = await searchAtSuggestions('@"src/', 6, {
+      ...opts,
+      searchPlugins: async () => { queried = true; return [{ packageName: 'demo-plugin' }] },
+    })
+    expect(queried).toBe(false)
+    expect(quoted?.items.some(item => item.kind === 'plugin') ?? false).toBe(false)
+  })
 })
 
 describe('nextSelectableAutocompleteIndex', () => {

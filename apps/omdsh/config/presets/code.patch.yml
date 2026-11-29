@@ -27,11 +27,10 @@
           # deployment ships it disabled.
 
           # PTC for this preset alone; `standard`, `minimal`, and `cordis` inherit the
-          # deployment's native executor. The row fails the mount when no PTC runtime is
-          # composed, which is the point: the session does not choose its executor at
-          # runtime any more.
-          - id: tool-executor-ptc
-            name: '@deepseek-ai/dsh-tool-executor-ptc'
+          # deployment's native root registry. The row fails the mount when no PTC
+          # runtime is composed, so PTC selection stays explicit in preset composition.
+          - id: tool-registry-ptc
+            name: '@deepseek-ai/dsh-tool-registry-ptc'
 
           # Upstream Standard/Cordis/PTC presets carry a clock reading at least
           # every ten minutes; the TUI process zone is the fallback display zone.

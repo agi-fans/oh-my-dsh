@@ -37,6 +37,7 @@ import type { PermissionSelection } from '@deepseek-ai/dsh-permission-presets/ty
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import { isModelInvocable, isUserInvocable, type SkillSummary } from '@deepseek-ai/dsh-skill'
+import { resolveUiLanguage } from '../locale/index.ts'
 import { BUILTIN_SLASH_COMMANDS } from '../views/autocomplete.ts'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -47,6 +48,8 @@ import type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageP
 import { appendPluginRecord, pluginRecordOf, SessionId, SessionLogOffset, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-reference'
 import type {} from '@deepseek-ai/dsh-file-reference'
+import type {} from '@deepseek-ai/dsh-plugin-manager'
+import { isPluginPackageName } from '@deepseek-ai/dsh-plugin-manager/grammar'
 import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions'
@@ -643,6 +646,28 @@ export class SessionRuntime {
         return fileReferences.list(agent, query, signal ?? new AbortController().signal)
       })
     }
+    tui.setPluginSearch?.(async (query, signal) => {
+      const manager = this.#ctx.get('pluginManager')
+      if (manager === undefined) return []
+      const bundles = await manager.listBundles()
+      if (signal?.aborted) return []
+      const language = resolveUiLanguage(this.#tui.prefs?.().uiLanguage)
+      const localized = (value: string | Record<string, string> | undefined): string | undefined =>
+        typeof value === 'string' ? value : value?.[language] ?? value?.en
+      const needle = query.trim().toLowerCase()
+      return bundles
+        .filter(bundle => bundle.installed && isPluginPackageName(bundle.name))
+        .map(bundle => {
+          const label = localized(bundle.meta?.title) || bundle.name
+          const description = localized(bundle.meta?.description)
+          return { packageName: bundle.name, label, ...(description === undefined ? {} : { description }) }
+        })
+        .filter(candidate => needle === ''
+          || candidate.packageName.toLowerCase().includes(needle)
+          || candidate.label.toLowerCase().includes(needle)
+          || (candidate.description?.toLowerCase().includes(needle) ?? false))
+        .slice(0, 20)
+    })
     const attachments = this.#ctx.get('attachments')
     if (attachments !== undefined) {
       tui.setImageValidator(image => attachments.validateImage({
@@ -1219,7 +1244,7 @@ export class SessionRuntime {
     if (agent.status !== 'idle') return
     const persistence = this.#ctx.get('sessionPersistence')
     const snapshots = persistence === undefined ? [] : await persistence.list({ signal })
-    const candidates = snapshots.filter(item => item.header.origin !== 'subagent'
+    const candidates = snapshots.filter(item => item.header.origin === undefined
       && item.header.cwd === agent.session.header.cwd).map(item => ({
         id: String(item.header.id),
         ...(item.header.isSeeded && item.header.parentSession !== undefined ? { parentId: String(item.header.parentSession) } : {}),
@@ -1590,7 +1615,7 @@ export class SessionRuntime {
       this.#pushSessionInfo()
       return
     }
-    const snapshots = (await persistence.list()).filter(snapshot => snapshot.header.origin !== 'subagent')
+    const snapshots = (await persistence.list()).filter(snapshot => snapshot.header.origin === undefined)
       .sort((left, right) => right.header.createdAt - left.header.createdAt)
     if (this.#disposed) return
     const agent = this.agent
@@ -1676,6 +1701,7 @@ export class SessionRuntime {
     this.#tui.setSubagents(undefined)
     this.#tui.setSessionSearch()
     this.#tui.setFileSearch()
+    this.#tui.setPluginSearch?.()
     this.#tui.setImageValidator()
     for (const off of this.#off.splice(0).reverse()) off()
     const handles = this.#retired.splice(0)
@@ -1865,12 +1891,17 @@ export class SessionRuntime {
 
   #pushTools(): void {
     const agent = this.agent
-    const tools = agent === undefined
-      ? []
-      : (this.#ctx.get('tools')?.schemas(agent).map(schema => ({
-          name: schema.name,
-          description: schema.description,
-        })) ?? [])
+    let tools: readonly { name: string; description: string }[] = []
+    if (agent !== undefined) {
+      try {
+        tools = this.#ctx.get('tools')?.getAll(agent).map(tool => ({
+          name: tool.name,
+          description: tool.description,
+        })) ?? []
+      } catch {
+        tools = []
+      }
+    }
     this.#tui.setTools(tools)
   }
 

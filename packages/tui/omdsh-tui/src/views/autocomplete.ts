@@ -47,8 +47,8 @@ export interface AutocompleteItem {
   label: string
   description?: string
   skill?: TuiCommand['skill']
-  /** Argument, path, and session rows paint without a leading `/`. */
-  kind?: 'command' | 'argument' | 'path' | 'session' | 'heading'
+  /** Argument, path, session, and plugin rows paint without a leading `/`. */
+  kind?: 'command' | 'argument' | 'path' | 'session' | 'plugin' | 'heading'
 }
 
 const HELP_ARGUMENTS: readonly SlashArgument[] = [
@@ -70,7 +70,7 @@ export const COMMAND_GROUPS: readonly { label: string; names: readonly string[] 
   { label: 'Session', names: ['new', 'resume', 'continue', 'retry', 'clear'] },
   { label: 'Model and access', names: ['model', 'plan', 'permission', 'agent', 'login', 'logout'] },
   { label: 'Files and output', names: ['diff', 'attach', 'copy', 'export'] },
-  { label: 'Tasks', names: ['queue', 'btw', 'questions', 'jobs', 'goal', 'team', 'compact', 'schedule'] },
+  { label: 'Tasks', names: ['queue', 'btw', 'side', 'questions', 'jobs', 'goal', 'team', 'compact', 'schedule'] },
   { label: 'Settings and integrations', names: ['settings', 'mcp', 'plugins'] },
   { label: 'Diagnostics', names: ['context', 'trajectory', 'tools', 'changelog'] },
   { label: 'Application', names: ['help', 'quit'] },
@@ -420,7 +420,7 @@ export function renderAutocomplete(
       lines.push(renderListRow({ label: theme.text(item.label), heading: true }, theme, width, { selected: false }))
       continue
     }
-    const bare = item.kind === 'argument' || item.kind === 'path' || item.kind === 'session'
+    const bare = item.kind === 'argument' || item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin'
     const row: ListRow = {
       label: autocompleteLabel(item),
       ...(bare ? {} : { tone: 'accent' as const }),
@@ -430,7 +430,7 @@ export function renderAutocomplete(
     }
     lines.push(renderListRowWithValue(row, theme, width, primaryWidth, { selected: at === index }))
   }
-  const pathMode = items.some(item => item.kind === 'path' || item.kind === 'session')
+  const pathMode = items.some(item => item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin')
   if (pathMode) {
     const choices = items.filter(item => item.kind !== 'heading')
     const ordinal = choices.indexOf(items[index]!) + 1
@@ -447,5 +447,5 @@ export function renderAutocomplete(
 
 /** A completion's primary column: paths and arguments keep their bare text. */
 function autocompleteLabel(item: AutocompleteItem): string {
-  return item.kind === 'argument' || item.kind === 'path' || item.kind === 'session' ? item.label : '/' + item.label
+  return item.kind === 'argument' || item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin' ? item.label : '/' + item.label
 }

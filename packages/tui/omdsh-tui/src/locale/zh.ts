@@ -1368,5 +1368,12 @@ export const zh = {
   "Load more": "加载更多",
   "File not found: {path}": "未找到文件：{path}",
   "Not a regular file: {path}": "不是普通文件：{path}",
-  "Read-only session; cannot quote to composer.": "当前为只读会话，无法引用到输入框。"
+  "Read-only session; cannot quote to composer.": "当前为只读会话，无法引用到输入框。",
+  "Default model": "默认模型",
+  "Default subagent model": "默认子代理模型",
+  "Choose a default model for the draft": "为草稿选择默认模型",
+  "Inherit parent model": "继承父会话模型",
+  "Use the parent session route when no model is requested": "未指定模型时沿用父会话的模型路由",
+  "Route used when a delegation does not specify a model. Applies independently of model selection; leave unset to inherit the parent model.": "委派未指定模型时使用的路由。独立于模型选择生效；留空则继承父会话模型。",
+  "Alias for /btw — ask a separate question from a fixed conversation snapshot": "/btw 的别名 — 基于固定对话快照单独提问"
 } as const

@@ -16,7 +16,8 @@ describe('side consultation snapshot', () => {
     expect(parent.snapshotEvents()).toEqual(before)
     expect(seed.at(-1)).toMatchObject({ type: 'agent-preset/selected', data: { agentPreset: 'btw' } })
     const side = Session.create(SessionId('side'), seed, { id: SessionId('side'), version: SESSION_FORMAT_VERSION, createdAt: 1,
-      parentSession: parent.id, isSeeded: true, cwd: '/workspace', agentPreset: 'btw' }, SessionLogOffset(before.length))
+      parentSession: parent.id, isSeeded: true, origin: 'side', cwd: '/workspace', agentPreset: 'btw' }, SessionLogOffset(before.length))
+    expect(side.header.origin).toBe('side')
     expect(side.inheritedEventCount).toBe(before.length)
     expect(side.ownEvents().some(event => event.type === 'turn/end' && event.data.reason.kind === 'forked')).toBe(true)
     parent.append('step/end', { turn: 1, step: 1 })

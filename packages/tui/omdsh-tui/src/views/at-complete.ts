@@ -1,9 +1,10 @@
 /**
- * Unified `@` completion: project files, then other sessions.
+ * Unified `@` completion: project files, other sessions, and installed plugins.
  * Quoted `@"…` tokens stay file-only, matching the Harness web menu.
  */
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
+import { formatPluginMention, isPluginPackageName } from '@deepseek-ai/dsh-plugin-manager/grammar'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
 import type { AutocompleteItem, SlashCommand } from './autocomplete.ts'
@@ -35,9 +36,23 @@ export type FileSearcher = (
   signal?: AbortSignal,
 ) => Promise<readonly FileReferenceCandidate[]>
 
+/** One installed plugin or bundle the `@` menu can insert as a canonical mention. */
+export interface PluginMentionCandidate {
+  packageName: string
+  label?: string
+  description?: string
+}
+
+/** List installed plugins for the live `@` token. */
+export type PluginSearcher = (
+  query: string,
+  signal?: AbortSignal,
+) => Promise<readonly PluginMentionCandidate[]>
+
 const WORKSPACE_HEADING: AutocompleteItem = { value: '', label: 'Workspace context', kind: 'heading' }
 const FILE_HEADING: AutocompleteItem = { value: '', label: 'Files & folders', kind: 'heading' }
 const SESSION_HEADING: AutocompleteItem = { value: '', label: 'Session conversations', kind: 'heading' }
+const PLUGIN_HEADING: AutocompleteItem = { value: '', label: 'Plugins', kind: 'heading' }
 
 /** Git status file lists used to expand `@diff`, `@staged`, and `@git` mentions. */
 export interface AtGitContext {
@@ -144,15 +159,36 @@ function sessionItems(candidates: readonly SessionMentionCandidate[]): Autocompl
   }))
 }
 
+function pluginItems(candidates: readonly PluginMentionCandidate[]): AutocompleteItem[] {
+  return candidates.flatMap((candidate) => {
+    if (!isPluginPackageName(candidate.packageName)) return []
+    const label = candidate.label && candidate.label.trim() !== '' ? candidate.label : candidate.packageName
+    const description = candidate.description && candidate.description.trim() !== ''
+      ? candidate.description
+      : label === candidate.packageName ? undefined : candidate.packageName
+    return [{
+      value: formatPluginMention({
+        packageName: candidate.packageName,
+        ...(label === candidate.packageName ? {} : { label }),
+      }),
+      label,
+      ...(description === undefined ? {} : { description }),
+      kind: 'plugin' as const,
+    }]
+  })
+}
+
 function mergeAtItems(
   shortcuts: readonly AutocompleteItem[],
   files: readonly AutocompleteItem[],
   sessions: readonly AutocompleteItem[],
+  plugins: readonly AutocompleteItem[],
 ): AutocompleteItem[] {
   const items: AutocompleteItem[] = []
   if (shortcuts.length > 0) items.push(WORKSPACE_HEADING, ...shortcuts)
   if (files.length > 0) items.push(FILE_HEADING, ...files)
   if (sessions.length > 0) items.push(SESSION_HEADING, ...sessions)
+  if (plugins.length > 0) items.push(PLUGIN_HEADING, ...plugins)
   return items
 }
 
@@ -160,7 +196,7 @@ function isAbortError(error: unknown): boolean {
   return (error as { name?: unknown }).name === 'AbortError'
 }
 
-/** `@` suggestions: files first, then sessions, with non-selectable headings. */
+/** `@` suggestions: files, sessions, and installed plugins with non-selectable headings. */
 export async function searchAtSuggestions(
   text: string,
   cursor: number,
@@ -172,6 +208,7 @@ export async function searchAtSuggestions(
     searchFiles: PathSearcher
     searchFileMentions?: FileSearcher
     searchSessions?: SessionSearcher
+    searchPlugins?: PluginSearcher
     gitContext?: AtGitContext
     signal?: AbortSignal
   },
@@ -201,7 +238,16 @@ export async function searchAtSuggestions(
       sessions = []
     }
   }
-  const items = mergeAtItems(shortcuts, files, sessions)
+  let plugins: AutocompleteItem[] = []
+  if (opts.searchPlugins !== undefined && !filesOnlyAtQuery(at.query, at.quoted)) {
+    try {
+      plugins = pluginItems(await opts.searchPlugins(at.query, opts.signal))
+    } catch (error) {
+      if (isAbortError(error)) return null
+      plugins = []
+    }
+  }
+  const items = mergeAtItems(shortcuts, files, sessions, plugins)
   if (items.length === 0) return null
   return { items, prefix: at.prefix }
 }

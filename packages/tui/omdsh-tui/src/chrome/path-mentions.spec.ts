@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
+import { formatPluginMention } from '@deepseek-ai/dsh-plugin-manager/grammar'
 import { renderPathMentionRows } from './path-mentions.ts'
 import { createTheme } from './theme.ts'
 import { stripAnsi } from './width.ts'
@@ -34,6 +35,16 @@ describe('renderPathMentionRows', () => {
     const rendered = renderPathMentionRows(`see ${mention} next`, 80, theme).join('\n')
     expect(rendered).toContain(mentionOpen + mention + mentionClose)
     expect(stripAnsi(rendered)).toBe(`see ${mention} next`)
+  })
+
+  it('highlights a canonical plugin mention including spaces in the label', () => {
+    const mention = formatPluginMention({
+      packageName: '@deepseek-ai/dsh-experimental-tool-worktree',
+      label: 'Git Worktrees',
+    })
+    const rendered = renderPathMentionRows(`inspect ${mention} now`, 100, theme).join('\n')
+    expect(rendered).toContain(mentionOpen + mention + mentionClose)
+    expect(stripAnsi(rendered)).toBe(`inspect ${mention} now`)
   })
 
   it('does not treat email addresses as path mentions', () => {

@@ -73,7 +73,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 
 ### Agents / Subagents
 
-- **Subagents:** Configure max delegation depth (default `1`), max concurrent subagents, and an optional allowed-model allowlist.
+- **Subagents:** Configure max delegation depth (default `1`), max concurrent subagents, an optional default subagent model (`defaultModel`, independent of the allowlist; leave unset to inherit the parent route), and an optional allowed-model allowlist.
 - **Codex & Claude Code:** Enable/disable these bundled native integrations, check **`Installation status`**, and configure independent **Model** (blank inherits native settings) and **Permissions** (conservative defaults: `never` for Codex, `dontAsk` for Claude Code).
 
 ### Integrations

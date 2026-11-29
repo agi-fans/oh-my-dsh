@@ -1,14 +1,14 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.29.4` 加 Unreleased 改动，直接 DSH 依赖为 `0.2.3-alpha.2`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.29.4` 加 Unreleased 改动，直接 DSH 依赖为 `0.2.3-alpha.3`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
 | omdsh 根、CLI、TUI | `0.29.4`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.2.3-alpha.2`，锁文件中 192 个 DSH 包统一使用该版本 |
-| Cordis / Loader / Timer / Schemastery | `4.2.0-alpha.1` / `1.2.0-alpha.1` / `1.3.0-alpha.1` / `3.20.0-alpha.1`，Cosmokit 为 `1.10.0-alpha.1`，`node-addon-require-builtin` 为 `^0.1.10` |
+| 直接 DSH 运行时依赖 | npm `0.2.3-alpha.3`，锁文件中 193 个 DSH 包统一使用该版本 |
+| Cordis / Loader / Timer / Schemastery | `4.2.0-alpha.2` / `1.2.0-alpha.2` / `1.3.0-alpha.2` / `3.20.0-alpha.2`，Cosmokit 为 `1.10.0-alpha.2`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
 | pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.5.0` |
 

@@ -16,7 +16,11 @@ function harness(answers: Answer[], language = 'en') {
   const make = (ns: string, schema: z, value: object): SettingsDescriptor => ({ ns: ns as SettingsDescriptor['ns'], schema: schema.toJSON(), value: structuredClone(value), base: value, user: {}, revision: 1, autoGenerate: false, applies: 'live' })
   const sections = [
     make('subagent', z.object({ maxDepth: z.number().min(0).step(1).default(1), maxActiveSubagents: z.number().min(1).step(1).default(8), extra: z.string() }), { maxDepth: 1, maxActiveSubagents: 8 }),
-    make(MODELS, z.object({ enabled: z.boolean().default(false), allowedModels: z.array(z.object({ provider: z.string(), model: z.string() })).default([]) }), { enabled: false, allowedModels: [] }),
+    make(MODELS, z.object({
+      enabled: z.boolean().default(false),
+      allowedModels: z.array(z.object({ provider: z.string(), model: z.string() })).default([]),
+      defaultModel: z.object({ provider: z.string(), model: z.string() }),
+    }), { enabled: false, allowedModels: [] }),
   ]
   const mutate = vi.fn(async (ns: string, ops: readonly SettingsPathOp[], revision?: number) => {
     const section = sections.find(section => section.ns === ns)!
@@ -215,5 +219,34 @@ describe('combined subagent settings', () => {
     const h = harness(['maxDepth', '2', () => { if (mode === 'readonly') h.ctx.settings.writable = false; else h.abort.abort(); return 'apply' }, 'cancel'])
     try { await openSubagentSettings(h.ctx, h.signal); expect(h.mutate).not.toHaveBeenCalled() }
     finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('sets and clears defaultModel independently of model selection and marks missing saved routes', async () => {
+    const h = harness(['defaultModel', async request => {
+      await tick(); const options = request.refreshOptions!()
+      expect(options[0]).toMatchObject({ value: '@inherit', label: 'Inherit parent model' })
+      expect(options.some(row => row.value === key('official', 'flash'))).toBe(true)
+      return key('official', 'flash')
+    }, request => {
+      expect(request.options?.find(row => row.value === 'defaultModel')?.description).toContain('flash · official · Draft')
+      return 'apply'
+    }])
+    try {
+      await openSubagentSettings(h.ctx, h.signal)
+      expect(h.mutate).toHaveBeenCalledWith(MODELS, [{ op: 'set', path: ['defaultModel'], value: { provider: 'official', model: 'flash' } }], 1)
+    } finally { await h.ctx.fiber.dispose() }
+
+    const clear = harness(['defaultModel', async request => {
+      await tick(); const options = request.refreshOptions!()
+      expect(options.find(row => row.value === key('offline', 'old'))?.badge?.label).toBe('Currently unavailable')
+      expect(request.initialValue).toBe(key('offline', 'old'))
+      return '@inherit'
+    }, 'apply'])
+    clear.sections[1]!.value = { enabled: false, allowedModels: [], defaultModel: { provider: 'offline', model: 'old' } }
+    clear.sections[1]!.user = { defaultModel: { provider: 'offline', model: 'old' } }
+    try {
+      await openSubagentSettings(clear.ctx, clear.signal)
+      expect(clear.mutate).toHaveBeenCalledWith(MODELS, [{ op: 'unset', path: ['defaultModel'] }], 1)
+    } finally { await clear.ctx.fiber.dispose() }
   })
 })

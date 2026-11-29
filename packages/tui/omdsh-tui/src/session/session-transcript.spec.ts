@@ -81,7 +81,7 @@ async function fixture(tty = false, durableRoot?: string, commands = false) {
     recompose: async (_ctx: Context, id: string) => ({ id }),
   }
   ctx.provide('agentPresets', presets)
-  ctx.provide('tools', { schemas: () => [] })
+  ctx.provide('tools', { getAll: () => [] })
   const agents = new Map<string, Agent>()
   async function create(options: {
     sessionId?: string

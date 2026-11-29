@@ -10,12 +10,16 @@ import { resolveUiLanguage, uiText } from '../locale/index.ts'
 
 const LIMITS = 'subagent', MODELS = 'subagent-model-selection-settings'
 export const SUBAGENT_SETTINGS_FIELDS: Record<string, readonly string[]> = {
-  [LIMITS]: ['maxDepth', 'maxActiveSubagents'], [MODELS]: ['enabled', 'allowedModels'],
+  [LIMITS]: ['maxDepth', 'maxActiveSubagents'], [MODELS]: ['defaultModel', 'enabled', 'allowedModels'],
 }
-const labels: Record<string, string> = { maxDepth: 'Delegation depth', maxActiveSubagents: 'Concurrent subagents', enabled: 'Model selection', allowedModels: 'Allowed models' }
+const labels: Record<string, string> = {
+  maxDepth: 'Delegation depth', maxActiveSubagents: 'Concurrent subagents',
+  defaultModel: 'Default model', enabled: 'Model selection', allowedModels: 'Allowed models',
+}
 const help: Record<string, string> = {
   maxDepth: 'Main agent: depth 0; its children: depth 1; their children: depth 2. A tool’s own depth limit takes precedence. Applies to future delegations.',
   maxActiveSubagents: 'Counts live subagents at every depth under one main agent, excluding the main agent. Lowering this limit does not stop existing children.',
+  defaultModel: 'Route used when a delegation does not specify a model. Applies independently of model selection; leave unset to inherit the parent model.',
   enabled: 'Applies to the next delegation in every session. Forked children keep the parent route. Disabling keeps the model list.',
   allowedModels: 'Choose exact provider and model routes for subagent delegations. Enabling model selection requires at least one route.',
 }
@@ -24,7 +28,12 @@ const object = (value: unknown): Record<string, unknown> => typeof value === 'ob
 const text = (ctx: Context, source: string): string => uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source)
 const describe = (ctx: Context, ns: string): SettingsDescriptor | undefined => ctx.settings.describe({ redactSecrets: true }).find(section => section.ns === ns)
 type Route = { provider: string; model: string }
-const routes = (value: unknown): Route[] => Array.isArray(value) ? value.filter((row): row is Route => typeof row?.provider === 'string' && typeof row?.model === 'string') : []
+const routeOf = (value: unknown): Route | undefined => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const candidate = value as Partial<Route>
+  return typeof candidate.provider === 'string' && typeof candidate.model === 'string' ? { provider: candidate.provider, model: candidate.model } : undefined
+}
+const routes = (value: unknown): Route[] => Array.isArray(value) ? value.map(routeOf).filter((row): row is Route => row !== undefined) : []
 const routeKey = (route: Route): string => encodeURIComponent(JSON.stringify([route.provider, route.model]))
 interface Draft { section: SettingsDescriptor; changes: Map<string, unknown>; error: string }
 
@@ -58,7 +67,13 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
   }
   const summary = (ns: string, field: string, draft: Draft): string => {
     const current = value(ns, field)
-    const shown = field === 'enabled' ? text(ctx, current ? 'Enabled' : 'Disabled') : field === 'allowedModels' ? String(routes(current).length) : String(current ?? '')
+    const shown = field === 'enabled' ? text(ctx, current ? 'Enabled' : 'Disabled')
+      : field === 'allowedModels' ? String(routes(current).length)
+      : field === 'defaultModel' ? (() => {
+          const route = routeOf(current)
+          return route === undefined ? text(ctx, 'Inherit parent model') : `${route.model} · ${route.provider}`
+        })()
+      : String(current ?? '')
     return shown + ' · ' + text(ctx, draft.changes.has(field) ? 'Draft' : Object.hasOwn(object(draft.section.user), field) ? 'Profile override' : 'Inherited')
   }
 
@@ -130,6 +145,42 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
     })
     drafts.get(MODELS)!.changes.set('allowedModels', selected)
   }
+  const pickDefaultModel = async (): Promise<void> => {
+    if (!loaded) reload()
+    const seen = new Map<string, { route: Route; label: string }>()
+    const current = routeOf(value(MODELS, 'defaultModel'))
+    if (current !== undefined) seen.set(routeKey(current), { route: current, label: `${current.model} · ${current.provider}` })
+    let revision = -1, rows: NonNullable<TuiPrompt['options']> = []
+    const options = (): NonNullable<TuiPrompt['options']> => {
+      if (revision === catalogRevision) return rows
+      revision = catalogRevision
+      const available = new Set<string>()
+      for (const [provider, entries] of catalogs) for (const entry of entries) {
+        const key = routeKey(entry.route)
+        seen.set(key, entry)
+        if (!catalogError && !failures.has(provider)) available.add(key)
+      }
+      rows = [
+        { label: text(ctx, 'Inherit parent model'), value: '@inherit', description: text(ctx, 'Use the parent session route when no model is requested') },
+        ...[...seen].map(([key, entry]) => ({ label: entry.label, value: key, description: entry.route.model,
+          ...(!available.has(key) ? { badge: { label: text(ctx, 'Currently unavailable'), tone: 'muted' as const } } : {}) })),
+      ]
+      const status = catalogStatus()
+      if (status) rows = [...rows, { label: status, value: '@catalog-status', disabled: true }]
+      return rows
+    }
+    const answer = await ctx.tui.prompt({ ...list, title: 'Default subagent model', question: 'Choose a default model for the draft',
+      detail: text(ctx, help.defaultModel!), filterable: true, initialValue: current === undefined ? '@inherit' : routeKey(current),
+      options: options(), refreshOptions: options, signal })
+    if (answer === null || signal.aborted) return
+    if (answer === '@inherit') {
+      drafts.get(MODELS)!.changes.set('defaultModel', undefined)
+      return
+    }
+    const entry = seen.get(answer)
+    if (entry === undefined) throw new Error('Model selection changed. Refresh and retry.')
+    drafts.get(MODELS)!.changes.set('defaultModel', { ...entry.route })
+  }
   const editNumber = async (ns: string, field: string): Promise<void> => {
     const draft = drafts.get(ns)!
     let input = String(value(ns, field) ?? ''), error = ''
@@ -171,7 +222,7 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
         signal.throwIfAborted()
         if (!ctx.settings.writable) throw new Error('This profile is read-only.')
         if (describe(ctx, ns)?.revision !== draft.section.revision) throw new Error('Configuration changed. Your draft is kept. Cancel and reopen to load the latest settings.')
-        for (const field of draft.changes.keys()) schema(draft, field)?.(value(ns, field))
+        for (const [field, next] of draft.changes) if (next !== undefined) schema(draft, field)?.(next)
         const ops: SettingsPathOp[] = [...draft.changes].map(([field, next]) => next === undefined ? { op: 'unset', path: [field] } : { op: 'set', path: [field], value: next })
         await ctx.settings.mutate(ns, ops, draft.section.revision)
         draft.changes.clear(); draft.error = ''
@@ -209,6 +260,7 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
           if (await save()) { ctx.tui.notice('Subagent settings saved.', { transient: true }); return }
         } else if (entry !== undefined) {
           if (answer === 'allowedModels') await pickModels()
+          else if (answer === 'defaultModel') await pickDefaultModel()
           else if (answer === 'enabled') {
             const choice = await ctx.tui.prompt({ ...list, title: 'Subagents', question: 'Model selection', detail: text(ctx, help.enabled!),
               initialValue: value(MODELS, 'enabled') ? 'on' : 'off', options: [{ label: text(ctx, 'Enabled'), value: 'on' }, { label: text(ctx, 'Disabled'), value: 'off' }], signal })

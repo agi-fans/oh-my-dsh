@@ -78,7 +78,7 @@ You do not need to memorize everything—these ten cover 90% of daily use:
 
 | Shortcut | Action |
 |---|---|
-| `/`, `@` / `./` / `~/`, `Tab` | Command completion / path and session completion / accept completion |
+| `/`, `@` / `./` / `~/`, `Tab` | Command completion / path, session, and plugin completion / accept completion |
 | `Alt+K` | Open keyboard shortcuts catalog |
 | `Ctrl+L` | Choose model and reasoning effort (`Alt+F` favorite, `Alt+A` toggle all/favorites) |
 | `Ctrl+P` / `Ctrl+Shift+P` (or `Alt+P`) | Cycle forward / backward through favorite models |

@@ -1,5 +1,6 @@
-/** Theme-aware rendering for `@path` mentions in submitted user messages. */
+/** Theme-aware rendering for `@path`, session, and plugin mentions in submitted user messages. */
 
+import { nextPluginMention } from '@deepseek-ai/dsh-plugin-manager/grammar'
 import type { Theme } from './theme.ts'
 import { wrapIndexed } from './width.ts'
 
@@ -18,6 +19,14 @@ function mentionRanges(text: string): MentionRange[] {
   for (const match of text.matchAll(SESSION_MENTION)) {
     if (match.index === undefined) continue
     ranges.push({ start: match.index, end: match.index + match[0].length })
+  }
+  for (let offset = 0; offset < text.length;) {
+    const match = nextPluginMention(text, offset)
+    if (match === undefined) break
+    if (!ranges.some(range => match.start < range.end && match.end > range.start)) {
+      ranges.push({ start: match.start, end: match.end })
+    }
+    offset = Math.max(match.end, offset + 1)
   }
   for (const match of text.matchAll(PATH_MENTION)) {
     const start = match.index

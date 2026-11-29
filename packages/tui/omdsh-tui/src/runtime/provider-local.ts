@@ -124,6 +124,7 @@ import {
   nextSelectableAutocompleteIndex,
   searchAtSuggestions,
   type FileSearcher,
+  type PluginSearcher,
   type SessionSearcher,
 } from '../views/at-complete.ts'
 import { readTmuxMouseEnabled } from '../input/mouse-policy.ts'
@@ -743,6 +744,7 @@ export class LocalTui implements TuiService {
   readonly #searchFiles: PathSearcher
   #searchFileMentions: FileSearcher | undefined
   #searchSessions: SessionSearcher | undefined
+  #searchPlugins: PluginSearcher | undefined
   readonly #autocompleteDebounceMs: number
   #persistPrefs: ((prefs: TuiPrefs, changes: readonly SettingsPathOp[]) => void | Promise<void>) | null = null
   #catalogVersion = 0
@@ -779,6 +781,7 @@ export class LocalTui implements TuiService {
       searchFiles?: PathSearcher
       searchFileMentions?: FileSearcher
       searchSessions?: SessionSearcher
+      searchPlugins?: PluginSearcher
       autocompleteDebounceMs?: number
       historyPath?: string
       draftsPath?: string
@@ -839,6 +842,7 @@ export class LocalTui implements TuiService {
     this.#searchFiles = paths.searchFiles ?? fallback.searchFiles
     this.#searchFileMentions = paths.searchFileMentions
     this.#searchSessions = paths.searchSessions
+    this.#searchPlugins = paths.searchPlugins
     this.#autocompleteDebounceMs = Math.max(0, paths.autocompleteDebounceMs ?? 100)
     this.#deferInitialRender = paths.deferInitialRender === true
     this.#terminalProfile = paths.terminalProfile ?? detectTerminalProfile()
@@ -1249,6 +1253,12 @@ export class LocalTui implements TuiService {
 
   setFileSearch(search?: FileSearcher): void {
     this.#searchFileMentions = search
+    this.#refreshAutocomplete()
+    if (this.#tty) this.#render()
+  }
+
+  setPluginSearch(search?: PluginSearcher): void {
+    this.#searchPlugins = search
     this.#refreshAutocomplete()
     if (this.#tty) this.#render()
   }
@@ -4732,7 +4742,7 @@ export class LocalTui implements TuiService {
     const fuzzyAt = (at !== undefined || token?.kind === 'at') && atPrefix !== '' && !atPrefix.endsWith('/')
     const shortcutAt = at !== undefined && matchesAtShortcutQuery(at.query, at.quoted)
     const harnessAt = at !== undefined
-      && (this.#searchFileMentions !== undefined || this.#searchSessions !== undefined)
+      && (this.#searchFileMentions !== undefined || this.#searchSessions !== undefined || this.#searchPlugins !== undefined)
     if (fuzzyAt || harnessAt || shortcutAt) {
       // A `@` query is answered by a debounced search, so almost every keystroke
       // lands before an answer exists. Clearing the menu here emptied the screen
@@ -4756,7 +4766,7 @@ export class LocalTui implements TuiService {
         if (this.#disposed || requestId !== this.#autocompleteRequestId) return
         const controller = new AbortController()
         this.#autocompleteAbort = controller
-        const search = this.#searchFileMentions === undefined && this.#searchSessions === undefined && !shortcutAt
+        const search = this.#searchFileMentions === undefined && this.#searchSessions === undefined && this.#searchPlugins === undefined && !shortcutAt
           ? searchPathSuggestions(text, cursor, {
             ...pathOptions,
             searchFiles: this.#searchFiles,
@@ -4767,6 +4777,7 @@ export class LocalTui implements TuiService {
             searchFiles: this.#searchFiles,
             ...(this.#searchFileMentions === undefined ? {} : { searchFileMentions: this.#searchFileMentions }),
             ...(this.#searchSessions === undefined ? {} : { searchSessions: this.#searchSessions }),
+            ...(this.#searchPlugins === undefined ? {} : { searchPlugins: this.#searchPlugins }),
             ...(shortcutAt ? { gitContext: resolveGitStatusFiles(this.#cwd) } : {}),
             signal: controller.signal,
           }, commands)
@@ -4830,7 +4841,7 @@ export class LocalTui implements TuiService {
       const { line, col } = editorLineAt(this.#editor.text, this.#editor.cursor)
       if (activeAtToken(line, col)?.query.replaceAll('\\', '/') !== this.#ac.query) return
     }
-    const next = item.kind === 'path' || item.kind === 'session'
+    const next = item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin'
       ? applyPathCompletion(this.#editor.text, this.#editor.cursor, item)
       : applySlashCompletion(this.#editor.text, this.#editor.cursor, item)
     this.#editor.replaceText(next.text, next.cursor)

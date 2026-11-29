@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandInvocation } from '@deepseek-ai/dsh-commands'
 import type { TuiService } from '../definition.ts'
-import { sideQuestion } from './btw.ts'
+import { sideQuestion, apply } from './btw.ts'
 
 function harness(question = 'Side question') {
   const parent = { id: 'parent', status: 'running' }
@@ -81,5 +81,25 @@ describe('side question', () => {
       run: (onUpdate: (text: string) => void, signal: AbortSignal) => Promise<unknown>
     }
     await expect(request.run(() => {}, new AbortController().signal)).rejects.toThrow('unavailable')
+  })
+
+  it('registers /side as an alias for /btw and formats empty usage with the invoked name', async () => {
+    const registered: { name: string; handler: (invocation: CommandInvocation) => unknown }[] = []
+    const ctx = {
+      commands: { register: vi.fn(def => { registered.push(def); return () => {} }) },
+      effect: vi.fn((cb: () => unknown) => {
+        const res = cb()
+        if (res && typeof (res as Iterator<unknown>).next === 'function') {
+          let step = (res as Iterator<unknown>).next()
+          while (!step.done) step = (res as Iterator<unknown>).next()
+        }
+      }),
+    } as unknown as Context
+    apply(ctx)
+    expect(registered.map(def => def.name)).toEqual(['btw', 'side'])
+
+    const h = harness('')
+    const sideEmpty = await sideQuestion(h.ctx, h.invocation, 'side')
+    expect(sideEmpty).toMatchObject({ kind: 'error', text: 'Usage: /side <your question>' })
   })
 })

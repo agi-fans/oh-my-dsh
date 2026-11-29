@@ -446,9 +446,9 @@ describe('dsh spine expansion', () => {
   it('preserves the forwarded spine configuration on the owning rows', () => {
     const rows = productRows()
     const row = (id: string) => rows.find(entry => entry.id === id)
-    // Execution configuration left the registry; the executor rows own it now.
+    // Root tool registry plugins own native vs PTC dispatch and lookup.
     expect(row('tools')?.config).toBeUndefined()
-    expect(row('tool-executor-native')?.name).toBe('@deepseek-ai/dsh-tool-executor-native')
+    expect(row('tool-registry-native')?.name).toBe('@deepseek-ai/dsh-tool-registry-native')
     expect(row('agent-instructions')?.config).toEqual({ maxBytes: 65536 })
     expect(row('agent-loop')?.config).toEqual({ agents: [] })
     expect(row('skill-filesystem')?.config).toHaveProperty('dshHome')
@@ -640,8 +640,8 @@ describe('upstream capability adaptation rows', () => {
     expect(index('deepseek-account')).toBeLessThan(index('deepseek-auth'))
     expect(index('llm-deepseek')).toBeLessThan(index('llm-deepseek-account'))
     expect(rows.some(entry => entry.id === 'credential-migration')).toBe(true)
-    expect(rows.find(entry => entry.id === 'cordis-inspect-providers')?.name).toBe('@deepseek-ai/dsh-tool-cordis/host')
-    expect(index('cordis-host-runner')).toBeLessThan(index('cordis-inspect-providers'))
+    expect(rows.find(entry => entry.id === 'cordis-host-runner')?.name).toBe('@deepseek-ai/dsh-cordis-host-runner')
+    expect(rows.some(entry => entry.id === 'cordis-inspect-providers')).toBe(false)
     expect(rows.some(entry => entry.id === 'tool-working-directory')).toBe(false)
     expect(rows.find(entry => entry.id === 'ptc-runtime')?.config).not.toHaveProperty('executionMode')
     expect(rows.find(entry => entry.id === 'web-server')?.config).toMatchObject({ host: '127.0.0.1', port: 0 })
@@ -659,12 +659,12 @@ describe('upstream capability adaptation rows', () => {
     const rows = productRows()
     const tools = rows.find(entry => entry.id === 'tools')
     expect(tools?.config).toBeUndefined()
-    expect(rows.find(entry => entry.id === 'tool-executor-native')?.disabled).toBeFalsy()
-    expect(rows.find(entry => entry.id === 'tool-executor-ptc')?.disabled).toBe(true)
+    expect(rows.find(entry => entry.id === 'tool-registry-native')?.disabled).toBeFalsy()
+    expect(rows.find(entry => entry.id === 'tool-registry-ptc')?.disabled).toBe(true)
     const code = presetPlugins('code')
-    const executor = code.find(entry => entry.id === 'tool-executor-ptc')
-    expect(executor?.name).toBe('@deepseek-ai/dsh-tool-executor-ptc')
-    expect(executor?.disabled).toBeFalsy()
+    const registry = code.find(entry => entry.id === 'tool-registry-ptc')
+    expect(registry?.name).toBe('@deepseek-ai/dsh-tool-registry-ptc')
+    expect(registry?.disabled).toBeFalsy()
     // The workflow surface is a preset decision now: the native presets register
     // it, the PTC preset does not, so no deny list has to name an Agent-scoped tool.
     expect(pluginTree(presetPlugins('code')).map(entry => entry.name)).not.toContain('@deepseek-ai/dsh-tool-workflow')
@@ -676,7 +676,7 @@ describe('upstream capability adaptation rows', () => {
     }
     for (const preset of ['standard', 'minimal', 'cordis']) {
       const names = pluginTree(presetPlugins(preset)).map(entry => entry.name)
-      expect(names, preset).not.toContain('@deepseek-ai/dsh-tool-executor-ptc')
+      expect(names, preset).not.toContain('@deepseek-ai/dsh-tool-registry-ptc')
     }
   })
 
