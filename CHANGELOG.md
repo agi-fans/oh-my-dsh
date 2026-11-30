@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-11-30
+
 ### Added
 
 - Added a **Default model** (`defaultModel`) selector to `/settings → Agent → Subagents` so new delegations without an explicit model route can default to a chosen provider/model independently of the allowed-model allowlist, or stay unset to inherit the parent route.
@@ -1210,7 +1212,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.4...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.4...v0.30.0
 [0.29.4]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.2...v0.29.3
 [0.29.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.1...v0.29.2
