@@ -30,7 +30,8 @@ import {
   terminalNotificationSequence,
 } from './terminal-notifications.ts'
 import {
-  PROGRAM_STATUS_QUERY, programStatusNeedsAttention, programStatusSequence,
+  PROGRAM_STATUS_QUERY, programResumeClearSequence, programResumeSequence,
+  programStatusNeedsAttention, programStatusSequence, takeProgramResumeToken,
   terminalProgressSequence, terminalTitle, workingDirectorySequence,
   type TerminalProgramState, type TerminalTitleMode, type TerminalStateMode,
 } from './terminal-state.ts'
@@ -557,6 +558,7 @@ export class LocalTui implements TuiService {
   readonly #plain: PlainTui
   #offData: (() => void) | null = null
   #offResume: (() => void) | undefined
+  #offSuspend: (() => void) | undefined
   #offResize: (() => void) | null = null
   #pwd: string
   #branch: string | undefined
@@ -608,6 +610,8 @@ export class LocalTui implements TuiService {
   #compactionStartedAt: number | undefined
   readonly #readImageInput: ((ref: ImageAttachmentRef, signal: AbortSignal) => Promise<TuiInputImage | undefined>) | undefined
   #writtenProgramState: string | undefined
+  #writtenProgramResumeKey: string | undefined
+  readonly #programResumeToken: string | undefined
   #writtenDirectory: string | undefined
   readonly #launchDirectory = process.cwd()
   #writtenProgress: string | undefined
@@ -819,6 +823,8 @@ export class LocalTui implements TuiService {
     this.#readClipboardFiles = paths.readClipboardFiles ?? readMacClipboardFiles
     this.#historyStore = paths.historyPath === undefined ? undefined : new HistoryStore(paths.historyPath)
     this.#history = this.#historyStore?.load() ?? []
+    // Claim any OSC 7577 token before tools or subagents spawn child processes.
+    this.#programResumeToken = takeProgramResumeToken()
     this.#keybindingsPath = paths.keybindingsPath
     this.#keybindings = loadKeybindings(paths.keybindingsPath)
     this.#featurePatch = paths.featurePatch
@@ -914,6 +920,7 @@ export class LocalTui implements TuiService {
         }
         process.on('SIGCONT', resume)
         this.#offResume = () => { process.off('SIGCONT', resume) }
+        this.#attachSuspendListener()
       }
       this.#session.setMode('paste', BRACKETED_PASTE, true)
       this.#session.setMode('focus', FOCUS_REPORTING, true)
@@ -1748,6 +1755,7 @@ export class LocalTui implements TuiService {
     if (!this.#tty || this.#disposed || this.#session.handedOff) return
     const status = this.#herdr.programStatus
     this.#writeWorkingDirectory(this.#cwd)
+    this.#syncProgramResume()
     this.#syncProgress(status.state)
     const nativeStatus = this.#reportsProgramState
     const title = terminalTitle(this.#terminalTitle, status, this.#sessionTitle, this.#rootDirectory.cwd, this.#rootDirectory.branch, nativeStatus)
@@ -1785,6 +1793,37 @@ export class LocalTui implements TuiService {
     this.#writtenDirectory = sequence
   }
 
+  #programResumeSender(): { token: string; pid: number; time: number } | undefined {
+    if (this.#programResumeToken === undefined) return undefined
+    return { token: this.#programResumeToken, pid: process.pid, time: Math.floor(Date.now() / 1000) }
+  }
+
+  #syncProgramResume(): void {
+    const sender = this.#programResumeSender()
+    if (sender === undefined) return
+    const sessionId = this.#terminalState === 'off' ? undefined : this.#sessionId
+    if (sessionId === undefined) {
+      if (this.#writtenProgramResumeKey !== undefined) {
+        this.#term.output.write(programResumeClearSequence(sender))
+        this.#writtenProgramResumeKey = undefined
+      }
+      return
+    }
+    const command = { argv: [APP_NAME, '--resume', sessionId], cwd: this.#rootDirectory.cwd }
+    const key = `${sessionId}\0${command.cwd}`
+    if (key === this.#writtenProgramResumeKey) return
+    const sequence = programResumeSequence(command, sender)
+    if (sequence === undefined) {
+      if (this.#writtenProgramResumeKey !== undefined) {
+        this.#term.output.write(programResumeClearSequence(sender))
+        this.#writtenProgramResumeKey = undefined
+      }
+      return
+    }
+    this.#term.output.write(sequence)
+    this.#writtenProgramResumeKey = key
+  }
+
   #syncProgress(state: TerminalProgramState): void {
     const sequence = this.#terminalState === 'off' ? terminalProgressSequence('clear') : terminalProgressSequence(state)
     const active = sequence !== terminalProgressSequence('clear')
@@ -1811,6 +1850,11 @@ export class LocalTui implements TuiService {
     this.#writtenProgress = undefined
     if (this.#writtenProgramState !== undefined) this.#term.output.write(programStatusSequence('clear'))
     this.#writtenProgramState = undefined
+    if (this.#writtenProgramResumeKey !== undefined) {
+      const sender = this.#programResumeSender()
+      if (sender !== undefined) this.#term.output.write(programResumeClearSequence(sender))
+    }
+    this.#writtenProgramResumeKey = undefined
     if (this.#writtenWindowTitle !== undefined && this.#writtenWindowTitle !== '') this.#term.output.write('\x1b]2;\x07')
     this.#writtenWindowTitle = undefined
     if (this.#writtenDirectory !== undefined) this.#writeWorkingDirectory(this.#launchDirectory)
@@ -2237,6 +2281,7 @@ export class LocalTui implements TuiService {
       this.#offData?.()
       this.#offResize?.()
       this.#offResume?.()
+      this.#detachSuspendListener()
       this.#setMouseTracking(false)
       this.#term.input.setRawMode?.(false)
       // Leave the cursor on a fresh line below the last frame so the shell
@@ -2249,7 +2294,8 @@ export class LocalTui implements TuiService {
       this.#session.dispose()
       this.#term.output.write('\x1b[?25h\r\n')
       if (this.#resumeHintRequested && this.#sessionId !== undefined) {
-        this.#term.output.write(`\r\n${uiText(resolveUiLanguage(this.#uiLanguage), 'Resume this session with {command}', { command: `${APP_NAME} --resume ${this.#sessionId}` })}\r\n`)
+        const command = `${APP_NAME} --resume ${this.#sessionId}`
+        this.#term.output.write(`\r\n${uiText(resolveUiLanguage(this.#uiLanguage), 'Resume this session with:')}\r\n${command}\r\n`)
       }
       // A tty stdin keeps the event loop alive after the tree disposes;
       // release the descriptor so natural completion can exit the process.
@@ -2727,8 +2773,24 @@ export class LocalTui implements TuiService {
     this.#session.setMode('mouse', MOUSE_TRACKING, enabled)
   }
 
+  #attachSuspendListener(): void {
+    if (process.platform === 'win32' || !this.#tty || this.#disposed || this.#offSuspend !== undefined) return
+    const suspend = (): void => {
+      if (this.#disposed) return
+      this.#suspend()
+    }
+    process.on('SIGTSTP', suspend)
+    this.#offSuspend = () => { process.off('SIGTSTP', suspend) }
+  }
+
+  #detachSuspendListener(): void {
+    this.#offSuspend?.()
+    this.#offSuspend = undefined
+  }
+
   /** Give every terminal mode back before the terminal is lent out (Ctrl+Z, external editor). */
   #handOffTerminal(): void {
+    this.#detachSuspendListener()
     if (this.#renderer.alternateActive) this.#renderer.finish()
     this.#setMouseTracking(false)
     this.#releaseTerminalMetadata()
@@ -2739,9 +2801,11 @@ export class LocalTui implements TuiService {
   #takeBackTerminal(): void {
     this.#session.takeBack()
     this.#term.input.setRawMode?.(true)
+    this.#attachSuspendListener()
     this.#terminalFocused = undefined
     this.#writtenWindowTitle = undefined
     this.#writtenProgramState = undefined
+    this.#writtenProgramResumeKey = undefined
     this.#writtenDirectory = undefined
     this.#programQuerySent = false
     this.#programSupported = false
@@ -4030,9 +4094,12 @@ export class LocalTui implements TuiService {
     if (count === 0) {
       if (prompt.request.filterable !== true) return false
       if (event.id === 'enter') return true
+      const previousQuery = this.#editor.text
       const command = this.#editor.handle(event)
       if (command.kind === 'changed') {
-        this.#prompt = searchPromptSelection(prompt, this.#editor.text) as PendingPrompt
+        if (this.#editor.text !== previousQuery) {
+          this.#prompt = searchPromptSelection(prompt, this.#editor.text) as PendingPrompt
+        }
         this.#render()
       }
       return true
@@ -4074,9 +4141,12 @@ export class LocalTui implements TuiService {
       return true
     }
     if (prompt.request.filterable === true) {
+      const previousQuery = this.#editor.text
       const command = this.#editor.handle(event)
       if (command.kind === 'changed') {
-        this.#prompt = searchPromptSelection(prompt, this.#editor.text) as PendingPrompt
+        if (this.#editor.text !== previousQuery) {
+          this.#prompt = searchPromptSelection(prompt, this.#editor.text) as PendingPrompt
+        }
         this.#render()
       }
       return true
@@ -5070,6 +5140,15 @@ export class LocalTui implements TuiService {
     return delivery ?? this.#busyEnter
   }
 
+  #recordHistory(historyText: string): void {
+    if (historyText === '') return
+    if (this.#history[this.#history.length - 1] === historyText) return
+    const existing = this.#history.lastIndexOf(historyText)
+    if (existing !== -1) this.#history.splice(existing, 1)
+    this.#history.push(historyText)
+    this.#historyStore?.add(historyText)
+  }
+
   #submit(text: string, delivery?: 'queue' | 'steer' | 'alternate'): void {
     if (this.#prompt !== null) {
       if (this.#prompt.request.presentation === 'progress') return
@@ -5092,10 +5171,7 @@ export class LocalTui implements TuiService {
     if (!command && this.#state.status === 'running') {
       submission.delivery = queueEditNewer !== null || this.#queueEditPending ? 'queue' : this.#resolveDelivery(delivery)
     }
-    if (historyText !== '' && this.#history[this.#history.length - 1] !== historyText) {
-      this.#history.push(historyText)
-      this.#historyStore?.add(historyText)
-    }
+    this.#recordHistory(historyText)
     this.#historyIndex = 0
     this.#draft = ''
     this.#editor.literal = false
@@ -5138,10 +5214,7 @@ export class LocalTui implements TuiService {
     if (delivery === 'steer') submission.literal = true
     submission.delivery = newer !== null || this.#queueEditPending || this.#state.status !== 'running' ? 'queue' : this.#resolveDelivery(delivery)
     const { images, files = [], literal = false, text: submittedText } = submission
-    if (historyText !== '' && this.#history[this.#history.length - 1] !== historyText) {
-      this.#history.push(historyText)
-      this.#historyStore?.add(historyText)
-    }
+    this.#recordHistory(historyText)
     this.#queueEditNewer = null
     this.#cancelQueueRecall()
     this.#historyIndex = 0
@@ -5574,7 +5647,11 @@ export class LocalTui implements TuiService {
     if (action === 'alternate-send') {
       if (this.#settings !== null || this.#search !== null) return false
       if (this.#inspected !== undefined && !this.#inspected.writable) return true
-      if (this.#handleAutocomplete({ type: 'key', id: 'enter' })) return true
+      if (this.#ac !== null) {
+        this.#applySelectedCompletion()
+        this.#submit(this.#editor.expandedText, 'alternate')
+        return true
+      }
       if (this.#hasComposerContent()) this.#submit(this.#editor.expandedText, 'alternate')
       else this.#render()
       return true
@@ -5668,8 +5745,11 @@ export class LocalTui implements TuiService {
         this.notice('Steering needs an active turn. Use Enter to send the next message.')
       } else if (this.#queueEditNewer !== null || this.#queueEditPending) {
         this.notice('Finish editing the queued follow-up with Enter before steering.')
-      } else if (this.#editor.expandedText.trim() !== '' || this.#images.count > 0 || this.#files.copies().length > 0) {
-        this.#submit(this.#editor.expandedText, 'steer')
+      } else {
+        if (this.#ac !== null) this.#applySelectedCompletion()
+        if (this.#editor.expandedText.trim() !== '' || this.#images.count > 0 || this.#files.copies().length > 0) {
+          this.#submit(this.#editor.expandedText, 'steer')
+        }
       }
       return true
     }
@@ -5813,6 +5893,7 @@ export class LocalTui implements TuiService {
     }
     // Explicit queue delivery is independent of the busy-Enter preference.
     if (action === 'follow-up') {
+      if (this.#ac !== null) this.#applySelectedCompletion()
       if (this.#editor.expandedText.trim() === '' && this.#images.count === 0 && this.#files.copies().length === 0) return false
       this.#submit(this.#editor.expandedText, 'queue')
       return true

@@ -333,6 +333,14 @@ describe('detectColorDepth disabling hints', () => {
     expect(detectColorDepth({ TERM: 'dumb' })).toBe('ansi16')
     expect(detectColorDepth({ TERM: '' })).toBe('ansi16')
   })
+
+  it('downgrades GNU Screen to 256-color even when COLORTERM=truecolor is inherited', () => {
+    expect(detectColorDepth({ STY: '1234.pts-0', COLORTERM: 'truecolor', TERM: 'screen-256color' })).toBe('ansi256')
+    expect(detectColorDepth({ TERM: 'screen-256color', COLORTERM: 'truecolor' })).toBe('ansi256')
+    expect(detectColorDepth({ TERM: 'screen', COLORTERM: 'truecolor' })).toBe('ansi256')
+    // tmux often sets TERM=screen-256color too, but supports truecolor.
+    expect(detectColorDepth({ TMUX: '/tmp/tmux-1000/default,1,0', TERM: 'screen-256color', COLORTERM: 'truecolor' })).toBe('truecolor')
+  })
 })
 
 describe('colorDisabledByEnv', () => {

@@ -4,6 +4,27 @@
 /** Maximum grace allowed for the application tree to dispose before process exit. */
 export const PROCESS_SHUTDOWN_TIMEOUT_MS = 5_000
 
+/** Maximum time spent waiting for queued stdout bytes to flush before forced exit. */
+const STDOUT_DRAIN_TIMEOUT_MS = 500
+
+function drainStdout(): Promise<void> {
+  if (!process.stdout.writableNeedDrain) return Promise.resolve()
+  return new Promise<void>(resolve => {
+    const done = (): void => {
+      clearTimeout(timer)
+      process.stdout.off('drain', done)
+      process.stdout.off('error', done)
+      process.stdout.off('close', done)
+      resolve()
+    }
+    const timer = setTimeout(done, STDOUT_DRAIN_TIMEOUT_MS)
+    timer.unref?.()
+    process.stdout.once('drain', done)
+    process.stdout.once('error', done)
+    process.stdout.once('close', done)
+  })
+}
+
 /** Process-exit controller shared by normal completion and Unix signal handlers. */
 export interface ProcessShutdown {
   /** Start or join graceful disposal before allowing natural completion with `code`. */
@@ -43,9 +64,11 @@ export function createProcessShutdown(dispose: () => Promise<void>): ProcessShut
       forceExitOnce(code)
     }, PROCESS_SHUTDOWN_TIMEOUT_MS)
     pending = Promise.resolve().then(dispose).then(
-      () => {
-        if (forceAfterDispose) forceExitOnce(code)
-        else completeOnce(code)
+      async () => {
+        if (forceAfterDispose) {
+          await drainStdout()
+          forceExitOnce(code)
+        } else completeOnce(code)
       },
       () => { forceExitOnce(code) },
     )

@@ -4,11 +4,11 @@
  * @module @agi-fans/dsh-tui
  */
 
-import { Lexer, Marked, type Token, type Tokens, type TokenizerAndRendererExtension } from 'marked'
+import { Lexer, Marked, type Token, type Tokens, type TokenizerAndRendererExtension, type TokenizerObject } from 'marked'
 import { BOX, SYMBOL, type Theme } from './theme.ts'
 import { highlightCodeLines, normalizeLanguage } from './code-highlight.ts'
 import { mathLayout } from './math.ts'
-import { mermaidLines } from './mermaid.ts'
+import { mermaidResult } from './mermaid.ts'
 import { ink, openBase, paintBase, paintBold, paintFg, paintItalic, paintStrike, type MarkdownStyle } from './md-style.ts'
 import { expandTabs, graphemeWidth, sliceCells, stripAnsi, visibleWidth, wrapCode, wrapTextStable } from './width.ts'
 
@@ -103,17 +103,52 @@ const mathInline: TokenizerAndRendererExtension = {
     if (!src.startsWith('$')) return undefined
     if (src[1] === '(' || src[1] === '{') return undefined
     const end = inlineMathSpanEnd(src, 0)
-    if (end === -1) return /[\\^_]/u.test(src.slice(1)) ? { type: 'math', raw: src, text: src, pending: true } : undefined
+    if (end === -1) {
+      // Currency amounts like `$50` have no closing `$`; never swallow later
+      // prose formatting (`_italic_`, `foo_bar`, `**bold**`) as pending math.
+      if (/^\d/u.test(src.slice(1))) return undefined
+      return /[\\^_]/u.test(src.slice(1)) ? { type: 'math', raw: src, text: src, pending: true } : undefined
+    }
     return { type: 'math', raw: src.slice(0, end + 1), text: src.slice(1, end) }
   },
 }
 
+const CJK_URL_BOUNDARY_RE = /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026\u2014]/u
+
+/** Stop GFM bare-URL autolinks before CJK and fullwidth punctuation. */
+const bareUrlTokenizer: TokenizerObject = {
+  url(src) {
+    const cap = this.rules.inline.url.exec(src)
+    if (cap === null) return undefined
+    if (cap[2] === '@') return false
+    const cut = cap[0].search(CJK_URL_BOUNDARY_RE)
+    if (cut === -1) return false
+    let matched = cap[0].slice(0, cut)
+    let prev: string
+    do {
+      prev = matched
+      matched = this.rules.inline._backpedal.exec(matched)?.[0] ?? ''
+    } while (prev !== matched)
+    if (!/^(?:https?:\/\/[^/?#]|www\.[^/?#])/iu.test(matched)) return undefined
+    const href = cap[1] === 'www.' ? 'http://' + matched : matched
+    return {
+      type: 'link',
+      raw: matched,
+      text: matched,
+      href,
+      tokens: [{ type: 'text', raw: matched, text: matched }],
+    }
+  },
+}
+
 const parser = new Marked()
-parser.use({ gfm: true, breaks: false, extensions: [mathBlock, mathInline] })
-const proseParser = new Marked({ gfm: true, breaks: false })
+parser.use({ gfm: true, breaks: false, extensions: [mathBlock, mathInline], tokenizer: bareUrlTokenizer })
+const proseParser = new Marked()
+proseParser.use({ gfm: true, breaks: false, tokenizer: bareUrlTokenizer })
 
 function normalizeHtml(source: string): string {
   return source
+    .replace(/<!--[\s\S]*?-->/gu, '')
     .replace(/<br\s*\/?>/giu, '  \n')
     .replace(/<\/(?:p|div|li|h[1-6]|tr)>/giu, '\n\n')
     .replace(/<li(?:\s[^>]*)?>/giu, '- ')
@@ -170,7 +205,7 @@ function clampNesting(source: string): string {
   source = masked.join('\n').replace(/(?<!`)(`+)(?!`)([^\u0000]*?)(?<!`)\1(?!`)/gu, protect)
   source = source.replace(/(?<!\\)(?:\$\$[\s\S]*?(?:\$\$|$)|\\\([\s\S]*?(?:\\\)|$)|\\\[[\s\S]*?(?:\\\]|$)|\$(?![\s${(])(?:\\.|[^\n$])*?(?:\$(?!\d)|$))/gu, match => {
     const singleDollar = match.startsWith('$') && !match.startsWith('$$')
-    return singleDollar && inlineMathSpanEnd(match, 0) < 0 && !/[\\^_]/u.test(match.slice(1)) ? match : protect(match)
+    return singleDollar && inlineMathSpanEnd(match, 0) < 0 && (/^\d/u.test(match.slice(1)) || !/[\\^_]/u.test(match.slice(1))) ? match : protect(match)
   })
   const bounded = source.split('\n').map((line) => {
     if (line.startsWith(marker)) return line
@@ -213,9 +248,11 @@ function safeHref(href: string): string {
   return href.replaceAll('\x1b', '').replaceAll('\x07', '')
 }
 
+const MAX_HYPERLINK_BYTES = 8192
+
 function hyperlink(label: string, href: string, theme: Theme): string {
   const target = safeHref(href)
-  if (!theme.colors || target === '') return label
+  if (!theme.colors || target === '' || Buffer.byteLength(target, 'utf8') > MAX_HYPERLINK_BYTES) return label
   return `\x1b]8;;${target}\x07${label}\x1b]8;;\x07`
 }
 
@@ -310,9 +347,11 @@ function renderInlineTokens(
       case 'br':
         out += '\n'
         break
-      case 'html':
-        out += paintBase(theme, normalizeHtml(token.text), style)
+      case 'html': {
+        const cleaned = normalizeHtml(token.text)
+        if (cleaned !== '') out += paintBase(theme, cleaned, style)
         break
+      }
       default:
         if ('tokens' in token && token.tokens !== undefined) out += renderInlineTokens(token.tokens, theme, style, depth + 1)
         else if ('text' in token && typeof token.text === 'string') out += paintBase(theme, flattenText(token.text), style)
@@ -477,15 +516,26 @@ function renderCode(token: Tokens.Code, theme: Theme, width: number, style?: Mar
   const gutter = width > CODE_GUTTER ? CODE_GUTTER : width > 2 ? 2 : width > 1 ? 1 : 0
   const rail = theme.fg(ink(style, 'mdCodeBlockBorder'), gutter === 4 ? '  │ ' : gutter === 2 ? '│ ' : gutter === 1 ? '│' : '')
   const inner = Math.max(1, width - gutter)
+  let mermaidNote: string | undefined
   if (lang.toLowerCase() === 'mermaid' && style?.mermaidMode !== 'source'
     && style?.color !== 'thinkingText' && closedFence(token.raw)) {
-    const diagram = mermaidLines(token.text, theme, inner, style)
-    if (diagram !== undefined) return diagram.map(row => rail + row)
+    const result = mermaidResult(token.text, theme, inner, style)
+    if (result.kind === 'diagram') return result.lines.map(row => rail + row)
+    if (result.kind === 'too-wide' && inner >= 12) {
+      mermaidNote = `diagram needs ${result.requiredWidth} cols (${result.availableWidth} available)`
+    }
   }
   const highlighted = highlightCodeLines(rows, lang, theme, style)
   const label = normalizeLanguage(lang).replace(/[^a-z0-9#+.-]/gu, '')
-  const lines: string[] = label !== '' && visibleWidth(label) <= inner
-    ? [rail + paintFg(theme, ink(style, 'dim'), label, style)] : []
+  const lines: string[] = []
+  if (mermaidNote !== undefined) {
+    const header = label !== '' && visibleWidth(`${label} · ${mermaidNote}`) <= inner ? `${label} · ${mermaidNote}` : mermaidNote
+    for (const line of wrapStyled(paintFg(theme, ink(style, 'dim'), header, style), inner)) {
+      lines.push(rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line))
+    }
+  } else if (label !== '' && visibleWidth(label) <= inner) {
+    lines.push(rail + paintFg(theme, ink(style, 'dim'), label, style))
+  }
   for (let i = 0; i < rows.length; i += 1) {
     const body = highlighted[i] ?? ''
     // Tabs resolve against the column the rail already occupies.

@@ -1181,7 +1181,7 @@ export const zh = {
   "Copy selected text when the mouse is released. With this off, use Alt+C, Enter, or right-click to copy.": "松开鼠标时复制选中文字。关闭后使用 Alt+C、Enter 或右键复制。",
   "Notify when input is required. Away reports long turns after the terminal loses focus. Always reports every turn.": "需要输入时通知。“离开时”在终端失焦后通知耗时回合；“始终”通知每个回合。",
   "Preferred language for replies, questions and plans.": "回复、提问和计划使用的首选语言。",
-  "Resume this session with {command}": "使用以下命令恢复此会话：{command}",
+  "Resume this session with:": "使用以下命令恢复此会话：",
   "Session metrics": "会话统计",
   "Show session metrics below the model and workspace line. The first line stays visible.": "显示模型与工作区下方的会话统计。关闭后仍保留首行信息。",
   "Minimal: context and cache. Standard: adds latency and speed. Verbose: adds tokens and totals. Item overrides stay in effect.": "精简：上下文与缓存。标准：增加延迟与速度。详细：增加 Token 与累计统计。逐项开关仍然生效。",

@@ -36,6 +36,7 @@ export function imageProtocol(env: NodeJS.ProcessEnv): ImageProtocol | undefined
   const program = (env.TERM_PROGRAM ?? '').toLowerCase()
   const term = env.TERM ?? ''
   if (program === 'herdr' || program === 'rex' || env.HERDR_ENV === '1') return 'kitty'
+  if ((env.ORCA_IMAGE_PROTOCOL ?? '').trim().toLowerCase() === 'kitty') return 'kitty'
   if (env.KITTY_WINDOW_ID || term === 'xterm-kitty' || program === 'kitty') return 'kitty'
   if (program === 'ghostty' || term.includes('ghostty') || env.GHOSTTY_RESOURCES_DIR) return 'kitty'
   if (env.WEZTERM_PANE || program === 'wezterm') return 'kitty'

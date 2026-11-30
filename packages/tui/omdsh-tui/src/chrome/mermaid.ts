@@ -49,11 +49,27 @@ const ROLE_COLORS: Record<Role, ThemeColor> = {
   edgeLabel: 'muted', title: 'accent', none: 'text',
 }
 
+export type MermaidResult =
+  | { readonly kind: 'diagram'; readonly lines: string[] }
+  | { readonly kind: 'too-wide'; readonly requiredWidth: number; readonly availableWidth: number }
+  | { readonly kind: 'fallback' }
+
+/** Render a Mermaid diagram when it fits `width`, or report why source fallback is used. */
+export function mermaidResult(source: string, theme: Theme, width: number, style?: MarkdownStyle): MermaidResult {
+  const art = diagram(source)
+  if (art === undefined) return { kind: 'fallback' }
+  const requiredWidth = Math.max(art.width, ...art.plain.map(visibleWidth))
+  if (requiredWidth > width) return { kind: 'too-wide', requiredWidth, availableWidth: width }
+  // Own theme tokens control contrast; source class colors and links are not terminal escapes.
+  return {
+    kind: 'diagram',
+    lines: art.styled.map(row => row.map(span => span.role === 'none' ? span.text
+      : paintFg(theme, ink(style, ROLE_COLORS[span.role]), span.text, style)).join('')),
+  }
+}
+
 /** Whole diagrams only: never wrap or clip connections to fit a viewport. */
 export function mermaidLines(source: string, theme: Theme, width: number, style?: MarkdownStyle): string[] | undefined {
-  const art = diagram(source)
-  if (art === undefined || art.width > width || art.plain.some(row => visibleWidth(row) > width)) return undefined
-  // Own theme tokens control contrast; source class colors and links are not terminal escapes.
-  return art.styled.map(row => row.map(span => span.role === 'none' ? span.text
-    : paintFg(theme, ink(style, ROLE_COLORS[span.role]), span.text, style)).join(''))
+  const result = mermaidResult(source, theme, width, style)
+  return result.kind === 'diagram' ? result.lines : undefined
 }

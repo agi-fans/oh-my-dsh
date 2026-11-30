@@ -17,6 +17,7 @@ describe('terminal images', () => {
     expect(imageProtocol({ TERM_PROGRAM: 'herdr', KITTY_WINDOW_ID: '3' })).toBe('kitty')
     expect(imageProtocol({ HERDR_ENV: '1' })).toBe('kitty')
     expect(imageProtocol({ TERM_PROGRAM: 'rex' })).toBe('kitty')
+    expect(imageProtocol({ ORCA_IMAGE_PROTOCOL: 'kitty' })).toBe('kitty')
     expect(imageProtocol({ WARP_SESSION_ID: 'x' })).toBe('kitty')
     expect(imageProtocol({ GHOSTTY_RESOURCES_DIR: '/opt/ghostty' })).toBe('kitty')
     expect(imageProtocol({ ITERM_SESSION_ID: 'w0t0p0' })).toBe('iterm2')

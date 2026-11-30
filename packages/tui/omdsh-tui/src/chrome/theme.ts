@@ -838,10 +838,13 @@ export function colorDisabledByEnv(env: NodeJS.ProcessEnv = process.env): boolea
  */
 export function detectColorDepth(env: NodeJS.ProcessEnv = process.env): ColorDepth {
   if (colorDisabledByEnv(env)) return 'ansi16'
+  const term = env.TERM ?? ''
+  // GNU Screen strips 24-bit color even when COLORTERM=truecolor leaks in from
+  // the outer terminal; tmux does not set STY and supports truecolor.
+  if (env.STY || (!env.TMUX && /^screen(?:$|[.-])/iu.test(term))) return 'ansi256'
   const colorterm = (env.COLORTERM ?? '').toLowerCase()
   if (colorterm === 'truecolor' || colorterm === '24bit') return 'truecolor'
   if (env.WT_SESSION) return 'truecolor'
-  const term = env.TERM ?? ''
   if (term === 'dumb' || term === '' || term === 'linux') return 'ansi16'
   if (env.TERM_PROGRAM === 'Apple_Terminal') {
     const build = Number.parseInt((env.TERM_PROGRAM_VERSION ?? '').split('.')[0] ?? '', 10)

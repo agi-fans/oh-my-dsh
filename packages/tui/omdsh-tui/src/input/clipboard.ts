@@ -21,7 +21,7 @@ export function clipboardCommand(
 ): readonly string[] | undefined {
   if (platform === 'darwin') return ['pbcopy']
   if (platform === 'win32') return ['clip']
-  if (env.WAYLAND_DISPLAY) return ['wl-copy']
+  if (env.WAYLAND_DISPLAY) return ['wl-copy', '--type', 'text/plain']
   if (env.DISPLAY) return ['xclip', '-selection', 'clipboard']
   return undefined
 }

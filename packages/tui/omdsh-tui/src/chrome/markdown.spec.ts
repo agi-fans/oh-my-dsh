@@ -272,6 +272,12 @@ describe('renderMarkdown', () => {
     expect(paint(fenced)).not.toContain('-->')
     expect(paint('~~~~mermaid\n' + source + '\n~~~~')).not.toContain('-->')
     expect(paint('```mermaid\ngraph TD\nA[Start --> B\n```')).toContain('A[Start --> B')
+    // Valid diagrams that exceed the viewport width explain why they fell back to source.
+    const wide = '```mermaid\ngraph LR\nA[Starting] --> B[Middle] --> C[Finished]\n```'
+    expect(paint(wide, 44)).toMatch(/diagram needs \d+ cols \(40 available\)/u)
+    expect(paint(wide, 44)).toContain('A[Starting] --> B[Middle] --> C[Finished')
+    expect(paint('```mermaid\ngraph TD\nA[Start --> B\n```', 44)).not.toContain('diagram needs')
+    expect(paint(wide, 44, { mermaidMode: 'source' })).not.toContain('diagram needs')
   })
 
   it('joins wrapped source lines into one paragraph', () => {
@@ -581,5 +587,31 @@ describe('streaming markdown prefix reuse', () => {
     const second = '- first\n\n  - second\n\nomega'
     expect(renderStreamingMarkdown(first, theme, 60)).toEqual(renderMarkdown(first, theme, 60))
     expect(renderStreamingMarkdown(second, theme, 60)).toEqual(renderMarkdown(second, theme, 60))
+  })
+
+  it('keeps prose formatting after unclosed currency amounts with later underscores', () => {
+    const rendered = renderMarkdown('Revenue rose +$50 million in _Q3_ (see foo_bar) and **bold**.', color, 120).join('\n')
+    expect(stripAnsi(rendered)).toBe('Revenue rose +$50 million in Q3 (see foo_bar) and bold.')
+    expect(rendered).toContain('\x1b[3mQ3\x1b[23m')
+    expect(rendered).toContain('\x1b[1mbold\x1b[22m')
+  })
+
+  it('omits inline and block HTML comments from rendered output', () => {
+    expect(plain('Before<!-- hidden --> after')).toBe('Before after')
+    expect(plain('<!--\nblock comment\n-->\n\nVisible paragraph.')).toBe('Visible paragraph.')
+  })
+
+  it('caps OSC 8 hyperlink targets at 8192 bytes and stops bare URLs before CJK punctuation', () => {
+    const huge = 'https://example.com/' + 'a'.repeat(9000)
+    const oversized = renderInline(`[huge](${huge})`, color)
+    expect(oversized).not.toContain('\x1b]8;;')
+    expect(stripAnsi(oversized)).toContain('huge')
+
+    const cjk = renderInline('看 https://example.com/a，**重点**。还有（https://example.com/c）和 https://zh.wikipedia.org/wiki/人工智能，好', color)
+    expect(cjk).toContain('\x1b]8;;https://example.com/a\x07')
+    expect(cjk).toContain('\x1b]8;;https://example.com/c\x07')
+    expect(cjk).toContain('\x1b]8;;https://zh.wikipedia.org/wiki/人工智能\x07')
+    expect(cjk).toContain('\x1b[1m重点\x1b[22m')
+    expect(stripAnsi(cjk)).toBe('看 https://example.com/a，重点。还有（https://example.com/c）和 https://zh.wikipedia.org/wiki/人工智能，好')
   })
 })

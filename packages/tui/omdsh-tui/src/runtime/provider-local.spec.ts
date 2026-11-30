@@ -1989,6 +1989,22 @@ describe('LocalTui (tty)', () => {
     tui.dispose()
   })
 
+  it('moves repeated submissions to the newest history slot instead of duplicating them', async () => {
+    const term = new FakeTerminal()
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      for (const entry of ['alpha', 'beta', 'alpha']) {
+        const next = tui.readline()
+        press(term, `${entry}\r`)
+        await next
+      }
+      const recalled = tui.readline()
+      // Up once -> alpha; Up twice -> beta; Up a third time stays at beta (no duplicate alpha).
+      press(term, '\x1b[A\x1b[A\x1b[A\r')
+      expect(await recalled).toBe('beta')
+    } finally { tui.dispose() }
+  })
+
   it('clears the line on idle Ctrl-C without interrupting', () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)
@@ -2213,7 +2229,7 @@ describe('LocalTui (tty)', () => {
     tui.dispose()
 
     expect(term.raw).toBe(false)
-    expect(term.captured).toContain('Resume this session with omdsh --resume session-double-c')
+    expect(term.captured).toContain('Resume this session with:\r\nomdsh --resume session-double-c\r\n')
   })
 
   it('names the product in the header while the resume hint stays the runnable command', () => {
@@ -2230,7 +2246,7 @@ describe('LocalTui (tty)', () => {
     // Naming the product and naming the command are two different jobs. The
     // header says what this is; `--resume` has to name something a shell finds.
     expect(stripAnsi(term.captured)).toContain('Oh-My-DSH v')
-    expect(term.captured).toContain('Resume this session with omdsh --resume session-name-layers')
+    expect(term.captured).toContain('Resume this session with:\r\nomdsh --resume session-name-layers\r\n')
     expect(term.captured).not.toContain('Oh-My-DSH --resume')
   })
 
@@ -2247,9 +2263,11 @@ describe('LocalTui (tty)', () => {
 
     const rows = emulatedScreenRows(term.captured)
     const statusRow = rows.findIndex(line => line.includes('deepseek-v4-flash'))
-    const resumeRow = rows.findIndex(line => line.includes('Resume this session with omdsh --resume'))
+    const labelRow = rows.findIndex(line => line.trim() === 'Resume this session with:')
+    const commandRow = rows.findIndex(line => line.trim() === 'omdsh --resume session-exit-layout')
     expect(statusRow, rows.join('\n')).toBeGreaterThanOrEqual(0)
-    expect(resumeRow).toBeGreaterThan(statusRow)
+    expect(labelRow).toBeGreaterThan(statusRow)
+    expect(commandRow).toBe(labelRow + 1)
   })
 
   it('quits on Ctrl-D with an empty buffer', async () => {
@@ -4251,7 +4269,7 @@ describe('LocalTui (tty)', () => {
     tui.setSession({ id: 'language-resume', recent: [] })
     press(term, '\x03\x03')
     await tui.dispose()
-    expect(term.captured).toContain('使用以下命令恢复此会话：omdsh --resume language-resume')
+    expect(term.captured).toContain('使用以下命令恢复此会话：\r\nomdsh --resume language-resume\r\n')
     expect(term.raw).toBe(false)
     expect(term.captured).not.toContain('\x1b[3J')
   })
@@ -5673,16 +5691,27 @@ describe('focus-aware notifications', () => {
 
 it('releases focus reports for a suspended terminal and restores them on resume without leaking listeners', () => {
   if (process.platform === 'win32') return
-  const before = process.listenerCount('SIGCONT')
+  const beforeCont = process.listenerCount('SIGCONT')
+  const beforeTstp = process.listenerCount('SIGTSTP')
   const term = new FakeTerminal(), tui = new LocalTui(term, 'm', false)
   const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
   try {
     press(term, '\x1a')
     expect(term.captured).toContain('\x1b[?1004l')
+    expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp)
     process.emit('SIGCONT')
     expect(term.captured.match(/\x1b\[\?1004h/gu)).toHaveLength(2)
+    expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp + 1)
+    // External SIGTSTP restores terminal modes and re-sends SIGTSTP with default disposition.
+    kill.mockClear()
+    process.emit('SIGTSTP')
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGTSTP')
+    expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp)
+    process.emit('SIGCONT')
+    expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp + 1)
   } finally { kill.mockRestore(); tui.dispose() }
-  expect(process.listenerCount('SIGCONT')).toBe(before)
+  expect(process.listenerCount('SIGCONT')).toBe(beforeCont)
+  expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp)
 })
 
 it('uses original pasted source in the external editor and retains slash-literal intent after expansion', async () => {

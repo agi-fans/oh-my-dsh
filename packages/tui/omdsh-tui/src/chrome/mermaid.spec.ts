@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as lovely from 'lovely-mermaid'
-import { mermaidLines } from './mermaid.ts'
+import { mermaidLines, mermaidResult } from './mermaid.ts'
 import { createTheme } from './theme.ts'
 import { stripAnsi } from './width.ts'
 import { oracleWidth } from './width.oracle.ts'
@@ -65,6 +65,12 @@ describe('terminal Mermaid diagrams', () => {
     const width = Math.max(...rows.map(oracleWidth))
     expect(draw(source, width)).toEqual(rows)
     expect(draw(source, width - 1)).toBeUndefined()
+    expect(mermaidResult(source, theme, width - 1)).toEqual({
+      kind: 'too-wide',
+      requiredWidth: width,
+      availableWidth: width - 1,
+    })
+    expect(mermaidResult('graph TD\nA[broken --> B', theme, width)).toEqual({ kind: 'fallback' })
   })
 
   it('paints geometry with the current theme without adopting source class colors', () => {

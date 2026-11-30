@@ -37,6 +37,9 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
   const output = new ExecOutput(reserved.stream, error => { stopped.abort(error); process.stdout.destroy(error) })
   let ctx: Context | undefined, result: ExecResult | undefined, signalExit: number | undefined
   let fatal: Error | undefined
+  // Headless exec never registers a terminal resume command; strip any inherited
+  // OSC 7577 token before tools or subagents spawn child processes.
+  delete process.env.OSC7577_TOKEN
   let cleanupTimedOut = false
   let executionStarted = false
   let offBootAbort = (): void => {}
@@ -45,15 +48,16 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
     signalExit = code
     stopped.abort(new Error(code === 130 ? 'SIGINT' : 'SIGTERM'))
   }
-  const sigint = (): void => { interrupt(130) }, sigterm = (): void => { interrupt(143) }, sighup = (): void => { interrupt(129) }
+  const sigint = (): void => { interrupt(130) }, sigterm = (): void => { interrupt(143) }, sighup = (): void => { interrupt(129) }, sigbreak = (): void => { interrupt(130) }
   const onFatal = (error: unknown): void => {
     fatal = error instanceof Error ? error : new Error(String(error))
     stopped.abort(fatal)
   }
   process.on('SIGINT', sigint)
   process.on('SIGTERM', sigterm)
-  // Closing the terminal window delivers SIGHUP; shut down cleanly like SIGTERM.
+  // Closing the terminal window delivers SIGHUP on POSIX and SIGBREAK on Windows.
   if (process.platform !== 'win32') process.on('SIGHUP', sighup)
+  else process.on('SIGBREAK', sigbreak)
   process.on('uncaughtException', onFatal)
   process.on('unhandledRejection', onFatal)
   process.stdout.on('error', onFatal)
@@ -97,6 +101,7 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
     process.off('SIGINT', sigint)
     process.off('SIGTERM', sigterm)
     if (process.platform !== 'win32') process.off('SIGHUP', sighup)
+    else process.off('SIGBREAK', sigbreak)
     process.off('uncaughtException', onFatal)
     process.off('unhandledRejection', onFatal)
   }

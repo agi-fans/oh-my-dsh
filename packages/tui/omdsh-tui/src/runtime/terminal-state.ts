@@ -1,5 +1,6 @@
 /** Root activity projected once for Herdr and the foreground terminal. */
-import { basename, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { basename, isAbsolute, sep } from 'node:path'
 import { hostname } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
@@ -18,6 +19,69 @@ export type TerminalTitleMode = typeof TERMINAL_TITLE_MODES[number]
 export const TERMINAL_STATE_MODES = ['auto', 'on', 'off'] as const
 export type TerminalStateMode = typeof TERMINAL_STATE_MODES[number]
 export const PROGRAM_STATUS_QUERY = '\x1b]7501;?\x1b\\'
+
+/** The command a terminal runs to bring a program back after restart (OSC 7577). */
+export interface ProgramResumeCommand {
+  /** Bare command name on PATH or absolute path, followed by arguments. */
+  readonly argv: readonly string[]
+  /** Absolute working directory to resume in. */
+  readonly cwd?: string
+}
+
+/** Sender identity for OSC 7577; `time` is Unix epoch seconds. */
+export interface ProgramResumeSender {
+  readonly token: string
+  readonly pid: number
+  readonly time: number
+}
+
+const PROGRAM_RESUME_TOKEN_ENV = 'OSC7577_TOKEN'
+const MAX_PROGRAM_RESUME_BYTES = 2048
+const MAX_PROGRAM_RESUME_ARGV = 64
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f]/u
+
+/**
+ * Remove and return the OSC 7577 authentication token from `env` so child
+ * processes never inherit permission to register terminal resume commands.
+ */
+export function takeProgramResumeToken(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const token = env[PROGRAM_RESUME_TOKEN_ENV]
+  delete env[PROGRAM_RESUME_TOKEN_ENV]
+  return token || undefined
+}
+
+function isReportableResumeText(text: string): boolean {
+  return text.isWellFormed() && !CONTROL_CHAR.test(text)
+}
+
+function isReportableResumeCommand(command: ProgramResumeCommand): boolean {
+  const [program] = command.argv
+  if (program === undefined || command.argv.length > MAX_PROGRAM_RESUME_ARGV) return false
+  const isBareName = program.length > 0 && !program.startsWith('-') && !/[\\/]/u.test(program)
+  if (!isBareName && !isAbsolute(program)) return false
+  if (command.cwd !== undefined && !(isAbsolute(command.cwd) && isReportableResumeText(command.cwd))) return false
+  return command.argv.every(isReportableResumeText)
+}
+
+function formatProgramResumeReport(pairs: readonly string[], sender: ProgramResumeSender): string {
+  const body = [`pid=${sender.pid}`, `time=${sender.time}`, ...pairs].join(':')
+  const mac = createHash('sha256').update(`${body}:${sender.token}`, 'utf8').digest('hex')
+  return `\x1b]7577;${body}:mac=${mac}\x1b\\`
+}
+
+/** Encode an OSC 7577 resume command, or undefined if the command exceeds protocol constraints. */
+export function programResumeSequence(command: ProgramResumeCommand, sender: ProgramResumeSender): string | undefined {
+  if (!isReportableResumeCommand(command)) return undefined
+  const pairs = [`argv=${command.argv.map(arg => Buffer.from(arg, 'utf8').toString('base64')).join(',')}`]
+  if (command.cwd !== undefined) pairs.push(`cwd=${Buffer.from(command.cwd, 'utf8').toString('base64')}`)
+  const sequence = formatProgramResumeReport(pairs, sender)
+  return Buffer.byteLength(sequence, 'utf8') <= MAX_PROGRAM_RESUME_BYTES ? sequence : undefined
+}
+
+/** Encode an OSC 7577 clear report so the terminal removes the sender's resume command. */
+export function programResumeClearSequence(sender: ProgramResumeSender): string {
+  return formatProgramResumeReport(['clear=1'], sender)
+}
 
 function clean(value: string | undefined, limit: number): string | undefined {
   if (value === undefined) return undefined

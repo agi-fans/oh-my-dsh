@@ -529,7 +529,7 @@ const exitMark = out.length
 for (let gesture = 0; gesture < 3 && exitCode === null; gesture++) {
   const exitOutput = out.slice(exitMark)
   if (exitOutput.includes('\x1b[?1004l') || exitOutput.includes('\x1b]2;\x07')
-    || cleanOutput(exitOutput).includes('Resume this session with omdsh --resume')) break
+    || cleanOutput(exitOutput).includes('omdsh --resume ')) break
   term.write('\x03')
   await sleep(100)
 }
@@ -567,14 +567,15 @@ const ok = exitCode === 0
   && clean.includes('Access: Read only')
   && clean.includes('Session Tree')
   && clean.includes('Editing from before turn 1.')
-  && clean.includes('Resume this session with omdsh --resume session-')
+  && clean.includes('Resume this session with:')
+  && clean.includes('omdsh --resume session-')
 if (!ok) {
   console.error('FAIL: exit=' + exitCode)
   console.error(clean.slice(-2000))
   process.exit(1)
 }
 // Recovery must work through the shipped provider, including after an abrupt stop.
-const resumeId = /Resume this session with omdsh --resume (session-[^\s]+)/u.exec(clean)?.[1]
+const resumeId = /Resume this session with:\s+omdsh --resume (session-[^\s]+)/u.exec(clean)?.[1]
 if (resumeId === undefined) { console.error('FAIL: missing recovery session id'); process.exit(1) }
 const draftPath = join(omdshHome, 'omdsh', 'drafts', createHash('sha256').update(resumeId).digest('hex'), 'draft.json')
 const draftSource = Array.from({ length: 12 }, (_, at) => `recovery draft row ${at + 1}`).join('\n')

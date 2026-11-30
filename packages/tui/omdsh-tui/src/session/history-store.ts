@@ -3,18 +3,33 @@
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
+/** Deduplicate history entries, keeping only the most recent occurrence of each. */
+export function deduplicateHistory(entries: readonly string[], limit = 1000): string[] {
+  const seen = new Set<string>()
+  const unique: string[] = []
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i]!
+    if (seen.has(entry)) continue
+    seen.add(entry)
+    unique.push(entry)
+    if (unique.length >= limit) break
+  }
+  return unique.reverse()
+}
+
 export class HistoryStore {
   constructor(readonly path: string, readonly limit = 1000) {}
 
   load(): string[] {
     try {
-      return readFileSync(this.path, 'utf8').split('\n').filter(Boolean)
+      const parsed = readFileSync(this.path, 'utf8').split('\n').filter(Boolean)
         .flatMap((line) => {
           try {
-            const parsed: unknown = JSON.parse(line)
-            return typeof parsed === 'string' ? [parsed] : []
+            const value: unknown = JSON.parse(line)
+            return typeof value === 'string' ? [value] : []
           } catch { return [] }
-        }).slice(-this.limit)
+        })
+      return deduplicateHistory(parsed, this.limit)
     } catch { return [] }
   }
 

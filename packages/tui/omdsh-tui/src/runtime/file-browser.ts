@@ -103,6 +103,7 @@ export class FileBrowser {
         }
         s.editing = undefined; s.notice = ''
       } else {
+        const previousInput = s.input
         this.#editor.handle(event)
         s.input = this.#editor.text.replace(/[\r\n]/gu, ' ')
         s.inputCursor = this.#editor.cursor
@@ -110,7 +111,7 @@ export class FileBrowser {
           s.filter = s.input
           const files = browserFiles(s)
           if (!files.includes(s.selected) && files[0] !== undefined) this.select(files[0])
-        } else if (s.editing === 'search') {
+        } else if (s.editing === 'search' && s.input !== previousInput) {
           s.position = { ...s.position, query: s.input }
           if (s.source !== undefined) jump(documentMatches(s.source, s.input)[0])
         }

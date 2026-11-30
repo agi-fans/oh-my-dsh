@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto'
 import { PassThrough } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as externalEditor from '../input/external-editor.ts'
 import { LocalTui, type TerminalLike } from './provider-local.ts'
+import { programResumeClearSequence, programResumeSequence, takeProgramResumeToken } from './terminal-state.ts'
 
 class Terminal implements TerminalLike {
   captured = ''
@@ -233,5 +235,43 @@ describe('foreground terminal integration', () => {
       expect(terminal.raw).toBe(true)
       expect(records(terminal.captured).filter(record => record.startsWith('7501;state=')).at(-1)).toBe('7501;state=working:app=omdsh')
     } finally { await tui.dispose() }
+  })
+
+  it('claims OSC7577_TOKEN, reports session resume via OSC 7577, and clears it on dispose', async () => {
+    const token = 'test-resume-token'
+    process.env.OSC7577_TOKEN = token
+    const terminal = new Terminal(), tui = new LocalTui(terminal, 'm', false)
+    try {
+      // Child processes must not inherit the token.
+      expect(process.env.OSC7577_TOKEN).toBeUndefined()
+      expect(records(terminal.captured).filter(record => record.startsWith('7577;'))).toEqual([])
+      tui.setSession({ id: 'session-7577', recent: [] })
+      const reports = records(terminal.captured).filter(record => record.startsWith('7577;'))
+      expect(reports).toHaveLength(1)
+      const match = /^7577;(.*):mac=([0-9a-f]{64})$/u.exec(reports[0]!)
+      expect(match).not.toBeNull()
+      const body = match![1]!
+      expect(match![2]).toBe(createHash('sha256').update(`${body}:${token}`, 'utf8').digest('hex'))
+      const expectedArgv = ['omdsh', '--resume', 'session-7577'].map(arg => Buffer.from(arg, 'utf8').toString('base64')).join(',')
+      expect(body).toContain(`pid=${process.pid}:`)
+      expect(body).toContain(`:argv=${expectedArgv}:cwd=`)
+      // Identical session/cwd updates do not re-emit OSC 7577.
+      tui.setSession({ id: 'session-7577', title: 'Renamed', recent: [] })
+      expect(records(terminal.captured).filter(record => record.startsWith('7577;'))).toHaveLength(1)
+    } finally { await tui.dispose() }
+    const afterDispose = records(terminal.captured).filter(record => record.startsWith('7577;'))
+    expect(afterDispose.at(-1)).toMatch(/^7577;pid=\d+:time=\d+:clear=1:mac=[0-9a-f]{64}$/u)
+  })
+
+  it('validates OSC 7577 protocol bounds and token extraction', () => {
+    const env: NodeJS.ProcessEnv = { OSC7577_TOKEN: 'secret', KEEP: '1' }
+    expect(takeProgramResumeToken(env)).toBe('secret')
+    expect(env.OSC7577_TOKEN).toBeUndefined()
+    expect(env.KEEP).toBe('1')
+    const sender = { token: 'secret', pid: 42, time: 1700000000 }
+    expect(programResumeSequence({ argv: ['./relative'] }, sender)).toBeUndefined()
+    expect(programResumeSequence({ argv: ['omdsh', 'bad\narg'] }, sender)).toBeUndefined()
+    expect(programResumeSequence({ argv: ['omdsh'], cwd: 'relative/dir' }, sender)).toBeUndefined()
+    expect(programResumeClearSequence(sender)).toMatch(/^\x1b\]7577;pid=42:time=1700000000:clear=1:mac=[0-9a-f]{64}\x1b\\$/u)
   })
 })
