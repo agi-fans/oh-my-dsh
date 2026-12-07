@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-07
+
 ### Added
 
 - Mounted `@deepseek-ai/dsh-upstream-skills` in the shipped Cordis composition so CLI connector plugins injecting `upstreamSkills` resolve their GitHub-hosted entry skills on demand.
@@ -1239,7 +1241,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.4...v0.30.0
 [0.29.4]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.3...v0.29.4
 [0.29.3]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.2...v0.29.3
