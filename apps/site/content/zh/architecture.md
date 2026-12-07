@@ -52,9 +52,9 @@ packages/tui/omdsh-tui/             @agi-fans/dsh-tui
 
 - **基础设施与模型**：Cordis Loader、DeepSeek 账户/API Key 双路由与本地 OAuth 回调宿主、多服务商适配器、凭据库、设置与默认模型；
 - **会话与安全保护**：持久化 JSONL 会话、全文搜索索引（SQLite FTS5）、会话标题与统计计量、审批规则（`approval-rules`）、文件恢复快照（`file-recovery`）、每轮改动汇总（`workspace-changes`）、工具结果剪枝与图片卸载防爆保护；
-- **平台工具与工作流**：按平台挂载单套 Shell（POSIX `bash` / Windows `pwsh`）、持久交互终端（`terminal`）、后台任务（`jobs`）、定时提醒（`schedule`）、网页搜索抓取、Todo、`/goal`、`/plan`、`/btw` 旁路提问、命令钩子（`hook-settings`）；
+- **平台工具与工作流**：按平台挂载单套 Shell（POSIX `bash` / Windows `pwsh`）、持久交互终端（`terminal`）、后台任务（`jobs`）、定时提醒（`schedule`）、网页搜索抓取、Todo、`/goal`、`/plan`、`/btw` 旁路提问、命令钩子（`hook-settings`），以及按需开启的远端 SSH 执行环境（`/env`，默认关闭）；
 - **预设与多智能体**：`Standard` / `PTC` / `Minimal` / `Creator` 预设、三种子智能体通道（`subagent`、`subagent_fork`、`subagent_isolated`）、按会话开启的 Agent Teams（`/team`），以及随包内置的 Codex、Claude Code、Git Worktrees、自动审查与 Tmux 位置上下文扩展；
-- **扩展协议**：文件系统 Skills、实时 `/mcp` 服务器管理、静态 `mcp.json` 与只读 `lsp.json` 语言服务器；
+- **扩展协议**：文件系统 Skills 与上游 GitHub 技能入口解析（`dsh-upstream-skills`）、实时 `/mcp` 服务器管理、静态 `mcp.json` 与只读 `lsp.json` 语言服务器；
 - **终端层**：本地 TUI Provider、工具展示桥、人机审批交互适配器、斜杠命令集与 Runner。
 
 用户通过 `/plugins` 或 `omdsh plugin add` 安装的插件包，以及 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` 的个人配置，会在启动时叠加在这棵组合树之上（可用 `omdsh --dump-config` 查看最终结果）。

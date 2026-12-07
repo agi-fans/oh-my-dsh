@@ -21,7 +21,7 @@ Every metric in omdsh—context occupancy, cache hit rate, latency, changed file
 
 Anchored right below the input box with **fixed left/right semantics** so numbers never jump sides:
 
-- **Line 1:** Identity on the left (model, reasoning effort, optional session title) and workspace on the right (path and Git branch/dirty count).
+- **Line 1:** Identity on the left (model, reasoning effort, optional session title, plus a warning-toned `ssh:<host>` indicator when an opt-in remote SSH environment is active) and workspace on the right (path and Git branch/dirty count).
 - **Line 2 (session metrics):** Occupancy and duration on the left (`Ctx`, `Cache`), throughput and work on the right (`TTFT`, `tok/s` / tokens).
 - **Line 3 (`verbose` density on wide terminals only):** Cumulative session duration on the left and total turns/steps on the right.
 - **Narrow-screen degradation:** Drops lowest-priority items in strict order (**Turns → Duration → Latency/Tokens/Cache**) so nothing reappears out of order as the window grows.
@@ -31,7 +31,7 @@ Anchored right below the input box with **fixed left/right semantics** so number
 
 Running `/context` opens a compact live overview:
 
-- A **5×8 occupancy dot grid** aligned row-for-row with the five occupancy and session summary lines (used/window tokens, remaining budget, turns/steps, cumulative input/output, active preset and access level).
+- A **5×8 occupancy dot grid** aligned row-for-row with the five occupancy and session summary lines (used/window tokens, remaining budget, turns/steps, cumulative input/output, active preset and access level, plus the active `Environment` host and directory in **`Details`** when tools run over SSH).
 - Occupancy turns warning color above **75%** and error color above **90%**.
 - An **Estimated composition** section splits usage across **System prompt**, **Tool schemas** (watch this when many MCP servers are enabled), and **Conversation messages**.
 - Actions at the bottom open full **`Details`**, **`Copy session ID`**, or trigger **`Compact`** immediately.

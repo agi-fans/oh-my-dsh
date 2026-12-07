@@ -52,9 +52,9 @@ Terminal input → Local TUI Provider → Runner / Command registry → Session 
 
 - **Core & models:** Cordis loader, DeepSeek account + API-key routes with local OAuth callback host, multi-provider adapter, credentials, settings, and default model.
 - **Sessions & guardrails:** Durable JSONL sessions, SQLite FTS5 search index, auto-titling and metering, remembered approval rules (`approval-rules`), turn file recovery snapshots (`file-recovery`), per-turn changed-file tracking (`workspace-changes`), tool-result pruning, image offload, and repeat-tool reminders.
-- **Tools & workflows:** Platform shell (`bash` on POSIX, `pwsh` on Windows), persistent interactive terminals (`terminal`), background jobs (`jobs`), scheduled reminders (`schedule`), web search/fetch, Todo, `/goal`, `/plan`, `/btw` side queries, and command hooks (`hook-settings`).
+- **Tools & workflows:** Platform shell (`bash` on POSIX, `pwsh` on Windows), persistent interactive terminals (`terminal`), background jobs (`jobs`), scheduled reminders (`schedule`), web search/fetch, Todo, `/goal`, `/plan`, `/btw` side queries, command hooks (`hook-settings`), and opt-in remote SSH execution (`/env`, off by default).
 - **Presets & multi-agent:** `Standard`, `PTC`, `Minimal`, and `Creator` presets; three subagent transports (`subagent`, `subagent_fork`, `subagent_isolated`); opt-in Agent Teams (`/team`); plus bundled Codex, Claude Code, Git Worktrees, Auto review, and Tmux location context integrations.
-- **Extensions:** Filesystem Skills, live `/mcp` server manager, static `mcp.json`, and read-only `lsp.json` language servers.
+- **Extensions:** Filesystem Skills and upstream GitHub entry skills (`dsh-upstream-skills`), live `/mcp` server manager, static `mcp.json`, and read-only `lsp.json` language servers.
 - **Terminal layer:** Local TUI provider, tool presentation bridge, human interaction adapter, slash commands, and runner.
 
 User-installed plugins (`/plugins` or `omdsh plugin add`) and `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` layer on top at boot (inspect with `omdsh --dump-config`).
