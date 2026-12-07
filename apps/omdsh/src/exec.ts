@@ -31,10 +31,15 @@ export async function readExecPrompt(args: readonly string[], input: NodeJS.Read
   } finally { signal.removeEventListener('abort', abort) }
 }
 
-export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resume'>, version: string): Promise<number> {
+export async function runExec(
+  invocation: Pick<OmdshInvocation, 'prompt' | 'resume'>,
+  version: string,
+  options: { shutdownTimeoutMs?: number } = {},
+): Promise<number> {
   const reserved = reserveExecStdout()
   const stopped = new AbortController()
   const output = new ExecOutput(reserved.stream, error => { stopped.abort(error); process.stdout.destroy(error) })
+  const shutdownTimeoutMs = options.shutdownTimeoutMs ?? PROCESS_SHUTDOWN_TIMEOUT_MS
   let ctx: Context | undefined, result: ExecResult | undefined, signalExit: number | undefined
   let fatal: Error | undefined
   // Headless exec never registers a terminal resume command; strip any inherited
@@ -43,9 +48,22 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
   let cleanupTimedOut = false
   let executionStarted = false
   let offBootAbort = (): void => {}
+  let deadlineTimer: ReturnType<typeof setTimeout> | undefined
+  const deadlineReached = Promise.withResolvers<never>()
+  deadlineReached.promise.catch(() => {})
+  const armShutdownDeadline = (): void => {
+    if (deadlineTimer !== undefined) return
+    deadlineTimer = setTimeout(() => {
+      cleanupTimedOut = true
+      const error = new Error(`Cleanup did not finish within ${shutdownTimeoutMs} ms.`)
+      stopped.abort(error)
+      deadlineReached.reject(error)
+    }, shutdownTimeoutMs)
+  }
   const interrupt = (code: number): void => {
     if (signalExit !== undefined) { process.exit(code); return }
     signalExit = code
+    armShutdownDeadline()
     stopped.abort(new Error(code === 130 ? 'SIGINT' : 'SIGTERM'))
   }
   const sigint = (): void => { interrupt(130) }, sigterm = (): void => { interrupt(143) }, sighup = (): void => { interrupt(129) }, sigbreak = (): void => { interrupt(130) }
@@ -66,7 +84,7 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
     const prompt = await readExecPrompt(invocation.prompt, process.stdin, stopped.signal)
     if (prompt.trim() === '') throw new ExecInputError('The prompt is empty.')
     stopped.signal.throwIfAborted()
-    ctx = await mountOmdsh({ args: [], mode: 'exec', exit: code => { fatal = new Error(`A plugin requested application exit (${code}).`); stopped.abort(fatal) },
+    ctx = await Promise.race([mountOmdsh({ args: [], mode: 'exec', exit: code => { fatal = new Error(`A plugin requested application exit (${code}).`); stopped.abort(fatal) },
       onContext: current => {
         ctx = current
         const abortBoot = (): void => { void current.fiber.dispose().catch(onFatal) }
@@ -74,7 +92,7 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
         offBootAbort = () => { stopped.signal.removeEventListener('abort', abortBoot) }
         current.effect(() => offBootAbort)
         if (stopped.signal.aborted) abortBoot()
-      } })
+      } }), deadlineReached.promise])
     offBootAbort()
     stopped.signal.throwIfAborted()
     for (const service of ['agents', 'agentDefaultModel', 'agentPresets', 'sessionProjections', 'sessions'] as const) {
@@ -82,22 +100,20 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
     }
     const consumer = execConsumer({ prompt, ...(invocation.resume === undefined ? {} : { resume: invocation.resume }) }, output, stopped.signal)
     executionStarted = true
-    await ctx.plugin(consumer.plugin)
-    result = await consumer.result
+    await Promise.race([ctx.plugin(consumer.plugin), deadlineReached.promise])
+    result = await Promise.race([consumer.result, deadlineReached.promise])
   } catch (error) {
     result = { outcome: signalExit === undefined ? 'failed' : 'cancelled', exitCode: signalExit ?? (error instanceof ExecInputError ? 2 : 1), text: '',
       error: { code: signalExit === undefined ? error instanceof ExecInputError ? 'INVALID_INPUT' : executionStarted ? 'RUN_FAILED' : 'BOOT_FAILED' : 'CANCELLED',
         message: error instanceof Error ? error.message : String(error) } }
   } finally {
     offBootAbort()
-    let cleanupTimer: ReturnType<typeof setTimeout> | undefined
+    armShutdownDeadline()
     try {
-      await Promise.race([ctx?.fiber.dispose(), new Promise<never>((_resolve, reject) => {
-        cleanupTimer = setTimeout(() => { cleanupTimedOut = true; reject(new Error(`Cleanup did not finish within ${PROCESS_SHUTDOWN_TIMEOUT_MS} ms.`)) }, PROCESS_SHUTDOWN_TIMEOUT_MS)
-      })])
+      await Promise.race([ctx?.fiber.dispose(), deadlineReached.promise])
     }
     catch (error) { fatal = error instanceof Error ? error : new Error(String(error)) }
-    finally { clearTimeout(cleanupTimer) }
+    finally { clearTimeout(deadlineTimer) }
     process.off('SIGINT', sigint)
     process.off('SIGTERM', sigterm)
     if (process.platform !== 'win32') process.off('SIGHUP', sighup)
@@ -105,27 +121,29 @@ export async function runExec(invocation: Pick<OmdshInvocation, 'prompt' | 'resu
     process.off('uncaughtException', onFatal)
     process.off('unhandledRejection', onFatal)
   }
+  let finalExitCode = signalExit ?? 1
   try {
     if (result === undefined) throw new Error('Script execution produced no result.')
     if (signalExit !== undefined) result = { ...result, outcome: 'cancelled', exitCode: signalExit, error: { code: 'CANCELLED', message: 'Execution was interrupted.' } }
     else if (fatal !== undefined) result = { ...result, outcome: 'failed', exitCode: 1, error: { code: cleanupTimedOut ? 'SHUTDOWN_TIMEOUT' : 'RUNTIME_FAILED',
       message: cleanupTimedOut ? [result.error?.message, fatal.message].filter(Boolean).join(' ') : fatal.message } }
-    if (cleanupTimedOut && signalExit !== undefined) result = { ...result, error: { code: 'SHUTDOWN_TIMEOUT', message: `Execution was interrupted; cleanup exceeded ${PROCESS_SHUTDOWN_TIMEOUT_MS} ms.` } }
+    if (cleanupTimedOut && signalExit !== undefined) result = { ...result, error: { code: 'SHUTDOWN_TIMEOUT', message: `Execution was interrupted; cleanup exceeded ${shutdownTimeoutMs} ms.` } }
+    finalExitCode = result.exitCode
     let outputTimer: ReturnType<typeof setTimeout> | undefined
     try {
       if (signalExit !== undefined || cleanupTimedOut) outputTimer = setTimeout(() => {
         process.stdout.destroy(new Error('Interrupted output did not drain within the shutdown grace period.'))
-      }, PROCESS_SHUTDOWN_TIMEOUT_MS)
+      }, shutdownTimeoutMs)
       await output.finish(result)
     } finally { clearTimeout(outputTimer) }
-    if (cleanupTimedOut) process.exit(result.exitCode)
-    return result.exitCode
   } catch (error) {
     process.stderr.write(`omdsh exec: ${error instanceof Error ? error.message : String(error)}\n`)
-    return signalExit ?? 1
+    finalExitCode = signalExit ?? 1
   } finally {
     reserved.restore()
     // Keep a stdout error answerer until process shutdown: callbacks for the
     // final write can report a broken pipe after its buffer was accepted.
   }
+  if (cleanupTimedOut) process.exit(finalExitCode)
+  return finalExitCode
 }

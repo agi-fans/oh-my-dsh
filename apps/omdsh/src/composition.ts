@@ -9,7 +9,8 @@ import {
   renderConfigDump,
   type ConfigDumpLayer,
 } from '@deepseek-ai/dsh-app-boot'
-import type { LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
+import type { LaunchEnvironmentEntry, LaunchEnvironmentSnapshot, LaunchEnvironmentSource } from '@deepseek-ai/dsh-launch-environment'
+import { omdshHome } from './config-paths.ts'
 import { composeLaunch, NAME } from './profile.ts'
 
 export {
@@ -24,6 +25,10 @@ export {
   WORKTREE_BUNDLE,
 } from './profile.ts'
 
+function isDshHomeName(name: string): boolean {
+  return process.platform === 'win32' ? name.toUpperCase() === 'DSH_HOME' : name === 'DSH_HOME'
+}
+
 /**
  * Materialize the same inherited > project `.env` > home `.env` snapshot
  * that live boot uses, so dump, plugin, and mount see one process environment.
@@ -32,7 +37,38 @@ export function prepareLaunchEnvironment(
   cwd: string = process.cwd(),
   warn?: (line: string) => void,
 ): LaunchEnvironmentSnapshot {
-  return loadLayeredEnv(NAME, cwd, warn)
+  const configured = process.env.OMDSH_HOME?.trim()
+  if (configured === undefined || configured === '') return loadLayeredEnv(NAME, cwd, warn)
+  const targetHome = omdshHome(process.env)
+  const dshHomeKey = Object.keys(process.env).find(isDshHomeName)
+  const previousDshHome = dshHomeKey === undefined ? undefined : process.env[dshHomeKey]
+  if (previousDshHome === targetHome) return loadLayeredEnv(NAME, cwd, warn)
+
+  process.env.DSH_HOME = targetHome
+  let raw: LaunchEnvironmentSnapshot
+  try {
+    raw = loadLayeredEnv(NAME, cwd, warn)
+  } finally {
+    if (dshHomeKey !== undefined) {
+      if (dshHomeKey !== 'DSH_HOME') delete process.env.DSH_HOME
+      if (previousDshHome === undefined) delete process.env[dshHomeKey]
+      else process.env[dshHomeKey] = previousDshHome
+    } else {
+      delete process.env.DSH_HOME
+    }
+  }
+  const realDshHomeEntry = (sources: readonly LaunchEnvironmentSource[]): LaunchEnvironmentEntry | undefined =>
+    previousDshHome !== undefined && sources.includes('process')
+      ? { value: previousDshHome, source: 'process' }
+      : undefined
+  return {
+    get: (name: string) => isDshHomeName(name)
+      ? realDshHomeEntry(['process'])
+      : raw.get(name),
+    getFrom: (name: string, sources: readonly LaunchEnvironmentSource[]) => isDshHomeName(name)
+      ? realDshHomeEntry(sources)
+      : raw.getFrom(name, sources),
+  }
 }
 
 /** Flattened overlay patches passed to `boot()`. */

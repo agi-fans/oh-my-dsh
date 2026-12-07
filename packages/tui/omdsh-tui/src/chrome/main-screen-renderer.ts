@@ -61,6 +61,8 @@ export interface MainScreenRendererOptions {
 export interface EpochOptions {
   /** Viewport adopts a refreshed projection without appending native history. */
   replay?: 'full' | 'pinned' | 'viewport'
+  /** Push still-visible transcript rows from the closing epoch into scrollback before painting the replacement. */
+  preserveVisible?: boolean
 }
 
 /**
@@ -405,6 +407,9 @@ export class MainScreenRenderer {
   #followRows: readonly string[] = []
   /** End of transcript rows; changing live chrome must not break suffix matching. */
   #followEnd = 0
+  #lastBodyRows: Array<{ row: number; text: string }> = []
+  #preserveCaptured = false
+  #preservedVisible: string[] | undefined
   #followTranscript: Frame['transcript']
   /** A reshape can bring frozen rows back into the viewport without thawing them. */
   #frozenViewport = false
@@ -630,9 +635,42 @@ export class MainScreenRenderer {
     this.#reflowFrom = Math.min(this.#reflowFrom ?? fromRow, fromRow)
   }
 
+  /** How many rows a pending main-screen shrink already pushed off the top before the next render. */
+  #pendingResizePushedRows(): number {
+    if (this.#resize === undefined || this.#resize.widthChanged) return 0
+    const heights = [this.#resize.oldHeight, ...this.#resize.intermediateHeights, this.#height]
+    let cursorRow = typeof this.#normalLayout === 'object' ? this.#normalLayout.cursorRow : this.#cursorRow
+    let pushed = 0
+    for (let i = 1; i < heights.length; i += 1) {
+      const curH = heights[i - 1]!
+      const nextH = heights[i]!
+      if (nextH < curH) {
+        const delta = Math.max(0, Math.min(cursorRow + 1, curH) - nextH)
+        pushed += delta
+        cursorRow = Math.min(cursorRow, Math.max(0, nextH - 1))
+      } else if (nextH > curH) {
+        const pulled = cursorRow >= curH - 1 ? Math.min(pushed, nextH - curH) : 0
+        pushed -= pulled
+        cursorRow = Math.min(Math.max(0, nextH - 1), cursorRow + pulled)
+      }
+    }
+    return Math.max(0, pushed)
+  }
+
   /** Adopt a new logical transcript while retaining native history. */
   startEpoch(options: EpochOptions = {}): void {
     const replay = options.replay ?? 'full'
+    if (options.preserveVisible === true && replay !== 'viewport' && this.#hasFrame && !this.#altActive) {
+      if (!this.#preserveCaptured && this.#lastBodyRows.length > 0) {
+        const pushed = this.#pendingResizePushedRows()
+        const visible = this.#lastBodyRows.filter(entry => entry.row >= pushed).map(entry => entry.text)
+        if (visible.length > 0) this.#preservedVisible = [...(this.#preservedVisible ?? []), ...visible]
+        this.#preserveCaptured = true
+      }
+    } else if (replay === 'viewport' || options.preserveVisible !== true) {
+      this.#preservedVisible = undefined
+      this.#preserveCaptured = false
+    }
     this.#newEpoch = true
     this.#epochReplay = replay
     this.#reanchor = true
@@ -716,6 +754,23 @@ export class MainScreenRenderer {
     const out = this.#deferredMainScreen.join('')
     this.#deferredMainScreen = []
     return out
+  }
+
+  /** Restore visibility of a hidden main-screen cursor before terminal handoff without displacing the cursor row. */
+  restoreCursor(): void {
+    let out = this.#image?.protocol === 'kitty' ? deleteImage(this.#imageId) : ''
+    this.#image = undefined
+    const undecorate = this.#decoratedRows === undefined
+      ? ''
+      : this.#paintDiff(this.#altActive ? this.#altScreen : this.#screen, this.#decoratedRows)
+    this.#decoratedRows = undefined
+    out += undecorate
+    if (undecorate !== '') out += csi(this.#cursorRow, this.#cursorCol)
+    if (!this.#cursorVisible) {
+      out += SHOW_CURSOR
+      this.#cursorVisible = true
+    }
+    if (out !== '') this.#sink.write(out)
   }
 
   /** Put the cursor below the UI before terminal ownership is released. */
@@ -1140,9 +1195,35 @@ export class MainScreenRenderer {
       // adopts its viewport. Both need a fresh row index, but a refresh must
       // not append a second copy of the document to native history.
       const replayPhysical = this.#newEpoch && this.#epochReplay === 'full' ? viewStart : candidatePhysical
-      body = this.#newEpoch && this.#epochReplay === 'viewport'
-        ? this.#paintScreen(target.rows, this.#screen, true)
-        : this.#paintFlush(next, 0, replayPhysical, viewStart, true)
+      const preserved = this.#newEpoch && this.#epochReplay !== 'viewport' ? this.#preservedVisible : undefined
+      this.#preservedVisible = undefined
+      this.#preserveCaptured = false
+      if (this.#newEpoch && this.#epochReplay === 'viewport') {
+        body = this.#paintScreen(target.rows, this.#screen, true)
+      } else if (preserved !== undefined && preserved.length > 0) {
+        for (const shown of preserved) {
+          this.#pushed.push({
+            document: undefined,
+            text: undefined,
+            shown,
+            credited: false,
+            confirmationClosed: true,
+          })
+        }
+        this.#tailStale = false
+        this.#provenTail += preserved.length
+        this.#trimPushedHistory()
+        this.#noteFlushed(next, Array.from({ length: Math.max(0, replayPhysical) }, (_, i) => i))
+        const rows = [...preserved, ...next.slice(0, replayPhysical), ...target.rows]
+        let out = this.#clearViewport()
+        for (let i = 0; i < rows.length; i += 1) {
+          if (i > 0) out += '\r\n'
+          out += CLEAR_LINE + (rows[i] ?? '')
+        }
+        body = out
+      } else {
+        body = this.#paintFlush(next, 0, replayPhysical, viewStart, true)
+      }
       this.#physical = replayPhysical
       this.#frozenViewport = false
       this.#newEpoch = false
@@ -1592,13 +1673,26 @@ export class MainScreenRenderer {
     this.#screenFrameRows = target.rows.map((_, row) => target.start + row - target.offset)
     const range = frame.documentRows
     if (range === null) {
+      this.#screenRowSource = []
       this.#screenSource = null
       this.#screenSourceKnown = true
+      this.#lastBodyRows = []
+      this.#preserveCaptured = false
       return
     }
     if (range === undefined) {
+      this.#screenRowSource = []
       this.#screenSource = null
       this.#screenSourceKnown = false
+      const bodyEnd = (frame.liveStart ?? 0) > 0 ? frame.liveStart! : target.start + target.rows.length
+      const visible: Array<{ row: number; text: string }> = []
+      for (let at = 0; at < target.rows.length; at += 1) {
+        if (at === 0 && pinned) continue
+        const frameRow = this.#screenFrameRows[at]!
+        if (frameRow >= this.#physical && frameRow < bodyEnd) visible.push({ row: at, text: target.rows[at] ?? '' })
+      }
+      this.#lastBodyRows = visible
+      this.#preserveCaptured = false
       return
     }
     // A physical row is a document row only through the frame's own mapping:
@@ -1608,6 +1702,7 @@ export class MainScreenRenderer {
     // overflow markers around it map to no document row, which is what keeps a
     // terminal that pushed one of them from being credited with a document row.
     this.#screenRowSource = []
+    const visible: Array<{ row: number; text: string }> = []
     let lowest: number | undefined
     let highest: number | undefined
     for (let at = 0; at < target.rows.length; at += 1) {
@@ -1617,6 +1712,7 @@ export class MainScreenRenderer {
         && frameRow >= range.frameStart && document >= range.documentStart && document < range.documentEnd
       this.#screenRowSource[at] = inside ? document : undefined
       if (!inside) continue
+      if (document >= this.#physical) visible.push({ row: at, text: target.rows[at] ?? '' })
       lowest = lowest === undefined ? document : Math.min(lowest, document)
       highest = highest === undefined ? document + 1 : Math.max(highest, document + 1)
     }
@@ -1624,6 +1720,8 @@ export class MainScreenRenderer {
       ? { start: range.documentStart, end: range.documentStart }
       : { start: lowest, end: highest }
     this.#screenSourceKnown = true
+    this.#lastBodyRows = visible
+    this.#preserveCaptured = false
   }
 
   /**

@@ -27,7 +27,7 @@ import {
   type LlmResolvedModelInfo,
   type UserMessage,
 } from '@deepseek-ai/dsh-llm'
-import type { ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
+import type { FileAttachmentRef, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import type { PromptContentPart } from '@deepseek-ai/dsh-attachment/types'
 import { CommandAttachments, encodeCommandAttachments } from './command-attachments.ts'
 export { encodeCommandAttachments } from './command-attachments.ts'
@@ -37,7 +37,7 @@ import type { PermissionSelection } from '@deepseek-ai/dsh-permission-presets/ty
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import { isModelInvocable, isUserInvocable, type SkillSummary } from '@deepseek-ai/dsh-skill'
-import { resolveUiLanguage } from '../locale/index.ts'
+import { resolveUiLanguage, uiText } from '../locale/index.ts'
 import { BUILTIN_SLASH_COMMANDS } from '../views/autocomplete.ts'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -100,16 +100,47 @@ interface ActiveSession {
   contextWindow: number | undefined
   reasoningEffort: string | undefined
   agentPreset: string
+  onReject?: () => boolean
 }
 
 interface ConfiguredAgentContext {
   agentPreset: string
 }
 
+const permissionMounted = new WeakSet<Agent>()
+
 async function setupAgentContext(agentCtx: Context, agent: Agent): Promise<ConfiguredAgentContext> {
   const configured = await configureAgentContext(agentCtx, agent)
   await agentCtx.plugin(commandPermission(agent))
+  permissionMounted.add(agent)
   return configured
+}
+
+function activeInboxIds(agent: Agent | undefined): Set<string> {
+  if (agent === undefined) return new Set()
+  return new Set([
+    ...(agent.inbox?.nextStep ?? []).map(message => message.id),
+    ...(agent.inbox?.nextTurn ?? []).map(message => message.id),
+  ])
+}
+
+function consumedMessageIds(events: readonly SessionEvent[]): Set<string> {
+  const ids = new Set<string>()
+  for (const event of events) {
+    if (event.type === 'user/message') ids.add(event.data.id)
+  }
+  return ids
+}
+
+function liveOrConsumedIds(agent: Agent | undefined, events: readonly SessionEvent[]): Set<string> {
+  const ids = activeInboxIds(agent)
+  for (const id of consumedMessageIds(events)) ids.add(id)
+  return ids
+}
+
+function insertedMessageIds(events: readonly SessionEvent[]): Set<string> {
+  return new Set(events.flatMap(event =>
+    event.type === 'agent/inbox/spliced' ? event.data.inserted.map(message => message.id) : []))
 }
 
 function parseControl(line: string): { name: string; input: string } | undefined {
@@ -161,23 +192,6 @@ export function sessionEnvironment(ctx: Context, session: Session): TuiSessionCo
   if (selected === undefined) return undefined
   const displayName = environments.hosts().find(host => host.handle === selected.host)?.displayName
   return { host: selected.host, ...(displayName === undefined ? {} : { displayName }), cwd: selected.cwd }
-}
-
-/** Record a local `workspace-root/change` once before a resumed remote session runs locally without `toolEnvironments`. */
-export function attachLocalEnvironmentFallback(ctx: Context): () => void {
-  return ctx.on('working-directory/access', async (request, next) => {
-    const cwd = await next()
-    if (
-      request.path === null
-      && !request.signal.aborted
-      && ctx.get('toolEnvironments') === undefined
-      && ctx.get('workingDirectory')?.environment?.(request.agent.session) !== undefined
-      && typeof request.agent?.session?.append === 'function'
-    ) {
-      request.agent.session.append('workspace-root/change', { cwd })
-    }
-    return cwd
-  })
 }
 
 /** A completed goal renders nothing, mirroring the projection's own visibility rule. */
@@ -546,6 +560,55 @@ export async function restoreSubmissionMessage(
     ...(images.length === 0 && files.length === 0 ? {} : { segments }) }
 }
 
+async function salvageSubmissionMessage(
+  message: UserMessage,
+  attachments?: RestoreAttachmentStore,
+): Promise<TuiSubmission> {
+  try {
+    return await restoreSubmissionMessage(message, attachments)
+  } catch {
+    const text = blocksText(message.content)
+    const images: Array<{ data: Uint8Array; mediaType: TuiInputImage['mediaType']; name?: string; width?: number; height?: number }> = []
+    const files: FileAttachmentRef[] = []
+    const segments: NonNullable<TuiSubmission['segments']>[number][] = []
+    for (const block of message.content) {
+      if (block.type === 'text') {
+        segments.push({ kind: 'text', text: block.text })
+      } else if (block.type === 'image') {
+        if (attachments === undefined) continue
+        try {
+          const stored = await attachments.readImage(block.attachment)
+          if (stored === undefined) continue
+          const index = images.length
+          images.push({
+            data: stored.data,
+            mediaType: stored.ref.mediaType,
+            ...(stored.ref.name === undefined ? {} : { name: stored.ref.name }),
+            width: stored.ref.width,
+            height: stored.ref.height,
+          })
+          segments.push({ kind: 'image', index })
+        } catch {
+          // Skip only the unreadable image so healthy peer attachments survive.
+        }
+      } else if (block.type === 'file') {
+        const index = files.length
+        files.push(block.attachment)
+        segments.push({ kind: 'file', index })
+      }
+    }
+    if (text.trim() === '' && images.length === 0 && files.length === 0) {
+      throw new Error('Could not save unsent queued messages before switching sessions.')
+    }
+    return {
+      text,
+      images,
+      ...(files.length === 0 ? {} : { files }),
+      ...(images.length === 0 && files.length === 0 ? {} : { segments }),
+    }
+  }
+}
+
 /** The live selection succeeded, but the profile default still needs saving. */
 export class DefaultModelSaveError extends Error {
   constructor(selection: ModelSelection, cause: unknown) {
@@ -575,6 +638,7 @@ export class SessionRuntime {
   #argumentEpoch = 0
   #started = false
   readonly #retired: AgentHandle[] = []
+  readonly #preservingHandles = new Set<AgentHandle>()
   // Weak: deduplication must not retain disposed session graphs.
   readonly #releasedHandles = new WeakSet<AgentHandle>()
   #disposed = false
@@ -726,7 +790,6 @@ export class SessionRuntime {
         }
       }))
     }
-    this.#off.push(attachLocalEnvironmentFallback(ctx))
     this.#off.push(ctx.on('agent/status', (payload) => {
       if (payload.agent === this.#active?.handle.agent) {
         tui.setStatus(payload.status, { root: true })
@@ -914,12 +977,12 @@ export class SessionRuntime {
   }
 
   /** Admit a complete composer value through the selected Harness inbox entry. */
-  async send(input: string | TuiSubmission, agent: Agent = this.#requiredAgent()): Promise<void> {
+  async send(input: string | TuiSubmission, agent: Agent = this.#requiredAgent()): Promise<boolean> {
     const submission = typeof input === 'string' ? { text: input, images: [] } : input
-    await this.#sendSubmission(submission, agent)
+    return this.#sendSubmission(submission, agent)
   }
 
-  async #sendSubmission(submission: TuiSubmission, agent: Agent, signal?: AbortSignal): Promise<void> {
+  async #sendSubmission(submission: TuiSubmission, agent: Agent, signal?: AbortSignal): Promise<boolean> {
     const assertDelivery = (): void => {
       signal?.throwIfAborted()
       this.assertActive(agent)
@@ -934,11 +997,53 @@ export class SessionRuntime {
       assertDelivery()
       this.#tui.pendingInputs?.prepare?.(submission, message.id)
       this.#admit(agent, message, submission.delivery)
+      return await this.#confirmPersisted(agent.session)
     } finally {
       const remaining = (this.#pendingSends.get(agent) ?? 1) - 1
       if (remaining === 0) this.#pendingSends.delete(agent)
       else this.#pendingSends.set(agent, remaining)
     }
+  }
+
+  async #confirmPersisted(session: Session): Promise<boolean> {
+    const sessions = this.#ctx.get('sessions')
+    if (typeof sessions?.flush !== 'function') return true
+    try {
+      const flushed = await sessions.flush(session)
+      if (flushed === false) return false
+      const agent = this.#ctx.get('agents')?.get(session.id)
+      const events = session.snapshotEvents()
+      this.#tui.pendingInputs?.reconcile?.(
+        session.id,
+        insertedMessageIds(events),
+        liveOrConsumedIds(agent, events),
+      )
+      return true
+    } catch (error: unknown) {
+      if (!this.#disposed) this.#tui.notice(error instanceof Error ? error.message : String(error), { level: 'error' })
+      return false
+    }
+  }
+
+  #sessionController(): {
+    release?(sessionId: SessionId): Promise<void>
+    takeHandle?(
+      sessionId: SessionId,
+      adopt?: (agentCtx: Context, agent: Agent) => Promise<void> | void,
+    ): Promise<{ handle: AgentHandle; agentPreset: string } | undefined>
+    returnHandle?(sessionId: SessionId, handle: AgentHandle): boolean
+    withSessionLock?<T>(sessionId: SessionId, task: () => Promise<T>): Promise<T>
+  } | undefined {
+    return (this.#ctx.get as (key: string) => unknown)('sessionController') as
+      {
+        release?(sessionId: SessionId): Promise<void>
+        takeHandle?(
+          sessionId: SessionId,
+          adopt?: (agentCtx: Context, agent: Agent) => Promise<void> | void,
+        ): Promise<{ handle: AgentHandle; agentPreset: string } | undefined>
+        returnHandle?(sessionId: SessionId, handle: AgentHandle): boolean
+        withSessionLock?<T>(sessionId: SessionId, task: () => Promise<T>): Promise<T>
+      } | undefined
   }
 
   #admit(agent: Agent, message: UserMessage, delivery?: 'queue' | 'steer'): void {
@@ -1028,6 +1133,7 @@ export class SessionRuntime {
     const off = this.#ctx.on('agent/disposed', event => { if (event.agent === agent) abort.abort() })
     try {
       await openMessageQueue({ agent, signal: abort.signal, assertActive: target.check,
+        confirmPersisted: () => this.#confirmPersisted(agent.session),
         ...(target.label === undefined ? {} : { ownerLabel: target.label }),
         tui: {
           prompt: request => this.#tui.prompt(request), notice: (text, options) => this.#tui.notice(text, options),
@@ -1122,7 +1228,7 @@ export class SessionRuntime {
     input: string | TuiSubmission,
     signal: AbortSignal,
     images: readonly TuiInputImage[] = [],
-  ): Promise<boolean> {
+  ): Promise<boolean | 'unpersisted'> {
     const submission: TuiSubmission = typeof input === 'string' ? { text: input, images } : input
     images = submission.images
     const commandLine = submissionCommandText(submission)
@@ -1149,8 +1255,8 @@ export class SessionRuntime {
       signal.throwIfAborted()
       this.assertActive(agent)
       if (skill === undefined) return false
-      await this.#sendSubmission(submission, agent, signal)
-      return true
+      const persisted = await this.#sendSubmission(submission, agent, signal)
+      return persisted ? true : 'unpersisted'
     }
     const result = execution.result
     if (result.kind === 'error' && (images.length > 0 || submission.files?.length)) this.#tui.restoreInput(submission, agent.session.id)
@@ -1217,32 +1323,80 @@ export class SessionRuntime {
   /** Start a new top-level session with the current model selection. */
   async newSession(agent: Agent, presetId?: string): Promise<void> {
     this.assertActive(agent)
-    await this.#activate(await this.#create(this.selection(agent), presetId), 'new')
+    const activated = await this.#activate(await this.#create(this.selection(agent), presetId), 'new')
+    if (!activated) {
+      await this.#disposeRetired()
+      throw new Error('The active session changed before starting the new session.')
+    }
     await this.refreshRecent()
   }
 
   /** Replace the active top-level session with one durable session. */
   async resumeSession(agent: Agent, id: string, signal: AbortSignal): Promise<void> {
     this.assertActive(agent)
-    const selection = this.selection(agent)
-    let configured: ConfiguredAgentContext | undefined
-    const handle = await this.#ctx.agents.resume({
-      resumeSessionId: SessionId(id),
-      agentOptions: { provider: selection.provider, model: selection.model },
-      signal,
-      setup: async (agentCtx, agent) => { configured = await setupAgentContext(agentCtx, agent) },
-    })
-    const configuration = configured
-    if (configuration === undefined) {
-      await handle.dispose()
-      throw new Error('resumed agent was published without session configuration')
+    const controller = this.#sessionController()
+    const acquire = async (): Promise<ActiveSession> => {
+      signal.throwIfAborted()
+      this.assertActive(agent)
+      const adopted = await controller?.takeHandle?.(SessionId(id), async (agentCtx, adoptedAgent) => {
+        if (agentCtx.get('commands') !== undefined
+          && agentCtx.get('permissionPresets' as never) !== undefined
+          && agentCtx.get('tui') !== undefined
+          && !permissionMounted.has(adoptedAgent)) {
+          await agentCtx.plugin(commandPermission(adoptedAgent))
+          permissionMounted.add(adoptedAgent)
+        }
+      })
+      if (adopted !== undefined) {
+        return {
+          handle: adopted.handle,
+          contextWindow: undefined,
+          reasoningEffort: undefined,
+          agentPreset: adopted.agentPreset,
+          onReject: () => controller?.returnHandle?.(SessionId(id), adopted.handle) === true,
+        }
+      }
+      if (controller?.takeHandle === undefined) {
+        await controller?.release?.(SessionId(id))
+      }
+      signal.throwIfAborted()
+      this.assertActive(agent)
+      const selection = this.selection(agent)
+      let configured: ConfiguredAgentContext | undefined
+      const handle = await this.#ctx.agents.resume({
+        resumeSessionId: SessionId(id),
+        agentOptions: { provider: selection.provider, model: selection.model },
+        signal,
+        setup: async (agentCtx, resumedAgent) => { configured = await setupAgentContext(agentCtx, resumedAgent) },
+      })
+      const configuration = configured
+      if (configuration === undefined) {
+        await handle.dispose()
+        throw new Error('resumed agent was published without session configuration')
+      }
+      return {
+        handle,
+        contextWindow: undefined,
+        reasoningEffort: undefined,
+        agentPreset: configuration.agentPreset,
+      }
     }
-    await this.#activate({
-      handle,
-      contextWindow: undefined,
-      reasoningEffort: undefined,
-      agentPreset: configuration.agentPreset,
-    })
+    const next = controller?.withSessionLock !== undefined
+      ? await controller.withSessionLock(SessionId(id), acquire)
+      : await acquire()
+    try {
+      signal.throwIfAborted()
+      this.assertActive(agent)
+    } catch (error) {
+      if (next.onReject?.() !== true) await next.handle.dispose().catch(() => {})
+      throw error
+    }
+    const activated = await this.#activate(next, 'open', signal)
+    if (!activated) {
+      await this.#disposeRetired()
+      signal.throwIfAborted()
+      throw new Error('The active session changed before resuming the session.')
+    }
     await this.refreshRecent()
   }
 
@@ -1254,18 +1408,43 @@ export class SessionRuntime {
       await this.refreshRecent()
       return
     }
-    const selection = this.selection(agent)
-    const handle = await this.#ctx.agents.resume({
-      resumeSessionId: SessionId(id),
-      agentOptions: { provider: selection.provider, model: selection.model },
-      signal,
-      setup: async (agentCtx, agent) => { await setupAgentContext(agentCtx, agent) },
-    })
-    try {
-      this.#ctx.sessionTitle.rename(handle.agent.session, title)
-    } finally {
-      await handle.dispose()
+    const live = this.#ctx.agents.get(SessionId(id))
+    if (live !== undefined) {
+      this.#ctx.sessionTitle.rename(live.session, title)
+      await this.#confirmPersisted(live.session)
+      await this.refreshRecent()
+      return
     }
+    const controller = this.#sessionController()
+    const runRename = async (): Promise<void> => {
+      signal.throwIfAborted()
+      this.assertActive(agent)
+      const currentLive = this.#ctx.agents.get(SessionId(id))
+      if (currentLive !== undefined) {
+        this.#ctx.sessionTitle.rename(currentLive.session, title)
+        await this.#confirmPersisted(currentLive.session)
+        return
+      }
+      if (controller?.withSessionLock === undefined) {
+        await controller?.release?.(SessionId(id))
+        signal.throwIfAborted()
+        this.assertActive(agent)
+      }
+      const selection = this.selection(agent)
+      const handle = await this.#ctx.agents.resume({
+        resumeSessionId: SessionId(id),
+        agentOptions: { provider: selection.provider, model: selection.model },
+        signal,
+        setup: async (agentCtx, resumedAgent) => { await setupAgentContext(agentCtx, resumedAgent) },
+      })
+      try {
+        this.#ctx.sessionTitle.rename(handle.agent.session, title)
+      } finally {
+        await handle.dispose()
+      }
+    }
+    if (controller?.withSessionLock !== undefined) await controller.withSessionLock(SessionId(id), runRename)
+    else await runRename()
     await this.refreshRecent()
   }
 
@@ -1454,12 +1633,17 @@ export class SessionRuntime {
       await handle.dispose()
       throw new Error('forked agent was published without session configuration')
     }
-    await this.#activate({
+    const activated = await this.#activate({
       handle,
       contextWindow: undefined,
       reasoningEffort: undefined,
       agentPreset: configuration.agentPreset,
-    })
+    }, 'open', signal)
+    if (!activated || this.agent !== handle.agent) {
+      await this.#disposeRetired()
+      signal.throwIfAborted()
+      throw new Error('The active session changed before editing that turn.')
+    }
     const files = message.data.content.filter((block): block is Extract<(typeof message.data.content)[number], { type: 'file' }> => block.type === 'file').map(block => block.attachment)
     this.#tui.restoreInput({ text, images, ...(files.length === 0 ? {} : { files }) })
     this.#tui.notice(`Editing from before turn ${selected.turn}. The original branch remains available in the Session Tree.`)
@@ -1735,7 +1919,8 @@ export class SessionRuntime {
     this.#tui.setPluginSearch?.()
     this.#tui.setImageValidator()
     for (const off of this.#off.splice(0).reverse()) off()
-    const handles = this.#retired.splice(0)
+    const handles = [...this.#retired.splice(0), ...this.#preservingHandles]
+    this.#preservingHandles.clear()
     const active = this.#active
     this.#active = undefined
     if (active !== undefined) handles.push(active.handle)
@@ -1794,13 +1979,40 @@ export class SessionRuntime {
     }
   }
 
-  async #activate(next: ActiveSession, reason: TuiTranscriptReplacement = 'open'): Promise<void> {
+  async #discardUnactivated(session: ActiveSession): Promise<void> {
+    if (session.onReject?.() === true) return
+    if (this.#releasedHandles.has(session.handle)) return
+    this.#releasedHandles.add(session.handle)
+    await this.#disposeHandles([session.handle])
+  }
+
+  async #activate(next: ActiveSession, reason: TuiTranscriptReplacement = 'open', signal?: AbortSignal): Promise<boolean> {
     // Reject a late create before it publishes UI on a disposed tree.
     if (this.#disposed) {
-      this.#releaseHandle(next.handle)
-      return
+      await this.#discardUnactivated(next)
+      return false
     }
     const previous = this.#active
+    const prePreserveEpoch = this.#activationEpoch
+    let preserved = 0
+    if (previous !== undefined && !this.#disposed) {
+      if (next.onReject === undefined) this.#preservingHandles.add(next.handle)
+      try {
+        preserved = await this.#preservePendingInbox(
+          previous.handle.agent,
+          () => !this.#disposed && signal?.aborted !== true && this.#activationEpoch === prePreserveEpoch && this.#active === previous,
+        )
+      } catch (error: unknown) {
+        this.#preservingHandles.delete(next.handle)
+        await this.#discardUnactivated(next)
+        throw error
+      }
+      this.#preservingHandles.delete(next.handle)
+      if (this.#disposed || signal?.aborted === true || this.#activationEpoch !== prePreserveEpoch || this.#active !== previous) {
+        await this.#discardUnactivated(next)
+        return false
+      }
+    }
     const epoch = ++this.#activationEpoch
     this.#queueAbort?.abort(new Error('active session changed'))
     this.#workflowAbort?.abort()
@@ -1815,8 +2027,11 @@ export class SessionRuntime {
       if (this.#disposed || this.#activationEpoch !== epoch) {
         // Dispose (or a newer activation) already reclaimed the visible
         // handle; the superseded previous agent is the one still unowned.
-        if (previous !== undefined) this.#releaseHandle(previous.handle)
-        return
+        if (previous !== undefined) {
+          if (this.#disposed) this.#releaseHandle(previous.handle)
+          else this.#retirePrevious(previous.handle, preserved)
+        }
+        return false
       }
       next.contextWindow = info?.context?.contextWindow
       const status = modelStatus(selected, info)
@@ -1824,8 +2039,11 @@ export class SessionRuntime {
       this.#tui.setModel(status.model, status.reasoningEffort)
       await this.#refreshSkills()
       if (this.#disposed || this.#activationEpoch !== epoch) {
-        if (previous !== undefined) this.#releaseHandle(previous.handle)
-        return
+        if (previous !== undefined) {
+          if (this.#disposed) this.#releaseHandle(previous.handle)
+          else this.#retirePrevious(previous.handle, preserved)
+        }
+        return false
       }
       this.#pushSessionInfo()
     } catch (error: unknown) {
@@ -1841,7 +2059,7 @@ export class SessionRuntime {
           this.#active = previous
           if (previous !== undefined) {
             try {
-              this.#presentAgent(previous)
+              this.#presentAgent(previous, 'refresh')
             } catch (rollback: unknown) {
               try {
                 this.#tui.notice(rollback instanceof Error ? rollback.message : String(rollback), { level: 'error' })
@@ -1853,14 +2071,64 @@ export class SessionRuntime {
         } else if (previous !== undefined) {
           // A dispose or a newer activation owns the visible handle chain;
           // only the superseded previous agent is still unowned here.
-          this.#releaseHandle(previous.handle)
+          if (this.#disposed) this.#releaseHandle(previous.handle)
+          else this.#retirePrevious(previous.handle, preserved)
         }
       } finally {
-        if (this.#activationEpoch === epoch) this.#releaseHandle(next.handle)
+        if (this.#activationEpoch === epoch) await this.#discardUnactivated(next)
       }
       throw error
     }
-    if (previous !== undefined) this.#releaseHandle(previous.handle)
+    if (previous !== undefined) this.#retirePrevious(previous.handle, preserved)
+    return true
+  }
+
+  async #preservePendingInbox(agent: Agent, canCommit: () => boolean = () => true): Promise<number> {
+    const preserveMany = this.#tui.pendingInputs?.preserveMany
+    const preserve = this.#tui.pendingInputs?.preserve
+    if (preserveMany === undefined && preserve === undefined) return 0
+    const nextStep = agent.inbox?.nextStep ?? []
+    const nextTurn = agent.inbox?.nextTurn ?? []
+    const items: Array<{ message: UserMessage; delivery: 'steer' | 'queue' }> = [
+      ...nextStep.filter((message): message is UserMessage => message.source.kind === 'user').map(message => ({ message, delivery: 'steer' as const })),
+      ...nextTurn.filter((message): message is UserMessage => message.source.kind === 'user').map(message => ({ message, delivery: 'queue' as const })),
+    ]
+    if (items.length === 0) return 0
+    const attachments = this.#ctx.get('attachments')
+    const entries: Array<{ submission: TuiSubmission; messageId?: string }> = []
+    for (const { message, delivery } of items) {
+      const submission = await salvageSubmissionMessage(message, attachments)
+      if (!canCommit()) return 0
+      entries.push({
+        submission: { ...submission, literal: true, delivery },
+        ...(message.id === undefined ? {} : { messageId: message.id }),
+      })
+    }
+    if (!canCommit()) return 0
+    if (preserveMany !== undefined) {
+      if (!preserveMany(agent.id, entries)) {
+        throw new Error('Could not save unsent queued messages before switching sessions.')
+      }
+      return entries.length
+    }
+    for (const entry of entries) {
+      if (preserve!(agent.id, entry.submission, entry.messageId) === false) {
+        throw new Error('Could not save unsent queued messages before switching sessions.')
+      }
+    }
+    return entries.length
+  }
+
+  #retirePrevious(handle: AgentHandle, preserved: number): void {
+    if (this.#releasedHandles.has(handle)) return
+    this.#releaseHandle(handle)
+    if (preserved > 0 && !this.#disposed) {
+      const template = preserved === 1
+        ? 'Saved 1 unsent queued message for the previous session. Resume it and open /queue to review.'
+        : 'Saved {count} unsent queued messages for the previous session. Resume it and open /queue to review.'
+      const language = resolveUiLanguage(this.#tui.prefs?.().uiLanguage)
+      this.#tui.notice(uiText(language, template, { count: preserved }))
+    }
   }
 
   /** Show one active session on the terminal: transcript, tools, controls, model. */
@@ -2042,8 +2310,11 @@ export class SessionRuntime {
   #replaceTranscript(agent: Agent, reason: TuiTranscriptReplacement = 'refresh'): void {
     this.#tui.setWorkingDirectory?.(currentWorkingDirectory(this.#ctx, agent.session), { root: true })
     const events = agent.session.snapshotEvents()
-    this.#tui.pendingInputs?.reconcile?.(agent.id, new Set(events.flatMap(event =>
-      event.type === 'agent/inbox/spliced' ? event.data.inserted.map(message => message.id) : [])))
+    this.#tui.pendingInputs?.reconcile?.(
+      agent.id,
+      reason === 'refresh' ? new Set() : insertedMessageIds(events),
+      liveOrConsumedIds(agent, events),
+    )
     this.#tracker.observeCatalog(agent.session, events)
     this.#tui.replaceSession(events, this.#ctx.get('tuiToolPresentation')?.session(agent, events), agent.status, reason)
     this.#replayLivePrefix(agent.session.id)
@@ -2116,12 +2387,15 @@ export class SessionRuntime {
       this.#workflowAbort?.abort()
       this.#cancelInspectDeliveries()
     }
-    this.#tui.pendingInputs?.reconcile?.(id, new Set(events.flatMap(event =>
-      event.type === 'agent/inbox/spliced' ? event.data.inserted.map(message => message.id) : [])))
+    const child = this.#ctx.get('agents')?.get(SessionId(id))
+    this.#tui.pendingInputs?.reconcile?.(
+      id,
+      live === undefined ? insertedMessageIds(events) : new Set(),
+      liveOrConsumedIds(child, events),
+    )
     this.#inspectedId = id
     this.#inspectedEvents = events
     if (cwd !== undefined) this.#tui.setWorkingDirectory?.(cwd, { root: false })
-    const child = this.#ctx.get('agents')?.get(SessionId(id))
     this.#tui.setInspectedSubagent(this.#inspectView(
       id,
       child?.status === 'running' ? 'running' : 'waiting',
@@ -2178,7 +2452,15 @@ export class SessionRuntime {
         content,
       }, delivery.signal)).messageId
       this.#tui.pendingInputs?.prepare?.(submission, messageId)
-      this.#tui.pendingInputs?.acknowledge?.(submission)
+      const childSession = this.#lookupSession(childId)
+      const persisted = childSession !== undefined
+        ? await this.#confirmPersisted(childSession)
+        : this.#ctx.get('sessions') === undefined && this.#ctx.get('sessionPersistence') === undefined
+      if (persisted) {
+        this.#tui.pendingInputs?.acknowledge?.(submission)
+      } else {
+        this.#tui.pendingInputs?.retain?.(submission)
+      }
     } catch (error: unknown) {
       this.#tui.restoreInput(submission, childId)
       if (!delivery.signal.aborted) this.#tui.notice(error instanceof Error ? error.message : String(error), { level: 'error' })

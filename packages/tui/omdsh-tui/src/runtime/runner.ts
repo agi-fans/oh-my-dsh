@@ -166,7 +166,8 @@ async function run(ctx: Context, tui: TuiService, cancelled: AbortSignal): Promi
         operation = new AbortController()
         try {
           const handled = await controller.execute(submission, operation.signal)
-          if (handled) tui.pendingInputs?.acknowledge?.(submission)
+          if (handled === true) tui.pendingInputs?.acknowledge?.(submission)
+          else if (handled === 'unpersisted') tui.pendingInputs?.retain?.(submission)
           if (!handled) {
             tui.restoreInput(submission, sessionId)
             const command = submissionCommandText(submission).trim()
@@ -185,8 +186,9 @@ async function run(ctx: Context, tui: TuiService, cancelled: AbortSignal): Promi
           // `/loop` used to intercept submissions here. The command is gone: a
           // repeated prompt is what the agent's own turns are for, and a
           // process-local resender could run unattended through a token budget.
-          await controller.send(submission, agent)
-          tui.pendingInputs?.acknowledge?.(submission)
+          const persisted = await controller.send(submission, agent)
+          if (persisted !== false) tui.pendingInputs?.acknowledge?.(submission)
+          else tui.pendingInputs?.retain?.(submission)
         } catch (error: unknown) {
           tui.restoreInput(submission, sessionId)
           tui.notice(error instanceof Error ? error.message : String(error), { level: 'error' })

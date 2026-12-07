@@ -74,3 +74,97 @@ it('retries a failed save without recursive error reports and skips unchanged in
   expect(saved).toHaveBeenCalledOnce()
   expect(f.open().session('a').queued[0]?.text).toBe('keep')
 })
+
+it('preserves entries as recovered without messageId so reconcile never deletes them', () => {
+  const f = fixture(), pending = f.open()
+  const recovered = { text: 'kept follow-up', images: [], literal: true, delivery: 'queue' as const }
+  pending.preserve('a', recovered)
+  expect(pending.receipt(recovered)).toMatchObject({ sessionId: 'a', recovered: true, origin: 'inbox' })
+  expect(pending.receipt(recovered)?.messageId).toBeUndefined()
+
+  const reopened = f.open()
+  reopened.reconcile('a', new Set(['some-accepted-id']))
+  expect(reopened.session('a').queued).toEqual([recovered])
+  expect(f.open().session('a').queued).toEqual([recovered])
+})
+
+it('rolls back preserveMany when disk persistence fails and deduplicates origin inbox against activeInboxIds', () => {
+  const f = fixture(), pending = f.open()
+  const first = { text: 'steer one', images: [], literal: true, delivery: 'steer' as const }
+  const second = { text: 'queue two', images: [], literal: true, delivery: 'queue' as const }
+
+  const write = vi.spyOn(json, 'writeJsonAtomic').mockImplementation(() => { throw new Error('EACCES: read-only') })
+  expect(pending.preserveMany('a', [
+    { submission: first, messageId: 'msg-1' },
+    { submission: second, messageId: 'msg-2' },
+  ])).toBe(false)
+  expect(pending.session('a').queued).toEqual([])
+  expect(pending.receipt(first)).toBeUndefined()
+  expect(pending.receipt(second)).toBeUndefined()
+  write.mockRestore()
+
+  expect(pending.preserveMany('a', [
+    { submission: first, messageId: 'msg-1' },
+    { submission: second, messageId: 'msg-2' },
+  ])).toBe(true)
+  expect(pending.receipt(first)).toMatchObject({ sessionId: 'a', recovered: true, origin: 'inbox', messageId: 'msg-1' })
+
+  // A normal switch cancels Harness inbox: activeInboxIds is empty, so both stay despite accepted log records.
+  const normalSwitch = f.open()
+  normalSwitch.reconcile('a', new Set(['msg-1', 'msg-2']), new Set())
+  expect(normalSwitch.session('a').queued.map(item => item.text)).toEqual(['steer one', 'queue two'])
+
+  // A mid-switch crash leaves msg-1 still live in Harness inbox: activeInboxIds drops only msg-1.
+  const crashedSwitch = f.open()
+  crashedSwitch.reconcile('a', new Set(['msg-1', 'msg-2']), new Set(['msg-1']))
+  expect(crashedSwitch.session('a').queued.map(item => item.text)).toEqual(['queue two'])
+})
+
+it('demotes unconfirmed sending entries into queued recovered recovery via retain and clears them once accepted', () => {
+  const f = fixture(), pending = f.open()
+  const submission = { text: 'unflushed prompt', images: [] }
+  pending.take(submission, 'a')
+  pending.prepare(submission, 'msg-unflushed')
+  pending.retain(submission)
+
+  expect(pending.session('a').sending.has(submission)).toBe(false)
+  expect(pending.session('a').queued).toEqual([submission])
+  expect(pending.receipt(submission)).toMatchObject({
+    sessionId: 'a',
+    recovered: true,
+    messageId: 'msg-unflushed',
+  })
+
+  pending.reconcile('a', new Set(['other']))
+  expect(pending.session('a').queued).toEqual([submission])
+  pending.reconcile('a', new Set(['msg-unflushed']))
+  expect(f.open().session('a').queued).toEqual([])
+})
+
+it('upgrades matching unpersisted send receipts to origin inbox on preserveMany and rolls back on flush failure', () => {
+  const f = fixture(), pending = f.open()
+  const submission = { text: 'switch after flush failure', images: [] }
+  pending.take(submission, 'a')
+  pending.prepare(submission, 'msg-switch')
+  pending.retain(submission)
+
+  const switchedCopy = { text: 'switch after flush failure', images: [], literal: true, delivery: 'queue' as const }
+  const write = vi.spyOn(json, 'writeJsonAtomic').mockImplementation(() => { throw new Error('ENOSPC') })
+  expect(pending.preserveMany('a', [{ submission: switchedCopy, messageId: 'msg-switch' }])).toBe(false)
+  expect(pending.receipt(submission)?.origin).toBeUndefined()
+  write.mockRestore()
+
+  expect(pending.preserveMany('a', [{ submission: switchedCopy, messageId: 'msg-switch' }])).toBe(true)
+  expect(pending.session('a').queued).toEqual([submission])
+  expect(pending.receipt(submission)).toMatchObject({
+    sessionId: 'a',
+    recovered: true,
+    origin: 'inbox',
+    messageId: 'msg-switch',
+  })
+
+  // Later /resume sees historical accepted log event with empty live inbox and must still keep it.
+  const reopened = f.open()
+  reopened.reconcile('a', new Set(['msg-switch']), new Set())
+  expect(reopened.session('a').queued.map(item => item.text)).toEqual(['switch after flush failure'])
+})

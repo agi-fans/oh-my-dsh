@@ -21,7 +21,8 @@ import ToolsService from '@deepseek-ai/dsh-tools'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import * as commandEnv from '../../packages/tui/omdsh-tui/src/commands/environment.ts'
 import * as toolPresentation from '../../packages/tui/omdsh-tui/src/runtime/tool-presentation.ts'
-import { attachLocalEnvironmentFallback } from '../../packages/tui/omdsh-tui/src/session/session-controller.ts'
+import { attachLocalEnvironmentFallback } from './local-environment-fallback.ts'
+import { createStoredSession } from './test-support/session.ts'
 import type { Block } from '../../packages/tui/omdsh-tui/src/views/transcript-types.ts'
 import { blockFileAction } from '../../packages/tui/omdsh-tui/src/views/file-actions.ts'
 import type { TuiPrompt, TuiService } from '@agi-fans/dsh-tui'
@@ -285,6 +286,45 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
         status: 'ok',
         presentation: localCard,
       } as Block)).toBeTruthy()
+    } finally {
+      off()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('persists a local workspace-root/change once on turn execution when toolEnvironments is unmounted', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const session = createStoredSession(ctx, SessionId('env-local-fallback'))
+    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
+    const remoteCall = session.append('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' })
+    const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    ctx.provide('tools', { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) } as never)
+    ctx.provide('workingDirectory', {
+      get: () => '/local',
+      defaultDirectory: '/local',
+      environment: (target: typeof session) => {
+        const change = target.snapshotEvents().findLast(event => event.type === 'workspace-root/change')
+        return change?.type === 'workspace-root/change' ? change.data.environment : undefined
+      },
+    } as never)
+    const off = attachLocalEnvironmentFallback(ctx)
+    try {
+      const bridge = toolPresentation.createToolPresentationBridge(ctx)
+      const countChanges = () => session.snapshotEvents().filter(event => event.type === 'workspace-root/change').length
+      expect(countChanges()).toBe(1)
+
+      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
+      expect(countChanges()).toBe(2)
+      expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'workspace-root/change', data: { cwd: '/local' } })
+
+      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
+      expect(countChanges()).toBe(2)
+
+      const localCall = session.append('tool/call', { turn: 2, step: 1, callId: 'c2', name: 'read', arguments: '{}' })
+      const replay = bridge.session(agent, session.snapshotEvents())
+      expect(replay.get(remoteCall.seq)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
+      expect(replay.get(localCall.seq)).toEqual({ cwd: '/local', call: { card: 'generic', title: 'Read', locations: [{ path: 'a.ts' }] } })
     } finally {
       off()
       await ctx.fiber.dispose()

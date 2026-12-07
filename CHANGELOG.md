@@ -23,6 +23,16 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - Removed the unused `$OMDSH_HOME/omdsh/btw/` private JSON topic index and unreferenced `BtwService.list`, `BtwService.read`, and `topicId` continuation paths while keeping Harness-persisted side-question sessions (`origin: 'side'`).
 
+### Fixed
+
+- Waited for confirmed session persistence (`sessions.flush` returning non-`false`) before clearing local pending-input recovery entries on send and inspected subagent delivery, demoting unpersisted in-flight entries into `/queue` recovery (`retain`) until a subsequent confirmed flush reconciles them.
+- Serialized background `resolveAgent`, foreground `/resume`, and `/rename` operations behind per-session handoff locks and adopted resident background handles directly on `/resume` without aborting actively running reminder turns.
+- Atomically saved undelivered user-authored `nextStep` and `nextTurn` inbox messages into `/queue` recovery before switching sessions (rolling back on write failure and deduplicating entries still live in Harness inbox after mid-switch restarts).
+- Pushed only the actually visible transcript body rows from the last main-screen paint into native scrollback on `/clear` and session boundaries (surviving scroll + refresh sequences), and honored the cleared event sequence across subsequent refreshes.
+- Started the `omdsh exec` shutdown timeout immediately on `SIGINT`, `SIGTERM`, and hangup signals even when a plugin stalls boot (still force-exiting at the bounded deadline on stdout `EPIPE`), and restored hidden main-screen cursors on suspend without moving the cursor row or pushing composer chrome into scrollback.
+- Kept read-only `omdsh plugin` commands (`list`, `why`, `outdated`, etc., plus `help`) free of profile initialization while treating `audit --fix` as mutating, kept disabled bundles off across offline reinstalls when `node_modules` was absent, and rolled back incompatible upgrades via manifest and lockfile restoration.
+- Aligned `.env` layer resolution across `omdsh`, `omdsh doctor`, and startup log setup with process-inherited `$OMDSH_HOME` before resolving home paths without leaking a synthetic `DSH_HOME` into the launch environment snapshot.
+
 ## [0.30.0] - 2026-11-30
 
 ### Added

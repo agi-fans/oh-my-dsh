@@ -79,6 +79,7 @@ export async function openMessageQueue(options: {
   signal: AbortSignal
   ownerLabel?: string
   assertActive(): void
+  confirmPersisted?: () => Promise<boolean>
   restore(message: UserMessage): Promise<TuiSubmission>
 }): Promise<void> {
   const { agent, tui, signal, assertActive, restore } = options
@@ -117,6 +118,27 @@ export async function openMessageQueue(options: {
     try {
       if (action === 'release') {
         if (row.target !== 'delivery' || !row.recovered) { tui.notice('Select a recovered input to send.'); continue }
+        const receipt = tui.pendingInputs.receipt?.(row.value as TuiSubmission)
+        if (receipt?.messageId !== undefined) {
+          const stillQueued = [...(agent.inbox?.nextStep ?? []), ...(agent.inbox?.nextTurn ?? [])]
+            .some(item => item.id === receipt.messageId)
+          if (stillQueued) {
+            const persisted = await options.confirmPersisted?.()
+            check()
+            if (persisted !== false) tui.pendingInputs.update(row.id, { kind: 'remove' })
+            tui.notice('That message is already queued in this session.')
+            continue
+          }
+          const alreadySent = agent.session.snapshotEvents()
+            .some(event => event.type === 'user/message' && event.data.id === receipt.messageId)
+          if (alreadySent) {
+            const persisted = await options.confirmPersisted?.()
+            check()
+            if (persisted !== false) tui.pendingInputs.update(row.id, { kind: 'remove' })
+            tui.notice('That message was already sent in this session.')
+            continue
+          }
+        }
         tui.pendingInputs.update(row.id, { kind: 'release' })
         return
       }

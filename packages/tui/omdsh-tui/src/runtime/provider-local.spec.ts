@@ -1,3 +1,4 @@
+import { Terminal } from '@xterm/headless'
 import sharp from 'sharp'
 import { createPromptBrowser } from './prompt-browser.ts'
 /**
@@ -4403,6 +4404,40 @@ describe('LocalTui (tty)', () => {
     tui.dispose()
   })
 
+  it('preserves a short cleared transcript into scrollback and keeps pre-clear history hidden across refresh', () => {
+    const term = new ScrollingTerminal(80, 20)
+    const tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { deferInitialRender: true })
+    press(term, '\x1b[?62;22c')
+    const beforeEvents = [
+      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'short-before-q' }] }, 1),
+      ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'short-before-a' }] } }, 2),
+    ]
+    tui.replaceSession([], undefined, 'idle', 'initial')
+    for (const event of beforeEvents) tui.event(event)
+    expect(term.scrollback()).toEqual([])
+    expect(term.visible().join('\n')).toContain('short-before-a')
+
+    const pending = tui.readline()
+    press(term, '/clear\r')
+    expect(term.scrollback().join('\n')).toContain('short-before-q')
+    expect(term.scrollback().join('\n')).toContain('short-before-a')
+    expect(term.visible().join('\n')).toContain('transcript cleared · earlier output retained')
+    expect(term.visible().join('\n')).not.toContain('short-before-q')
+
+    const afterEvent = ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'post-clear-q' }] }, 3)
+    tui.event(afterEvent)
+    tui.replaceSession([...beforeEvents, afterEvent], undefined, 'idle', 'refresh')
+    const afterRefresh = term.visible().join('\n')
+    expect(afterRefresh).toContain('transcript cleared · earlier output retained')
+    expect(afterRefresh).toContain('post-clear-q')
+    expect(afterRefresh).not.toContain('short-before-q')
+    expect(afterRefresh).not.toContain('short-before-a')
+
+    press(term, '\r')
+    tui.dispose()
+    return pending
+  })
+
   it('treats an unknown slash command as a local notice', async () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)
@@ -5712,6 +5747,143 @@ it('releases focus reports for a suspended terminal and restores them on resume 
   } finally { kill.mockRestore(); tui.dispose() }
   expect(process.listenerCount('SIGCONT')).toBe(beforeCont)
   expect(process.listenerCount('SIGTSTP')).toBe(beforeTstp)
+})
+
+it('restores the cursor on suspend when a main-screen overlay hid it', async () => {
+  if (process.platform === 'win32') return
+  const term = new FakeTerminal(), tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { terminalProfile: 'multiplexer' })
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+  try {
+    const pending = tui.prompt({
+      id: 'menu',
+      question: 'Pick one',
+      options: [{ label: 'alpha' }, { label: 'beta' }],
+      allowCustom: false,
+    })
+    expect(term.captured).toContain('\x1b[?25l')
+    const beforeSuspend = term.captured.length
+    press(term, '\x1a')
+    expect(term.captured.slice(beforeSuspend)).toContain('\x1b[?25h')
+    expect(term.captured.slice(beforeSuspend)).not.toContain('\x1b[24;1H')
+    process.emit('SIGCONT')
+    press(term, '\r')
+    expect(await pending).toBe('alpha')
+  } finally { kill.mockRestore(); tui.dispose() }
+})
+
+it('does not push main-screen composer rows into scrollback across Ctrl+Z shrink resize and SIGCONT', async () => {
+  if (process.platform === 'win32') return
+  const terminal = new Terminal({ cols: 80, rows: 17, scrollback: 2000, allowProposedApi: true })
+  let pending = Promise.resolve()
+  let resized: (() => void) | undefined
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => {} })
+  const term: TerminalLike = {
+    input,
+    output: { isTTY: true, write: chunk => {
+      pending = pending.then(() => new Promise<void>(resolve => { terminal.write(chunk, resolve) }))
+    } },
+    width: () => terminal.cols,
+    height: () => terminal.rows,
+    onResize: listener => {
+      resized = listener
+      return () => { resized = undefined }
+    },
+  }
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+  const tui = new LocalTui(term, 'm', false, 'dark', async () => {}, { streamRenderMs: 0, imageProtocol: 'none' })
+  void tui.readInput()
+  const flush = async (): Promise<void> => {
+    await new Promise<void>(resolve => { setTimeout(resolve, 0) })
+    await pending
+  }
+  const scrollback = (): string[] => Array.from({ length: terminal.buffer.normal.baseY }, (_, row) =>
+    terminal.buffer.normal.getLine(row)?.translateToString(true) ?? '')
+  const visible = (): string[] => Array.from({ length: terminal.rows }, (_, row) =>
+    terminal.buffer.normal.getLine(terminal.buffer.normal.baseY + row)?.translateToString(true) ?? '')
+  try {
+    await flush()
+    expect(visible().some(line => line.includes('🐳'))).toBe(true)
+    const beforeSuspendBaseY = terminal.buffer.normal.baseY
+    press(term as never, '\x1a')
+    await flush()
+    expect(kill).toHaveBeenCalledWith(process.pid, 'SIGTSTP')
+    // Terminal shrinks while suspended (80x17 -> 80x15), then resumes via SIGCONT.
+    terminal.resize(80, 15)
+    resized?.()
+    process.emit('SIGCONT')
+    await flush()
+    const appended = scrollback().slice(beforeSuspendBaseY)
+    expect(appended.some(line => line.includes('🐳'))).toBe(false)
+    expect(terminal.buffer.normal.baseY).toBe(beforeSuspendBaseY)
+    expect(visible().some(line => line.includes('🐳'))).toBe(true)
+  } finally {
+    kill.mockRestore()
+    await tui.dispose()
+    await pending
+    terminal.dispose()
+  }
+})
+
+it('preserves all transcript lines when suspending with an active mouse selection before a height shrink and SIGCONT', async () => {
+  if (process.platform === 'win32') return
+  const terminal = new Terminal({ cols: 80, rows: 17, scrollback: 2000, allowProposedApi: true })
+  let pending = Promise.resolve()
+  let resized: (() => void) | undefined
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode: () => {} })
+  const term: TerminalLike = {
+    input,
+    output: { isTTY: true, write: chunk => {
+      pending = pending.then(() => new Promise<void>(resolve => { terminal.write(chunk, resolve) }))
+    } },
+    width: () => terminal.cols,
+    height: () => terminal.rows,
+    onResize: listener => {
+      resized = listener
+      return () => { resized = undefined }
+    },
+  }
+  const kill = vi.spyOn(process, 'kill').mockReturnValue(true)
+  const tui = new LocalTui(term, 'm', false, 'dark', async () => {}, { streamRenderMs: 0, imageProtocol: 'none' })
+  void tui.readInput()
+  const flush = async (): Promise<void> => {
+    await new Promise<void>(resolve => { setTimeout(resolve, 0) })
+    await pending
+  }
+  const scrollback = (): string[] => Array.from({ length: terminal.buffer.normal.baseY }, (_, row) =>
+    terminal.buffer.normal.getLine(row)?.translateToString(true) ?? '')
+  const visible = (): string[] => Array.from({ length: terminal.rows }, (_, row) =>
+    terminal.buffer.normal.getLine(terminal.buffer.normal.baseY + row)?.translateToString(true) ?? '')
+  try {
+    tui.event({ type: 'turn/start', seq: 1, time: 1, data: { turn: 1 } } as SessionEvent)
+    tui.event({ type: 'user/message', seq: 2, time: 2, data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'SEL_ANCHOR_LINE' }] } } as SessionEvent)
+    tui.event({ type: 'assistant/message', seq: 3, time: 3, data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'SEL_BODY_LINE\nTAIL_LINE_1' }] } } } as SessionEvent)
+    tui.event({ type: 'turn/end', seq: 4, time: 4, data: { turn: 1, reason: { kind: 'completed' } } } as SessionEvent)
+    await flush()
+    const targetRow = visible().findIndex(line => line.includes('SEL_ANCHOR_LINE'))
+    expect(targetRow).toBeGreaterThanOrEqual(0)
+    // Activate mouse selection highlight on the transcript row before Ctrl+Z.
+    press(term as never, `\x1b[<0;1;${targetRow + 1}M`)
+    press(term as never, `\x1b[<32;12;${targetRow + 1}M`)
+    press(term as never, `\x1b[<0;12;${targetRow + 1}m`)
+    await flush()
+
+    press(term as never, '\x1a')
+    await flush()
+    terminal.resize(80, 10)
+    resized?.()
+    process.emit('SIGCONT')
+    await flush()
+
+    const combined = [...scrollback(), ...visible()].join('\n')
+    expect(combined).toContain('SEL_ANCHOR_LINE')
+    expect(combined).toContain('SEL_BODY_LINE')
+    expect(combined).toContain('TAIL_LINE_1')
+  } finally {
+    kill.mockRestore()
+    await tui.dispose()
+    await pending
+    terminal.dispose()
+  }
 })
 
 it('uses original pasted source in the external editor and retains slash-literal intent after expansion', async () => {

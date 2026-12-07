@@ -272,4 +272,37 @@ describe('doctor', () => {
     const disabled = await runDoctor({ ...base, environment: { PATH: process.env.PATH, OMDSH_HOME: home, OMDSH_IMAGE_PROTOCOL: 'none' } })
     expect(disabled.checks.find(check => check.id === 'terminal-images')?.status).toBe('not-configured')
   })
+
+  it('loads $OMDSH_HOME/.env before resolving home paths and honors project .env OMDSH_HOME in the CLI', () => {
+    const { cwd, home } = fixture()
+    const unrelatedDsh = mkdtempSync(join(tmpdir(), 'omdsh-doctor-dsh-'))
+    roots.push(unrelatedDsh)
+    const script = join(INSTALL_ANCHOR, '..', 'src', 'bin.ts')
+    const loader = pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href
+
+    // Explicit OMDSH_HOME must read $OMDSH_HOME/.env and ignore an unrelated broken DSH_HOME/.env.
+    writeFileSync(join(home, '.env'), 'DEEPSEEK_API_KEY=from-omdsh-env\n')
+    writeFileSync(join(unrelatedDsh, '.env'), 'PATH=/must/not/load\n')
+    const baseEnv = { ...process.env, OMDSH_HOME: home, DSH_HOME: unrelatedDsh }
+    delete baseEnv.DEEPSEEK_API_KEY
+    const withOmdshHome = spawnSync(process.execPath, ['--import', loader, script, 'doctor', '--json'], { cwd, env: baseEnv, encoding: 'utf8', timeout: 15_000 })
+    expect(withOmdshHome.status, withOmdshHome.stderr + withOmdshHome.stdout).toBe(0)
+    const omdshReport = JSON.parse(withOmdshHome.stdout)
+    expect(omdshReport.checks.find((check: { id: string }) => check.id === 'environment')?.status).toBe('ok')
+    expect(omdshReport.checks.find((check: { id: string }) => check.id === 'deepseek-env')?.status).toBe('ok')
+    expect(existsSync(join(home, 'profiles'))).toBe(false)
+
+    // Project .env setting OMDSH_HOME must guide doctor's home lookup without mutating disk.
+    const cleanDsh = mkdtempSync(join(tmpdir(), 'omdsh-doctor-clean-dsh-'))
+    roots.push(cleanDsh)
+    writeFileSync(join(home, 'cordis.patch.yml'), '- invalid: [broken\n')
+    writeFileSync(join(cwd, '.env'), `OMDSH_HOME=${home}\n`)
+    const projectEnv = { ...process.env, DSH_HOME: cleanDsh }
+    delete projectEnv.OMDSH_HOME
+    const withProjectEnv = spawnSync(process.execPath, ['--import', loader, script, 'doctor', '--json'], { cwd, env: projectEnv, encoding: 'utf8', timeout: 15_000 })
+    expect(withProjectEnv.status, withProjectEnv.stderr).toBe(1)
+    const projectReport = JSON.parse(withProjectEnv.stdout)
+    expect(projectReport.checks.find((check: { id: string }) => check.id === 'home-patch')?.status).toBe('failed')
+    expect(existsSync(join(home, 'profiles'))).toBe(false)
+  })
 })

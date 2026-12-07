@@ -231,3 +231,52 @@ it.each(['unknown', 'error'])('restores a plain command after %s without executi
     expect(execute).toHaveBeenCalledOnce()
   } finally { await ctx.fiber.dispose() }
 })
+
+it('waits for persisted delivery before acknowledging and keeps local recovery when flush fails', async () => {
+  const ctx = new Context()
+  const first: TuiSubmission = { text: 'first', images: [] }
+  const second: TuiSubmission = { text: 'second', images: [] }
+  const skill: TuiSubmission = { text: '/review', images: [] }
+  const inputs = [first, second, skill]
+  const gate = Promise.withResolvers<boolean>()
+  const send = vi.fn().mockImplementationOnce(() => gate.promise).mockResolvedValueOnce(false)
+  const execute = vi.fn(async () => 'unpersisted' as const)
+  const restoreInput = vi.fn(), acknowledge = vi.fn(), retain = vi.fn(), exit = vi.fn(), notice = vi.fn(), off = () => () => {}
+  let resolveSecondRead!: (value: TuiSubmission | null) => void
+  let reads = 0
+  ctx.provide('tui', {
+    interactive: true,
+    readInput: async () => {
+      reads += 1
+      if (reads === 1) return inputs[0]!
+      if (reads === 2) return await new Promise<TuiSubmission | null>(resolve => { resolveSecondRead = resolve })
+      return inputs[reads - 1] ?? null
+    },
+    onInterrupt: off,
+    onQueueEdit: off,
+    onRewind: off,
+    restoreInput,
+    notice,
+    pendingInputs: { acknowledge, retain },
+  } as never)
+  ctx.provide('omdshSession', { start: async () => {}, send, execute, agent: { session: { id: 'origin' } } } as never)
+  ctx.provide('omdshStartup', { afterSessionStart: async () => {} } as never)
+  ctx.provide('appExit', exit)
+  try {
+    await ctx.plugin(runner)
+    await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce() })
+    expect(acknowledge).not.toHaveBeenCalled()
+    gate.resolve(true)
+    await vi.waitFor(() => { expect(acknowledge).toHaveBeenCalledWith(first) })
+    resolveSecondRead(second)
+    await vi.waitFor(() => { expect(exit).toHaveBeenCalledWith(0) })
+    expect(send).toHaveBeenCalledTimes(2)
+    expect(execute).toHaveBeenCalledOnce()
+    expect(acknowledge).toHaveBeenCalledTimes(1)
+    expect(retain).toHaveBeenCalledTimes(2)
+    expect(retain).toHaveBeenNthCalledWith(1, second)
+    expect(retain).toHaveBeenNthCalledWith(2, skill)
+    expect(restoreInput).not.toHaveBeenCalled()
+    expect(notice).not.toHaveBeenCalled()
+  } finally { gate.resolve(false); await ctx.fiber.dispose() }
+})

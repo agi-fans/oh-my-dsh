@@ -1432,5 +1432,9 @@ export const zh = {
   "Usage: /env [host [path]|local|status]": "用法：/env [主机 [路径]|local|status]",
   "Unsupported for this protocol": "当前协议不支持",
   "Not supported by the selected protocol. Restore inheritance to clear it.": "当前所选协议不支持该项，请恢复继承设置以清除。",
-  "Protocols: {protocols}": "适用协议：{protocols}"
+  "Protocols: {protocols}": "适用协议：{protocols}",
+  "Saved 1 unsent queued message for the previous session. Resume it and open /queue to review.": "已为上一个会话保存 1 条尚未发出的排队消息。恢复该会话后可通过 /queue 查看。",
+  "Saved {count} unsent queued messages for the previous session. Resume it and open /queue to review.": "已为上一个会话保存 {count} 条尚未发出的排队消息。恢复该会话后可通过 /queue 查看。",
+  "That message is already queued in this session.": "该消息已在当前会话的队列中。",
+  "That message was already sent in this session.": "该消息已在当前会话中发出。"
 } as const

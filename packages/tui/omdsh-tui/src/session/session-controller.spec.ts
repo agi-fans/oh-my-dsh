@@ -13,9 +13,7 @@ import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import { mcpCatalogText } from '../commands/integrations.ts'
 import type { TuiService, TuiSubmission } from '../definition.ts'
 
-import { createToolPresentationBridge } from '../runtime/tool-presentation.ts'
 import {
-  attachLocalEnvironmentFallback,
   conversationTurns,
   createSubmissionMessage,
   encodeCommandAttachments,
@@ -526,6 +524,7 @@ describe('SessionRuntime inspected-subagent delivery', () => {
     const childId = SessionId('session-steer-child')
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
     const rootSession = createStoredSession(ctx, rootId)
     if (mode === 'seeded') {
       rootSession.append('step/end', { turn: 1, step: 1 })
@@ -618,11 +617,12 @@ describe('SessionRuntime inspected-subagent delivery', () => {
     const notice = vi.fn()
     const pendingPrepare = vi.fn()
     const pendingAcknowledge = vi.fn()
+    const pendingRetain = vi.fn()
     const setStatus = vi.fn()
     const setInspectedSubagent = vi.fn()
     const setSession = vi.fn()
     const setWorkingDirectory = vi.fn()
-    const tui = new Proxy({ restoreInput, notice, pendingInputs: { prepare: pendingPrepare, acknowledge: pendingAcknowledge },
+    const tui = new Proxy({ restoreInput, notice, pendingInputs: { prepare: pendingPrepare, acknowledge: pendingAcknowledge, retain: pendingRetain },
       setStatus, setInspectedSubagent, setSession, setWorkingDirectory }, {
       get(target: Record<string, unknown>, prop: string) {
         if (prop in target) return target[prop]
@@ -774,12 +774,89 @@ describe('SessionRuntime inspected-subagent delivery', () => {
       await agentCtx.fiber.dispose()
     }
   })
+
+  it('retains inspected-subagent delivery instead of acknowledging when sessions is mounted but child session is missing', async () => {
+    const rootId = SessionId('session-steer-missing-root')
+    const childId = SessionId('session-steer-missing-child')
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
+    const rootSession = createStoredSession(ctx, rootId)
+    rootSession.append('subagent/catalog', {
+      version: 0,
+      childId,
+      childCreatedAt: 1,
+      mode: 'continuable',
+      label: 'Steer child',
+    })
+    const childSession = createStoredSession(ctx, childId, { meta: { parentSession: rootId, origin: 'subagent', delegationDepth: 1 } })
+    childSession.append('subagent/descriptor', { version: 2, mode: 'continuable', provider: 'spawn', label: 'Steer child' })
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    const rootAgent = { id: rootId, session: rootSession, status: 'idle', model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }), inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await opts.setup?.(agentCtx, rootAgent)
+        return { agent: rootAgent, dispose: async () => undefined } as unknown as AgentHandle
+      },
+      get: (id: string) => id === rootId ? rootAgent : undefined,
+    } as never)
+    ctx.provide('subagents', {
+      listDescendants: async () => [],
+      prompt: vi.fn(async () => ({ messageId: 'missing-session-msg' })),
+      rootOf: () => rootAgent,
+      sendMessage: vi.fn(),
+    } as never)
+    const inspectCallbacks: Array<(id: string) => void> = []
+    const submitCallbacks: Array<(submission: TuiSubmission) => void> = []
+    const prepare = vi.fn(), acknowledge = vi.fn(), retain = vi.fn()
+    const replaceSession = vi.fn()
+    const tui = new Proxy({
+      ...stubTui(),
+      replaceSession,
+      pendingInputs: { prepare, acknowledge, retain },
+      onInspectSubagent: (handler: (id: string) => void) => { inspectCallbacks.push(handler); return () => {} },
+      onInspectSubmit: (handler: (submission: TuiSubmission) => void) => { submitCallbacks.push(handler); return () => {} },
+    } as unknown as Record<string, unknown>, {
+      get(target, prop) {
+        if (prop in target) return target[prop]
+        return () => () => {}
+      },
+    }) as unknown as TuiService
+    const runtime = new SessionRuntime(ctx, tui)
+    const realGet = ctx.sessions.get.bind(ctx.sessions)
+    try {
+      await runtime.start()
+      await inspectCallbacks[0]?.(childId)
+      const hidden = vi.spyOn(ctx.sessions, 'get').mockImplementation(id => id === childId ? undefined : realGet(id))
+      try {
+        const submission: TuiSubmission = { text: 'steer while child unindexed', images: [] }
+        submitCallbacks[0]?.(submission)
+        await vi.waitFor(() => { expect(retain).toHaveBeenCalledWith(submission) })
+        expect(prepare).toHaveBeenCalledWith(submission, 'missing-session-msg')
+        expect(acknowledge).not.toHaveBeenCalled()
+      } finally {
+        hidden.mockRestore()
+      }
+    } finally {
+      await runtime.dispose()
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
 })
 
 describe('SessionRuntime subagent catalog restore', () => {
   it('lists the children a resumed parent recorded in its own log', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
     const rootId = SessionId('session-catalog-root')
     const rootSession = createStoredSession(ctx, rootId)
     // A resumed parent never loads its children, so this durable fact is the
@@ -862,6 +939,7 @@ describe('SessionRuntime workspace claim', () => {
   async function harness(cwd: string | undefined, registry?: Record<string, unknown>) {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
     const rootId = SessionId('session-workspace-root')
     const rootSession = createStoredSession(ctx, rootId, {
       meta: cwd === undefined ? {} : { cwd },
@@ -1099,9 +1177,108 @@ describe('SessionRuntime composer delivery', () => {
       throw new Error('subscriber failed')
     })
     try {
-      await expect(f.runtime.send({ text: 'once', images: [], delivery }, f.agent)).resolves.toBeUndefined()
+      await expect(f.runtime.send({ text: 'once', images: [], delivery }, f.agent)).resolves.toBe(true)
       expect(f.tui.notice).toHaveBeenCalledWith('subscriber failed', { level: 'error' })
     } finally { await f.runtime.dispose(); await f.ctx.fiber.dispose() }
+  })
+
+  it('waits for sessions.flush before resolving send and returns false on flush failure without restoring admitted input', async () => {
+    const f = fixture()
+    const pending = Promise.withResolvers<boolean>()
+    const flush = vi.fn().mockImplementationOnce(() => pending.promise).mockRejectedValueOnce(new Error('disk full'))
+    f.ctx.provide('sessions', { flush } as never)
+    try {
+      let settled = false
+      const sending = f.runtime.send({ text: 'durability test', images: [] }, f.agent).then(value => { settled = true; return value })
+      await vi.waitFor(() => { expect(flush).toHaveBeenCalledWith(f.agent.session) })
+      expect(settled).toBe(false)
+      pending.resolve(true)
+      await expect(sending).resolves.toBe(true)
+      expect(settled).toBe(true)
+
+      await expect(f.runtime.send({ text: 'disk error test', images: [] }, f.agent)).resolves.toBe(false)
+      expect(f.tui.notice).toHaveBeenCalledWith('disk full', { level: 'error' })
+      expect(f.tui.restoreInput).not.toHaveBeenCalled()
+    } finally { pending.resolve(true); await f.runtime.dispose(); await f.ctx.fiber.dispose() }
+  })
+
+  it('retains admitted input across in-memory refreshes when flush returns false and clears it once a later flush returns true', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { PendingInputs } = await import('./pending-inputs.ts')
+    const ctx = new Context()
+    const root = mkdtempSync(join(tmpdir(), 'omdsh-retain-flush-'))
+    const pending = new PendingInputs(root, () => {})
+    const sessionId = SessionId('retain-session')
+    const events: SessionEvent[] = []
+    const session = { id: sessionId, header: { id: sessionId, cwd: '/tmp' }, snapshotEvents: () => events }
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+    const agent = {
+      id: sessionId,
+      session,
+      status: 'running',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextTurn: [], nextStep: [] },
+      followup: vi.fn((message: { id: string }) => {
+        events.push({ type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [message] } } as SessionEvent)
+      }),
+      steer: vi.fn(),
+    } as unknown as Agent
+    const flush = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    ctx.provide('tools', { getAll: () => [] } as never)
+    ctx.provide('sessions', { flush, get: () => session, list: () => [session] } as never)
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await opts.setup?.(agentCtx, agent)
+        return { agent, dispose: async () => undefined } as unknown as AgentHandle
+      },
+      get: (id: SessionId) => id === sessionId ? agent : undefined,
+    } as never)
+
+    const tui = new Proxy({
+      ...stubTui(),
+      pendingInputs: {
+        prepare: (s: TuiSubmission, id: string) => pending.prepare(s, id),
+        retain: (s: TuiSubmission) => pending.retain(s),
+        reconcile: (id: string, accepted: ReadonlySet<string>, active?: ReadonlySet<string>) => pending.reconcile(id, accepted, active),
+      },
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      const first: TuiSubmission = { text: 'unconfirmed prompt', images: [] }
+      pending.take(first, sessionId)
+      expect(await runtime.send(first, agent)).toBe(false)
+      pending.retain(first)
+      expect(pending.session(sessionId).queued).toEqual([first])
+
+      // An in-memory transcript refresh must NOT discard unconfirmed origin:'send' recovery.
+      ctx.emit('tools/change' as never)
+      expect(pending.session(sessionId).queued).toEqual([first])
+
+      // A subsequent confirmed flush (true) reconciles and clears the retained submission.
+      const second: TuiSubmission = { text: 'confirmed prompt', images: [] }
+      pending.take(second, sessionId)
+      expect(await runtime.send(second, agent)).toBe(true)
+      pending.finish(second)
+      expect(pending.session(sessionId).queued).toEqual([])
+      expect(new PendingInputs(root, () => {}).session(sessionId).queued).toEqual([])
+    } finally {
+      await runtime.dispose()
+      rmSync(root, { recursive: true, force: true })
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
   })
 })
 
@@ -1203,10 +1380,738 @@ describe('SessionRuntime continuation and full prompt retry', () => {
   })
 })
 
+describe('SessionRuntime background session coordination', () => {
+  function fixture() {
+    const ctx = new Context()
+    ctx.provide('sessionTitle', { rename: vi.fn() } as never)
+    ctx.provide('sessions', { list: () => [], get: () => undefined, flush: vi.fn(async () => true) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    const active = { id: SessionId('active'), session: { id: SessionId('active'), header: { cwd: '/tmp' }, snapshotEvents: () => [] }, status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }), inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    const target = { id: SessionId('cold-1'), session: { id: SessionId('cold-1'), header: { cwd: '/tmp' }, snapshotEvents: () => [] }, status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }), inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    const tui = new Proxy({ ...stubTui() } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+    const runtime = new SessionRuntime(ctx, tui)
+    vi.spyOn(runtime, 'assertActive').mockImplementation(() => {})
+    vi.spyOn(runtime, 'refreshRecent').mockResolvedValue()
+    return { ctx, tui, runtime, active, target }
+  }
+
+  it('adopts a resident running background handle via takeHandle without disposing it', async () => {
+    const f = fixture()
+    const runningTarget = {
+      ...f.target,
+      status: 'running',
+    } as unknown as Agent
+    const dispose = vi.fn(async () => {})
+    const rootCtx = new Context()
+    await rootCtx.plugin(CommandRuntime)
+    rootCtx.provide('permissionPresets', { names: ['workspace-write'], optionOf: () => ({ name: 'workspace-write' }), current: () => 'workspace-write' } as never)
+    rootCtx.provide('tui', f.tui)
+    rootCtx.commands.register({ name: 'permission', description: 'upstream permission', handler: async () => ({ kind: 'success' }) })
+    const { createScope } = await import('@deepseek-ai/dsh-scope')
+    let agentScope!: ReturnType<typeof createScope>
+    await rootCtx.plugin(Object.assign((inner: Context) => {
+      agentScope = createScope(inner, runningTarget)
+    }, { inject: ['commands'] }))
+
+    const order: string[] = []
+    const takeHandle = vi.fn(async (id: SessionId, adopt?: (ctx: Context, agent: Agent) => Promise<void> | void) => {
+      order.push(`take:${id}`)
+      await adopt?.(agentScope.ctx, runningTarget)
+      return { handle: { agent: runningTarget, dispose } as unknown as AgentHandle, agentPreset: 'standard' }
+    })
+    const withSessionLock = vi.fn(async (id: SessionId, task: () => Promise<unknown>) => {
+      order.push(`lock:${id}`)
+      return task()
+    })
+    const release = vi.fn(async () => { order.push('release') })
+    const resume = vi.fn(async () => { throw new Error('should not cold resume') })
+    f.ctx.provide('sessionController' as never, { takeHandle, withSessionLock, release } as never)
+    f.ctx.provide('agents', { get: () => undefined, resume } as never)
+    try {
+      await f.runtime.resumeSession(f.active, 'cold-1', new AbortController().signal)
+      expect(order).toEqual(['lock:cold-1', 'take:cold-1'])
+      expect(release).not.toHaveBeenCalled()
+      expect(resume).not.toHaveBeenCalled()
+      expect(dispose).not.toHaveBeenCalled()
+      expect(f.runtime.agent).toBe(runningTarget)
+      expect(rootCtx.commands.find(runningTarget, 'permission')?.description).toBe('Choose the session access level')
+    } finally {
+      await f.runtime.dispose()
+      await rootCtx.fiber.dispose()
+      await f.ctx.fiber.dispose()
+    }
+  })
+
+  it('releases any background resident handle before resuming a durable session', async () => {
+    const f = fixture()
+    const order: string[] = []
+    const release = vi.fn(async (id: SessionId) => { order.push(`release:${id}`) })
+    const resume = vi.fn(async (opts: { resumeSessionId: SessionId; setup?: (agentCtx: Context, agent: Agent) => Promise<void> }) => {
+      order.push(`resume:${opts.resumeSessionId}`)
+      const agentCtx = new Context()
+      await agentCtx.plugin(CommandRuntime)
+      agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+      agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
+      agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+      agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+      await opts.setup?.(agentCtx, f.target)
+      return { agent: f.target, dispose: async () => { await agentCtx.fiber.dispose() } } as unknown as AgentHandle
+    })
+    f.ctx.provide('sessionController' as never, { release } as never)
+    f.ctx.provide('agents', { get: () => undefined, resume } as never)
+    try {
+      await f.runtime.resumeSession(f.active, 'cold-1', new AbortController().signal)
+      expect(order).toEqual(['release:cold-1', 'resume:cold-1'])
+      expect(f.runtime.agent).toBe(f.target)
+    } finally {
+      await f.runtime.dispose()
+      await f.ctx.fiber.dispose()
+    }
+  })
+
+  it('renames a live background-resident session directly and releases before resuming cold sessions', async () => {
+    const f = fixture()
+    const order: string[] = []
+    const release = vi.fn(async (id: SessionId) => { order.push(`release:${id}`) })
+    const liveAgent = { id: SessionId('live-other'), session: { id: SessionId('live-other'), snapshotEvents: () => [] } } as unknown as Agent
+    let liveMap: Record<string, Agent | undefined> = { 'live-other': liveAgent }
+    const resume = vi.fn(async (opts: { resumeSessionId: SessionId }) => {
+      order.push(`resume:${opts.resumeSessionId}`)
+      return { agent: { id: opts.resumeSessionId, session: { id: opts.resumeSessionId, snapshotEvents: () => [] } }, dispose: vi.fn(async () => {}) } as unknown as AgentHandle
+    })
+    f.ctx.provide('sessionController' as never, { release } as never)
+    f.ctx.provide('agents', { get: (id: SessionId) => liveMap[String(id)], resume } as never)
+    try {
+      await f.runtime.renameSession(f.active, 'live-other', 'Live Title', new AbortController().signal)
+      expect(f.ctx.sessionTitle.rename).toHaveBeenCalledWith(liveAgent.session, 'Live Title')
+      expect(resume).not.toHaveBeenCalled()
+      expect(release).not.toHaveBeenCalled()
+
+      liveMap = {}
+      await f.runtime.renameSession(f.active, 'cold-2', 'Cold Title', new AbortController().signal)
+      expect(order).toEqual(['release:cold-2', 'resume:cold-2'])
+      expect(f.ctx.sessionTitle.rename).toHaveBeenCalledWith(expect.objectContaining({ id: 'cold-2' }), 'Cold Title')
+    } finally {
+      await f.runtime.dispose()
+      await f.ctx.fiber.dispose()
+    }
+  })
+
+  it('preserves undelivered user inbox messages in order across session switches and skips failed activations', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
+    const firstId = SessionId('session-switch-1')
+    const secondId = SessionId('session-switch-2')
+    const firstSession = createStoredSession(ctx, firstId, { meta: { cwd: '/tmp' } })
+    const secondSession = createStoredSession(ctx, secondId, { meta: { cwd: '/tmp' } })
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+
+    const imgRef = { attachmentId: AttachmentId('missing-img'), mediaType: 'image/png' as const, bytes: 5, width: 1, height: 1 }
+    const fileRef = { attachmentId: AttachmentId('kept-file'), name: 'notes.txt', bytes: 10 }
+    const steerMsg = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'steer first' }] })
+    const systemMsg = createUserMessage({ source: { kind: 'schedule' } as never, content: [{ type: 'text', text: 'system reminder' }] })
+    const queueWithMissingImg = createUserMessage({
+      source: { kind: 'user' },
+      content: [{ type: 'text', text: 'keep text despite missing image' }, { type: 'image', attachment: imgRef }, { type: 'file', attachment: fileRef }],
+    })
+    const firstAgent = {
+      id: firstId,
+      session: firstSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [steerMsg, systemMsg], nextTurn: [queueWithMissingImg] },
+    } as unknown as Agent
+    const secondAgent = {
+      id: secondId,
+      session: secondSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [] },
+    } as unknown as Agent
+
+    let count = 0
+    const firstDispose = vi.fn(async () => undefined)
+    const secondDispose = vi.fn(async () => undefined)
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('attachments', { readImage: vi.fn(async () => undefined) } as never)
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        const current = ++count
+        const chosen = current === 1 ? firstAgent : secondAgent
+        await opts.setup?.(agentCtx, chosen)
+        return { agent: chosen, dispose: current === 1 ? firstDispose : secondDispose } as unknown as AgentHandle
+      },
+      get: () => undefined,
+    } as never)
+
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { PendingInputs } = await import('./pending-inputs.ts')
+    const parentDir = mkdtempSync(join(tmpdir(), 'omdsh-switch-pending-'))
+    const blockedRoot = join(parentDir, 'blocked-file')
+    writeFileSync(blockedRoot, 'not-a-directory')
+    const failingPending = new PendingInputs(blockedRoot, () => {})
+    const pendingRoot = mkdtempSync(join(tmpdir(), 'omdsh-switch-ok-'))
+    const workingPending = new PendingInputs(pendingRoot, () => {})
+    let currentPending = failingPending
+
+    const notice = vi.fn()
+    const replaceSession = vi.fn()
+    const pendingInputs = {
+      preserveMany: (sessionId: string, entries: readonly { submission: TuiSubmission; messageId?: string }[]) =>
+        currentPending.preserveMany(sessionId, entries),
+      reconcile: (sessionId: string, accepted: ReadonlySet<string>, activeInboxIds?: ReadonlySet<string>) =>
+        currentPending.reconcile(sessionId, accepted, activeInboxIds),
+    }
+    const tui = new Proxy({ ...stubTui(), notice, replaceSession, pendingInputs } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+
+      // Unwritable recovery directory aborts the switch before swapping or disposing firstAgent.
+      await expect(runtime.newSession(firstAgent)).rejects.toThrow('Could not save unsent queued messages before switching sessions.')
+      expect(runtime.agent).toBe(firstAgent)
+      expect(firstDispose).not.toHaveBeenCalled()
+      expect(secondDispose).toHaveBeenCalledOnce()
+      expect(failingPending.session(firstId).queued).toEqual([])
+      expect(notice).not.toHaveBeenCalled()
+
+      // Switch to writable PendingInputs; a failed presentation still rolls back cleanly without duplicates.
+      currentPending = workingPending
+      count = 1
+      replaceSession.mockImplementationOnce(() => { throw new Error('switch aborted') })
+      await expect(runtime.newSession(firstAgent)).rejects.toThrow('switch aborted')
+      expect(runtime.agent).toBe(firstAgent)
+      expect(firstDispose).not.toHaveBeenCalled()
+      expect(secondDispose).toHaveBeenCalledTimes(2)
+      expect(workingPending.session(firstId).queued).toEqual([])
+      expect(notice).not.toHaveBeenCalled()
+
+      // Successful switch preserves only user-authored messages in nextStep -> nextTurn order.
+      count = 1
+      await runtime.newSession(firstAgent)
+      expect(workingPending.session(firstId).queued).toEqual([
+        { text: 'steer first', images: [], literal: true, delivery: 'steer' },
+        {
+          text: 'keep text despite missing image',
+          images: [],
+          files: [fileRef],
+          segments: [{ kind: 'text', text: 'keep text despite missing image' }, { kind: 'file', index: 0 }],
+          literal: true,
+          delivery: 'queue',
+        },
+      ])
+      expect(notice).toHaveBeenCalledWith('Saved 2 unsent queued messages for the previous session. Resume it and open /queue to review.')
+
+      // Resuming a session whose inbox is still live (mid-switch crash) OR already consumed as user/message reconciles away duplicates.
+      const reopenedStillLive = new PendingInputs(pendingRoot, () => {})
+      reopenedStillLive.reconcile(firstId, new Set([steerMsg.id, queueWithMissingImg.id]), new Set([steerMsg.id, queueWithMissingImg.id]))
+      expect(reopenedStillLive.session(firstId).queued).toEqual([])
+    } finally {
+      await runtime.dispose()
+      rmSync(parentDir, { recursive: true, force: true })
+      rmSync(pendingRoot, { recursive: true, force: true })
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
+
+  it('keeps unpersisted recovery on activation rollback, returns adopted handles on failed /resume, and deduplicates consumed inbox', async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { PendingInputs } = await import('./pending-inputs.ts')
+    const root = mkdtempSync(join(tmpdir(), 'omdsh-rollback-p1-'))
+    const pendingRoot = join(root, 'pending')
+    const blockedRoot = join(root, 'blocked-file')
+    writeFileSync(blockedRoot, 'not-a-directory')
+    const workingPending = new PendingInputs(pendingRoot, () => {})
+    const blockedPending = new PendingInputs(blockedRoot, () => {})
+    let currentPending = workingPending
+
+    const ctx = new Context()
+    const firstId = SessionId('rollback-first')
+    const secondId = SessionId('rollback-second')
+    const bgId = SessionId('bg-running')
+    const events1: SessionEvent[] = []
+    const session1 = { id: firstId, header: { id: firstId, cwd: '/tmp' }, snapshotEvents: () => events1 }
+    const session2 = { id: secondId, header: { id: secondId, cwd: '/tmp' }, snapshotEvents: () => [] }
+    const bgSession = { id: bgId, header: { id: bgId, cwd: '/tmp' }, snapshotEvents: () => [] }
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+
+    const queuedInFirst = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'still queued' }] })
+    const firstAgent = {
+      id: firstId,
+      session: session1,
+      status: 'running',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [queuedInFirst] },
+      followup: vi.fn((msg: UserMessage) => {
+        events1.push({ type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, inserted: [msg] } } as SessionEvent)
+      }),
+    } as unknown as Agent
+    const secondAgent = {
+      id: secondId,
+      session: session2,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [] },
+    } as unknown as Agent
+    const bgAgent = {
+      id: bgId,
+      session: bgSession,
+      status: 'running',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [] },
+    } as unknown as Agent
+    const bgDispose = vi.fn(async () => {})
+    const bgHandle = { agent: bgAgent, dispose: bgDispose } as unknown as AgentHandle
+    let residentInBg = true
+    const controllerMock = {
+      takeHandle: vi.fn(async (id: SessionId) => {
+        if (String(id) === bgId && residentInBg) {
+          residentInBg = false
+          return { handle: bgHandle, agentPreset: 'standard' }
+        }
+        return undefined
+      }),
+      returnHandle: vi.fn((id: SessionId, handle: AgentHandle) => {
+        if (String(id) === bgId && handle === bgHandle && !residentInBg) {
+          residentInBg = true
+          return true
+        }
+        return false
+      }),
+      withSessionLock: async (_id: SessionId, task: () => Promise<unknown>) => task(),
+    }
+
+    let createCount = 0
+    const flush = vi.fn(async () => false)
+    ctx.provide('sessions', { flush, get: (id: SessionId) => id === firstId ? session1 : undefined, list: () => [session1] } as never)
+    ctx.provide('sessionController' as never, controllerMock as never)
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        const chosen = ++createCount === 1 ? firstAgent : secondAgent
+        await opts.setup?.(agentCtx, chosen)
+        return { agent: chosen, dispose: async () => {} } as unknown as AgentHandle
+      },
+      get: (id: SessionId) => id === firstId ? firstAgent : undefined,
+    } as never)
+
+    const replaceSession = vi.fn()
+    const tui = new Proxy({
+      ...stubTui(),
+      replaceSession,
+      pendingInputs: {
+        prepare: (s: TuiSubmission, id: string) => currentPending.prepare(s, id),
+        retain: (s: TuiSubmission) => currentPending.retain(s),
+        preserveMany: (id: string, entries: readonly { submission: TuiSubmission; messageId?: string }[]) =>
+          currentPending.preserveMany(id, entries),
+        reconcile: (id: string, accepted: ReadonlySet<string>, active?: ReadonlySet<string>) =>
+          currentPending.reconcile(id, accepted, active),
+      },
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      // Unpersisted origin:'send' item retained in PendingInputs (flush returns false).
+      const unpersisted: TuiSubmission = { text: 'unpersisted item', images: [] }
+      workingPending.take(unpersisted, firstId)
+      expect(await runtime.send(unpersisted, firstAgent)).toBe(false)
+      workingPending.retain(unpersisted)
+      expect(workingPending.session(firstId).queued).toEqual([unpersisted])
+
+      // Failed /new presentation rolls back using 'refresh', keeping unpersisted item in memory & disk while cleaning origin:'inbox'.
+      replaceSession.mockImplementationOnce(() => { throw new Error('boom during open') })
+      await expect(runtime.newSession(firstAgent)).rejects.toThrow('boom during open')
+      expect(runtime.agent).toBe(firstAgent)
+      expect(workingPending.session(firstId).queued).toEqual([unpersisted])
+      expect(new PendingInputs(pendingRoot, () => {}).session(firstId).queued).toEqual([unpersisted])
+
+      // Failed /resume (unwritable pending dir) returns adopted background handle without calling dispose().
+      currentPending = blockedPending
+      await expect(runtime.resumeSession(firstAgent, bgId, new AbortController().signal))
+        .rejects.toThrow('Could not save unsent queued messages')
+      expect(runtime.agent).toBe(firstAgent)
+      expect(bgDispose).not.toHaveBeenCalled()
+      expect(controllerMock.returnHandle).toHaveBeenCalledWith(bgId, bgHandle)
+      expect(residentInBg).toBe(true)
+
+      // Consumed background user/message event removes stale origin:'inbox' recovery on resume.
+      currentPending = workingPending
+      const consumedId = 'consumed-before-resume'
+      const recoveredMsg: TuiSubmission = { text: 'already ran in bg', images: [], literal: true, delivery: 'queue' }
+      workingPending.preserveMany(bgId, [{ submission: recoveredMsg, messageId: consumedId }])
+      bgSession.snapshotEvents = () => [
+        { type: 'user/message', seq: 1, time: 1, data: { id: consumedId, source: { kind: 'user' }, content: [{ type: 'text', text: 'already ran in bg' }] } } as unknown as SessionEvent,
+      ]
+      await runtime.resumeSession(firstAgent, bgId, new AbortController().signal)
+      expect(workingPending.session(bgId).queued).toEqual([])
+    } finally {
+      await runtime.dispose()
+      rmSync(root, { recursive: true, force: true })
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
+
+  it('salvages healthy peer images when another image fails and aborts switch rather than saving empty message', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
+    const firstId = SessionId('salvage-first')
+    const secondId = SessionId('salvage-second')
+    const firstSession = createStoredSession(ctx, firstId, { meta: { cwd: '/tmp' } })
+    const secondSession = createStoredSession(ctx, secondId, { meta: { cwd: '/tmp' } })
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+
+    const goodRef = { attachmentId: AttachmentId('good-img'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+    const badRef = { attachmentId: AttachmentId('bad-img'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+    const goodBytes = new Uint8Array([1, 2, 3])
+    const mixedMsg = createUserMessage({
+      source: { kind: 'user' },
+      content: [{ type: 'image', attachment: badRef }, { type: 'image', attachment: goodRef }],
+    })
+    const allBadMsg = createUserMessage({
+      source: { kind: 'user' },
+      content: [{ type: 'image', attachment: badRef }],
+    })
+    const firstAgent = {
+      id: firstId,
+      session: firstSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [allBadMsg] },
+    } as unknown as Agent
+    const secondAgent = {
+      id: secondId,
+      session: secondSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [] },
+    } as unknown as Agent
+
+    let count = 0
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('attachments', {
+      readImage: vi.fn(async (ref: typeof goodRef) => ref.attachmentId === 'good-img' ? { data: goodBytes, ref } : undefined),
+    } as never)
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        const chosen = ++count === 1 ? firstAgent : secondAgent
+        await opts.setup?.(agentCtx, chosen)
+        return { agent: chosen, dispose: async () => {} } as unknown as AgentHandle
+      },
+      get: () => undefined,
+    } as never)
+
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { PendingInputs } = await import('./pending-inputs.ts')
+    const pendingRoot = mkdtempSync(join(tmpdir(), 'omdsh-salvage-pending-'))
+    const pending = new PendingInputs(pendingRoot, () => {})
+    const tui = new Proxy({
+      ...stubTui(),
+      pendingInputs: {
+        preserveMany: (id: string, entries: readonly { submission: TuiSubmission; messageId?: string }[]) =>
+          pending.preserveMany(id, entries),
+        reconcile: (id: string, accepted: ReadonlySet<string>, active?: ReadonlySet<string>) =>
+          pending.reconcile(id, accepted, active),
+      },
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      // Pure-image message whose only image is unreadable rejects rather than saving an empty item.
+      await expect(runtime.newSession(firstAgent)).rejects.toThrow('Could not save unsent queued messages')
+      expect(runtime.agent).toBe(firstAgent)
+      expect(pending.session(firstId).queued).toEqual([])
+
+      // Multi-image message salvages the readable healthy image even when one sibling fails.
+      firstAgent.inbox.nextTurn.splice(0, 1, mixedMsg)
+      count = 1
+      await runtime.newSession(firstAgent)
+      expect(pending.session(firstId).queued).toHaveLength(1)
+      expect(pending.session(firstId).queued[0]).toMatchObject({
+        text: '',
+        images: [{ data: goodBytes, mediaType: 'image/png', width: 1, height: 1 }],
+        segments: [{ kind: 'image', index: 0 }],
+        literal: true,
+        delivery: 'queue',
+      })
+    } finally {
+      await runtime.dispose()
+      rmSync(pendingRoot, { recursive: true, force: true })
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
+
+  it('rejects a losing concurrent openSessionTree activation without overwriting the winning session draft or duplicating pending entries', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
+    const rootId = SessionId('concurrent-root')
+    const resumedId = SessionId('concurrent-resumed')
+    const rootSession = createStoredSession(ctx, rootId, { meta: { cwd: '/tmp' } })
+    const resumedSession = createStoredSession(ctx, resumedId, { meta: { cwd: '/tmp' } })
+    const turnImgRef = { attachmentId: AttachmentId('tree-img'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+    const queuedImgRef = { attachmentId: AttachmentId('queued-img'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+    rootSession.append('turn/start', { turn: 1 })
+    rootSession.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'turn 1' }, { type: 'image', attachment: turnImgRef }] }), { surfaceOp: 'append' })
+    rootSession.append('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } }, { surfaceOp: 'append' })
+    rootSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+
+    const queuedMsg = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'image', attachment: queuedImgRef }] })
+    const rootAgent = {
+      id: rootId,
+      session: rootSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [queuedMsg], clear: vi.fn() },
+    } as unknown as Agent
+    const forkSession = createStoredSession(ctx, SessionId('concurrent-fork'), { meta: { cwd: '/tmp' } })
+    const forkAgent = {
+      id: forkSession.id,
+      session: forkSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [], clear: vi.fn() },
+    } as unknown as Agent
+    const resumedAgent = {
+      id: resumedId,
+      session: resumedSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [], clear: vi.fn() },
+    } as unknown as Agent
+
+    const queuedImgGate = Promise.withResolvers<void>()
+    let readCount = 0
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('sessionPersistence', { list: async () => [], open: async () => undefined } as never)
+    ctx.provide('attachments', {
+      readImage: vi.fn(async (ref: typeof queuedImgRef) => {
+        if (ref.attachmentId === 'queued-img' && ++readCount === 1) await queuedImgGate.promise
+        return { data: new Uint8Array([1, 2, 3]), ref }
+      }),
+    } as never)
+
+    let created = 0
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        const chosen = ++created === 1 ? rootAgent : forkAgent
+        await opts.setup?.(agentCtx, chosen)
+        return { agent: chosen, dispose: async () => {} } as unknown as AgentHandle
+      },
+      resume: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await opts.setup?.(agentCtx, resumedAgent)
+        return { agent: resumedAgent, dispose: async () => {} } as unknown as AgentHandle
+      },
+      get: () => undefined,
+    } as never)
+
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { PendingInputs } = await import('./pending-inputs.ts')
+    const pendingRoot = mkdtempSync(join(tmpdir(), 'omdsh-race-pending-'))
+    const pending = new PendingInputs(pendingRoot, () => {})
+    const restoreInput = vi.fn()
+    const tui = new Proxy({
+      ...stubTui(),
+      restoreInput,
+      prompt: vi.fn(async (req: { initialValue?: string; options?: readonly { value?: string; submitLabel?: string }[] }) =>
+        req.initialValue ?? req.options?.find(option => option.submitLabel === 'edit from here')?.value ?? null),
+      pendingInputs: {
+        preserveMany: (id: string, entries: readonly { submission: TuiSubmission; messageId?: string }[]) =>
+          pending.preserveMany(id, entries),
+        reconcile: (id: string, accepted: ReadonlySet<string>, active?: ReadonlySet<string>) =>
+          pending.reconcile(id, accepted, active),
+      },
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      // openSessionTree wins prompt, reads tree image, creates fork, and stalls on #preservePendingInbox's first queued-img read.
+      const treeOp = runtime.openSessionTree(new AbortController().signal)
+      await vi.waitFor(() => { expect(readCount).toBe(1) })
+      // /resume runs concurrently, reads queued-img quickly (2nd call), and commits resumedAgent.
+      await runtime.resumeSession(rootAgent, resumedId, new AbortController().signal)
+      expect(runtime.agent).toBe(resumedAgent)
+
+      // Release stalled read in openSessionTree: it must lose, reject, keep PendingInputs single-entry, and NOT touch resumedAgent's draft.
+      queuedImgGate.resolve()
+      await expect(treeOp).rejects.toThrow('The active session changed before editing that turn.')
+      expect(runtime.agent).toBe(resumedAgent)
+      expect(restoreInput).not.toHaveBeenCalled()
+      expect(new PendingInputs(pendingRoot, () => {}).session(rootId).queued).toHaveLength(1)
+    } finally {
+      queuedImgGate.resolve()
+      await runtime.dispose()
+      rmSync(pendingRoot, { recursive: true, force: true })
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
+
+  it('disposes unactivated handle immediately on failed activation and aborts switch if signal aborts during #activate', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
+    const rootId = SessionId('abort-root')
+    const resumedId = SessionId('abort-resumed')
+    const rootSession = createStoredSession(ctx, rootId, { meta: { cwd: '/tmp' } })
+    const resumedSession = createStoredSession(ctx, resumedId, { meta: { cwd: '/tmp' } })
+    const queuedImgRef = { attachmentId: AttachmentId('slow-img'), mediaType: 'image/png' as const, bytes: 3, width: 1, height: 1 }
+
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', mount: async () => ({ id: 'standard' }) } as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => 'standard' } as never)
+    agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
+
+    const queuedMsg = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'image', attachment: queuedImgRef }] })
+    const rootAgent = {
+      id: rootId,
+      session: rootSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [queuedMsg], clear: vi.fn() },
+    } as unknown as Agent
+    const resumedAgent = {
+      id: resumedId,
+      session: resumedSession,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
+      inbox: { nextStep: [], nextTurn: [], clear: vi.fn() },
+    } as unknown as Agent
+
+    const imgGate = Promise.withResolvers<void>()
+    let imgGateWait = true
+    let ownedByTarget = false
+    const resumedDisposes: Array<ReturnType<typeof vi.fn>> = []
+    let failPreserve = true
+
+    ctx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => 'standard', resolve: async () => ({ id: 'standard' }), mount: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }) } as never)
+    ctx.provide('sessionPersistence', { list: async () => [], open: async () => undefined } as never)
+    ctx.provide('attachments', {
+      readImage: vi.fn(async (ref: typeof queuedImgRef) => {
+        if (imgGateWait) await imgGate.promise
+        return { data: new Uint8Array([1, 2, 3]), ref }
+      }),
+    } as never)
+
+    let created = 0
+    ctx.provide('agents', {
+      create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        created++
+        await opts.setup?.(agentCtx, rootAgent)
+        return { agent: rootAgent, dispose: async () => {} } as unknown as AgentHandle
+      },
+      resume: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        if (ownedByTarget) throw new Error('SessionAlreadyOwnedError')
+        ownedByTarget = true
+        const dispose = vi.fn(async () => { ownedByTarget = false })
+        resumedDisposes.push(dispose)
+        await opts.setup?.(agentCtx, resumedAgent)
+        return { agent: resumedAgent, dispose } as unknown as AgentHandle
+      },
+      get: () => undefined,
+    } as never)
+
+    const preserveMany = vi.fn(() => !failPreserve)
+    const tui = new Proxy({
+      ...stubTui(),
+      pendingInputs: { preserveMany, reconcile: () => {} },
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      // 1) Failed #preservePendingInbox disposes resumed handle BEFORE rejecting so retry succeeds immediately.
+      imgGateWait = false
+      await expect(runtime.resumeSession(rootAgent, resumedId, new AbortController().signal))
+        .rejects.toThrow('Could not save unsent queued messages before switching sessions.')
+      expect(ownedByTarget).toBe(false)
+      expect(resumedDisposes[0]).toHaveBeenCalledOnce()
+
+      // 2) Signal abort mid-image-read cancels #activate and leaves rootAgent active.
+      failPreserve = false
+      imgGateWait = true
+      const ac = new AbortController()
+      const abortedOp = runtime.resumeSession(rootAgent, resumedId, ac.signal)
+      await vi.waitFor(() => { expect(resumedDisposes).toHaveLength(2) })
+      ac.abort(new Error('cancelled resume'))
+      imgGate.resolve()
+      await expect(abortedOp).rejects.toThrow('cancelled resume')
+      expect(runtime.agent).toBe(rootAgent)
+      expect(ownedByTarget).toBe(false)
+      expect(resumedDisposes[1]).toHaveBeenCalledOnce()
+    } finally {
+      imgGate.resolve()
+      await runtime.dispose()
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
+})
+
 describe('sessionEnvironment', () => {
   it('returns undefined when toolEnvironments is unmounted despite historical remote projections', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    ctx.on('session/flush', () => {})
     const session = createStoredSession(ctx, SessionId('env-proj'))
     session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
     ctx.provide('workingDirectory', {
@@ -1222,44 +2127,5 @@ describe('sessionEnvironment', () => {
       } as never)
       expect(sessionEnvironment(ctx, session)).toEqual({ host: 'ssh-build', displayName: 'build', cwd: '/srv/app' })
     } finally { await ctx.fiber.dispose() }
-  })
-
-  it('persists a local workspace-root/change once on turn execution when toolEnvironments is unmounted', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    const session = createStoredSession(ctx, SessionId('env-local-fallback'))
-    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
-    const remoteCall = session.append('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' })
-    const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
-    ctx.provide('tools', { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) } as never)
-    ctx.provide('workingDirectory', {
-      get: () => '/local',
-      defaultDirectory: '/local',
-      environment: (target: typeof session) => {
-        const change = target.snapshotEvents().findLast(event => event.type === 'workspace-root/change')
-        return change?.type === 'workspace-root/change' ? change.data.environment : undefined
-      },
-    } as never)
-    const off = attachLocalEnvironmentFallback(ctx)
-    try {
-      const bridge = createToolPresentationBridge(ctx)
-      const countChanges = () => session.snapshotEvents().filter(event => event.type === 'workspace-root/change').length
-      expect(countChanges()).toBe(1)
-
-      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
-      expect(countChanges()).toBe(2)
-      expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'workspace-root/change', data: { cwd: '/local' } })
-
-      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
-      expect(countChanges()).toBe(2)
-
-      const localCall = session.append('tool/call', { turn: 2, step: 1, callId: 'c2', name: 'read', arguments: '{}' })
-      const replay = bridge.session(agent, session.snapshotEvents())
-      expect(replay.get(remoteCall.seq)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
-      expect(replay.get(localCall.seq)).toEqual({ cwd: '/local', call: { card: 'generic', title: 'Read', locations: [{ path: 'a.ts' }] } })
-    } finally {
-      off()
-      await ctx.fiber.dispose()
-    }
   })
 })

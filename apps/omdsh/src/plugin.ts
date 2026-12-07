@@ -11,11 +11,12 @@
 
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { dirname, join, resolve } from 'node:path'
 import {
   evaluatePluginCompatibility,
+  readProfileCompatibility,
   readProfileManifest,
   resolveBundleDir,
   resolveProfileDir,
@@ -235,6 +236,7 @@ function resolveInstalledDir(packageName: string, profileDir: string): string | 
 export function incompatiblePeerMessage(profileDir: string, installAnchor: string = INSTALL_ANCHOR): string | undefined {
   const shipped = shippedVersions(installAnchor)
   const manifest = readProfileManifest(NAME, profileDir)
+  const { exemptions } = readProfileCompatibility(profileDir)
   for (const packageName of Object.keys(manifest.dependencies ?? {})) {
     const dir = resolveInstalledDir(packageName, profileDir)
     if (dir === undefined) continue
@@ -244,7 +246,7 @@ export function incompatiblePeerMessage(profileDir: string, installAnchor: strin
     // a second one from peers alone.
     let issue
     try {
-      issue = evaluatePluginCompatibility(installed)
+      issue = evaluatePluginCompatibility(installed, exemptions)
     } catch (error) {
       return `${NAME}: ${packageName} has an unreadable DSH requirement (${error instanceof Error ? error.message : String(error)})`
     }
@@ -282,11 +284,27 @@ function exportsPatch(packageName: string, profileDir: string): boolean {
   }
 }
 
+function installedPackageVersion(packageName: string, profileDir: string): string | undefined {
+  const dir = resolveInstalledDir(packageName, profileDir)
+  if (dir === undefined) return undefined
+  try {
+    const version = readJsonObject(join(dir, 'package.json')).version
+    return typeof version === 'string' ? version : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Reconcile `dsh.profile.bundles` against installed dependencies. Product
- * and other non-dependency template bundles stay on the list.
+ * and other non-dependency template bundles stay on the list, and previously
+ * disabled bundle dependencies stay disabled unless updated from an installed plain library.
  */
-export function reconcilePlugins(before: ProfileManifest, profileDir: string): void {
+export function reconcilePlugins(
+  before: ProfileManifest,
+  profileDir: string,
+  options: { beforePlainDeps?: ReadonlySet<string> } = {},
+): void {
   const after = readProfileManifest(NAME, profileDir)
   const beforeDeps = new Set(Object.keys(before.dependencies ?? {}))
   const dependencies = Object.keys(after.dependencies ?? {})
@@ -294,7 +312,8 @@ export function reconcilePlugins(before: ProfileManifest, profileDir: string): v
   let changed = false
   for (const packageName of dependencies) {
     const isBundle = exportsPatch(packageName, profileDir)
-    if (isBundle && !plugins.includes(packageName)) {
+    const gainedBundle = !beforeDeps.has(packageName) || options.beforePlainDeps?.has(packageName) === true
+    if (isBundle && gainedBundle && !plugins.includes(packageName)) {
       plugins.push(packageName)
       changed = true
     }
@@ -386,8 +405,20 @@ export function anchorPathSpec(argument: string, cwd: string): string {
   return resolveFilesystemSpec(argument, cwd).argument
 }
 
+const READ_ONLY_VERBS = new Set([
+  'list', 'ls', 'll', 'la', 'why', 'outdated', 'audit', 'licenses', 'view', 'info', 'show', 'help', 'root', 'bin',
+])
+const REGISTRY_QUERY_VERBS = new Set(['view', 'info', 'show'])
+const REMOVE_VERBS = new Set(['remove', 'rm', 'uninstall', 'un'])
+
 function firstVerb(args: readonly string[]): string | undefined {
   return args.find(argument => argument !== '' && !argument.startsWith('-'))
+}
+
+function isReadOnlyCommand(verb: string | undefined, args: readonly string[]): boolean {
+  if (verb === undefined || !READ_ONLY_VERBS.has(verb)) return false
+  if (verb === 'audit' && args.some(arg => arg === '--fix' || arg.startsWith('--fix='))) return false
+  return true
 }
 
 function spawnPnpm(args: readonly string[], dir: string): { status: number | null; error?: NodeJS.ErrnoException } {
@@ -401,8 +432,9 @@ function spawnPnpm(args: readonly string[], dir: string): { status: number | nul
 }
 
 /**
- * Run one `omdsh plugin` invocation: init if needed, forward to pnpm, check
- * peers, reconcile.
+ * Run one `omdsh plugin` invocation: keep read-only verbs side-effect free,
+ * otherwise init if needed, forward to pnpm, check peers, roll back
+ * incompatible installs/upgrades, and reconcile.
  */
 export async function runPlugin(args: readonly string[], options: PluginRunOptions = {}): Promise<number> {
   const write = options.write ?? ((text: string) => { process.stderr.write(text) })
@@ -427,51 +459,120 @@ export async function runPlugin(args: readonly string[], options: PluginRunOptio
   }
   const home = omdshHome(environment)
   const dir = resolveProfileDir(PROFILE_NAME, home)
-  mkdirSync(dir, { recursive: true })
-  return withFileLock(join(dir, 'package.json'), async () => {
-    const created = !existsSync(join(dir, 'package.json'))
-    ensureOmdshProfile(home)
-    if (created) writeLine(write, `${NAME}: initialized profile ${PROFILE_NAME} at ${dir}`)
-    const before = readProfileManifest(NAME, dir)
-    const forwarded = resolved.map(item => item.argument)
-    const runPnpm = options.runPnpm ?? spawnPnpm
-    const result = runPnpm(forwarded, dir)
+  const forwarded = resolved.map(item => item.argument)
+  const runPnpm = options.runPnpm ?? spawnPnpm
+  const verb = firstVerb(args)
+  const asksHelp = args.some(argument => argument === '-h' || argument === '--help')
+  const invokePnpm = (pnpmArgs: readonly string[], targetDir: string = dir): { ok: true } | { ok: false; code: number } => {
+    const result = runPnpm(pnpmArgs, targetDir)
     if (result.error !== undefined) {
       if (result.error.code === 'ENOENT') {
         writeLine(write, `${NAME}: pnpm not found on PATH — install pnpm to manage profile plugins`)
-        return 127
+        return { ok: false, code: 127 }
       }
       throw result.error
     }
     const exitCode = result.status ?? 1
     if (exitCode !== 0) {
-      writeLine(write, `${NAME}: pnpm failed in profile directory ${dir}`)
+      writeLine(write, `${NAME}: pnpm failed in profile directory ${targetDir}`)
       if (args.some(argument => /^git\+|^github:|\.git(?:#|$)/u.test(argument))) {
         writeLine(write,
           `${NAME}: git-hosted plugins build on install via their prepare script, which pnpm blocks until allowed — `
           + `add the exact key pnpm printed above under allowBuilds in ${join(dir, 'pnpm-workspace.yaml')}, then re-run`,
         )
       }
-      return exitCode
+      return { ok: false, code: exitCode }
     }
-    const incompatible = incompatiblePeerMessage(dir)
-    if (incompatible !== undefined) {
-      writeLine(write, incompatible)
-      const verb = firstVerb(args)
-      const added = Object.keys(readProfileManifest(NAME, dir).dependencies ?? {})
-        .filter(name => !(before.dependencies ?? {})[name])
-      if (verb === 'add' && added.length > 0) {
-        const rollback = runPnpm(['remove', ...added], dir)
-        if ((rollback.status ?? 1) !== 0) {
-          writeLine(write, `${NAME}: failed to roll back incompatible packages: ${added.join(', ')}`)
-        } else {
-          writeLine(write, `${NAME}: removed incompatible packages: ${added.join(', ')}`)
+    return { ok: true }
+  }
+  if (verb === 'help' || asksHelp) {
+    if (args.length === 1 || verb === undefined) {
+      writeLine(write, PLUGIN_USAGE)
+      return 0
+    }
+    const outcome = invokePnpm(forwarded, existsSync(dir) ? dir : cwd)
+    return outcome.ok ? 0 : outcome.code
+  }
+  if (verb !== undefined && REGISTRY_QUERY_VERBS.has(verb)) {
+    if (!existsSync(dir)) {
+      const outcome = invokePnpm(forwarded, cwd)
+      return outcome.ok ? 0 : outcome.code
+    }
+    return withFileLock(join(dir, 'package.json'), async () => {
+      const outcome = invokePnpm(forwarded)
+      return outcome.ok ? 0 : outcome.code
+    }, { waitMs: 120_000 })
+  }
+  if (isReadOnlyCommand(verb, args)) {
+    if (!existsSync(dir)) {
+      writeLine(write, `${NAME}: profile ${PROFILE_NAME} is not initialized at ${dir}`)
+      return 0
+    }
+    return withFileLock(join(dir, 'package.json'), async () => {
+      const outcome = invokePnpm(forwarded)
+      return outcome.ok ? 0 : outcome.code
+    }, { waitMs: 120_000 })
+  }
+  mkdirSync(dir, { recursive: true })
+  return withFileLock(join(dir, 'package.json'), async () => {
+    const created = !existsSync(join(dir, 'package.json'))
+    ensureOmdshProfile(home)
+    if (created) writeLine(write, `${NAME}: initialized profile ${PROFILE_NAME} at ${dir}`)
+    const manifestPath = join(dir, 'package.json')
+    const lockPath = join(dir, 'pnpm-lock.yaml')
+    const before = readProfileManifest(NAME, dir)
+    const beforePackageJson = readFileSync(manifestPath, 'utf8')
+    const beforeLockfile = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : undefined
+    const beforePlainDeps = new Set(Object.keys(before.dependencies ?? {}).filter(name =>
+      resolveInstalledDir(name, dir) !== undefined && !exportsPatch(name, dir)))
+    const beforeInstalledVersions = new Map(
+      Object.keys(before.dependencies ?? {}).map(name => [name, installedPackageVersion(name, dir)]),
+    )
+    const outcome = invokePnpm(forwarded)
+    if (!outcome.ok && outcome.code === 127) return 127
+    const afterManifest = readProfileManifest(NAME, dir)
+    const afterPackageJson = readFileSync(manifestPath, 'utf8')
+    const afterLockfile = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : undefined
+    const depsChanged = Object.keys(before.dependencies ?? {}).some(name =>
+      installedPackageVersion(name, dir) !== beforeInstalledVersions.get(name))
+      || Object.keys(afterManifest.dependencies ?? {}).some(name => !(before.dependencies ?? {})[name])
+    const profileMutated = afterPackageJson !== beforePackageJson || afterLockfile !== beforeLockfile || depsChanged
+    if (!outcome.ok && !profileMutated) return outcome.code
+    if (verb === undefined || !REMOVE_VERBS.has(verb)) {
+      const incompatible = incompatiblePeerMessage(dir)
+      if (incompatible !== undefined) {
+        writeLine(write, incompatible)
+        const added = Object.keys(afterManifest.dependencies ?? {}).filter(name => !(before.dependencies ?? {})[name])
+        const changedExisting = Object.keys(before.dependencies ?? {}).filter(name =>
+          (afterManifest.dependencies ?? {})[name] !== (before.dependencies ?? {})[name]
+          || installedPackageVersion(name, dir) !== beforeInstalledVersions.get(name),
+        )
+        if (verb === 'add' && added.length > 0 && changedExisting.length === 0) {
+          const rollback = runPnpm(['remove', ...added], dir)
+          if ((rollback.status ?? 1) !== 0 || incompatiblePeerMessage(dir) !== undefined) {
+            writeLine(write, `${NAME}: failed to roll back incompatible packages: ${added.join(', ')}`)
+          } else {
+            writeLine(write, `${NAME}: removed incompatible packages: ${added.join(', ')}`)
+          }
+        } else if (added.length > 0 || changedExisting.length > 0 || afterPackageJson !== beforePackageJson) {
+          writeFileSync(manifestPath, beforePackageJson)
+          if (beforeLockfile !== undefined) writeFileSync(lockPath, beforeLockfile)
+          else rmSync(lockPath, { force: true })
+          const rollback = runPnpm(beforeLockfile !== undefined ? ['install', '--frozen-lockfile'] : ['install'], dir)
+          const versionMismatch = changedExisting.some(name =>
+            beforeInstalledVersions.get(name) !== undefined
+            && installedPackageVersion(name, dir) !== beforeInstalledVersions.get(name))
+          if ((rollback.status ?? 1) !== 0 || incompatiblePeerMessage(dir) !== undefined || versionMismatch) {
+            writeLine(write, `${NAME}: failed to roll back incompatible profile changes`)
+          } else {
+            writeLine(write, `${NAME}: rolled back incompatible profile changes`)
+          }
         }
+        return 1
       }
-      return 1
     }
     for (const warning of bundlelessWarnings(before, dir)) writeLine(write, warning)
-    reconcilePlugins(before, dir)
-    return 0
+    reconcilePlugins(before, dir, { beforePlainDeps })
+    return outcome.ok ? 0 : outcome.code
   }, { waitMs: 120_000 })
 }

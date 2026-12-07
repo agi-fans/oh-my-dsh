@@ -31,6 +31,8 @@ Positional prompt arguments launch omdsh and submit the joined text as the first
 
 **Configuration precedence** (highest to lowest): CLI flags > process environment variables > project `.env` > `$OMDSH_HOME/.env` > `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`.
 
+Only process-inherited `OMDSH_HOME` selects the trusted `$OMDSH_HOME/.env` layer; setting `OMDSH_HOME` inside a project `.env` guides later profile and configuration lookups without promoting that directory into a trusted user-home `.env` source.
+
 ## 1. Diagnostics (`omdsh doctor`)
 
 `omdsh doctor` is a **read-only** health check—it never boots plugins, connects MCP servers, or sends model requests:

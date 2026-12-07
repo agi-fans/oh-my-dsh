@@ -280,6 +280,53 @@ describe('boot patch assembly', () => {
     }
   })
 
+  it('loads $OMDSH_HOME/.env cleanly without inheriting DSH_HOME/.env or leaking DSH_HOME', () => {
+    const cwd = temp('omdsh-env-omdsh-home-cwd-')
+    const home = temp('omdsh-env-omdsh-home-')
+    const unrelatedDsh = temp('omdsh-env-other-dsh-')
+    writeFileSync(join(home, '.env'), 'DEEPSEEK_API_KEY=from-omdsh-home\nDEEPSEEK_BASE_URL=https://omdsh-home.invalid/v1\n')
+    writeFileSync(join(unrelatedDsh, '.env'), 'UNRELATED_VAR=should-not-load\n')
+    const hadOmdsh = Object.hasOwn(process.env, 'OMDSH_HOME')
+    const prevOmdsh = process.env.OMDSH_HOME
+    const hadDsh = Object.hasOwn(process.env, 'DSH_HOME')
+    const prevDsh = process.env.DSH_HOME
+    const hadApiKey = Object.hasOwn(process.env, 'DEEPSEEK_API_KEY')
+    const prevApiKey = process.env.DEEPSEEK_API_KEY
+    const hadBaseUrl = Object.hasOwn(process.env, 'DEEPSEEK_BASE_URL')
+    const prevBaseUrl = process.env.DEEPSEEK_BASE_URL
+    const prevUnrelated = process.env.UNRELATED_VAR
+    process.env.OMDSH_HOME = home
+    delete process.env.DSH_HOME
+    delete process.env.DEEPSEEK_API_KEY
+    delete process.env.DEEPSEEK_BASE_URL
+    delete process.env.UNRELATED_VAR
+    try {
+      const snapshot = prepareLaunchEnvironment(cwd)
+      expect(process.env.DEEPSEEK_API_KEY).toBe('from-omdsh-home')
+      expect(process.env.DEEPSEEK_BASE_URL).toBe('https://omdsh-home.invalid/v1')
+      expect(process.env.UNRELATED_VAR).toBeUndefined()
+      expect(Object.hasOwn(process.env, 'DSH_HOME')).toBe(false)
+      expect(snapshot.get('DEEPSEEK_API_KEY')).toEqual({ value: 'from-omdsh-home', source: 'user-env', path: join(home, '.env') })
+      expect(snapshot.get('DSH_HOME')).toBeUndefined()
+
+      process.env.DSH_HOME = unrelatedDsh
+      delete process.env.DEEPSEEK_API_KEY
+      delete process.env.DEEPSEEK_BASE_URL
+      const withSeparateDsh = prepareLaunchEnvironment(cwd)
+      expect(process.env.DEEPSEEK_API_KEY).toBe('from-omdsh-home')
+      expect(process.env.UNRELATED_VAR).toBeUndefined()
+      expect(process.env.DSH_HOME).toBe(unrelatedDsh)
+      expect(withSeparateDsh.get('DSH_HOME')).toEqual({ value: unrelatedDsh, source: 'process' })
+      expect(withSeparateDsh.getFrom('DSH_HOME', ['user-env'])).toBeUndefined()
+    } finally {
+      if (hadOmdsh) process.env.OMDSH_HOME = prevOmdsh; else delete process.env.OMDSH_HOME
+      if (hadDsh) process.env.DSH_HOME = prevDsh; else delete process.env.DSH_HOME
+      if (hadApiKey) process.env.DEEPSEEK_API_KEY = prevApiKey; else delete process.env.DEEPSEEK_API_KEY
+      if (hadBaseUrl) process.env.DEEPSEEK_BASE_URL = prevBaseUrl; else delete process.env.DEEPSEEK_BASE_URL
+      if (prevUnrelated === undefined) delete process.env.UNRELATED_VAR; else process.env.UNRELATED_VAR = prevUnrelated
+    }
+  })
+
   it('waits for drain before finishing a backed-up write', async () => {
     const stream = new EventEmitter() as EventEmitter & { write: (text: string) => boolean }
     let drained = false

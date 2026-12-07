@@ -331,3 +331,119 @@ describe('Queue to Steer', () => {
     expect(f.tui.notice).toHaveBeenCalledWith(expect.stringContaining('unsent draft'), { level: 'error' })
   })
 })
+
+describe('recovered queue release deduplication', () => {
+  it('drops recovered items instead of resending when messageId is already queued or sent in session', async () => {
+    const queuedMsg = message('already in inbox')
+    const sentMsg = message('already ran')
+    const localQueuedSubmission: TuiSubmission = { text: 'already in inbox', images: [] }
+    const localSentSubmission: TuiSubmission = { text: 'already ran', images: [] }
+    const rows = [
+      { id: 'rec-1', submission: localQueuedSubmission, recovered: true },
+      { id: 'rec-2', submission: localSentSubmission, recovered: true },
+    ]
+    const released: string[] = []
+    const removed: string[] = []
+    const events: SessionEvent[] = [
+      { type: 'user/message', seq: 1, time: 1, data: sentMsg } as unknown as SessionEvent,
+    ]
+    const agent = {
+      inbox: { nextTurn: [queuedMsg], nextStep: [] },
+      status: 'idle',
+      session: { snapshotEvents: () => events },
+    } as unknown as Agent
+    const pending: TuiPendingInputs = {
+      list: () => rows,
+      receipt: s => s === localQueuedSubmission
+        ? { id: 'rec-1', sessionId: 's', messageId: queuedMsg.id, origin: 'send' }
+        : s === localSentSubmission
+          ? { id: 'rec-2', sessionId: 's', messageId: sentMsg.id, origin: 'send' }
+          : undefined,
+      update: (id, change) => {
+        const index = rows.findIndex(item => item.id === id)
+        if (index < 0) return false
+        if (change.kind === 'release') released.push(id)
+        if (change.kind === 'remove') { removed.push(id); rows.splice(index, 1) }
+        return true
+      },
+    }
+    const tui = {
+      pendingInputs: pending,
+      prompt: vi.fn<(prompt: TuiPrompt) => Promise<string | null>>()
+        .mockResolvedValueOnce('release:delivery:rec-1')
+        .mockResolvedValueOnce('release:delivery:rec-2')
+        .mockResolvedValueOnce(null),
+      notice: vi.fn(),
+      restoreInput: vi.fn(),
+    }
+    await openMessageQueue({
+      agent,
+      tui,
+      signal: new AbortController().signal,
+      assertActive: () => {},
+      restore: async () => ({ text: '', images: [] }),
+    })
+    expect(released).toEqual([])
+    expect(removed).toEqual(['rec-1', 'rec-2'])
+    expect(tui.notice).toHaveBeenNthCalledWith(1, 'That message is already queued in this session.')
+    expect(tui.notice).toHaveBeenNthCalledWith(2, 'That message was already sent in this session.')
+  })
+
+  it('keeps recovered entries on disk when confirmPersisted returns false while blocking duplicate release', async () => {
+    const queuedMsg = message('unflushed queued')
+    const sentMsg = message('unflushed sent')
+    const localQueuedSubmission: TuiSubmission = { text: 'unflushed queued', images: [] }
+    const localSentSubmission: TuiSubmission = { text: 'unflushed sent', images: [] }
+    const rows = [
+      { id: 'rec-1', submission: localQueuedSubmission, recovered: true },
+      { id: 'rec-2', submission: localSentSubmission, recovered: true },
+    ]
+    const released: string[] = []
+    const removed: string[] = []
+    const events: SessionEvent[] = [
+      { type: 'user/message', seq: 1, time: 1, data: sentMsg } as unknown as SessionEvent,
+    ]
+    const agent = {
+      inbox: { nextTurn: [queuedMsg], nextStep: [] },
+      status: 'idle',
+      session: { snapshotEvents: () => events },
+    } as unknown as Agent
+    const pending: TuiPendingInputs = {
+      list: () => rows,
+      receipt: s => s === localQueuedSubmission
+        ? { id: 'rec-1', sessionId: 's', messageId: queuedMsg.id, origin: 'send' }
+        : s === localSentSubmission
+          ? { id: 'rec-2', sessionId: 's', messageId: sentMsg.id, origin: 'send' }
+          : undefined,
+      update: (id, change) => {
+        const index = rows.findIndex(item => item.id === id)
+        if (index < 0) return false
+        if (change.kind === 'release') released.push(id)
+        if (change.kind === 'remove') { removed.push(id); rows.splice(index, 1) }
+        return true
+      },
+    }
+    const tui = {
+      pendingInputs: pending,
+      prompt: vi.fn<(prompt: TuiPrompt) => Promise<string | null>>()
+        .mockResolvedValueOnce('release:delivery:rec-1')
+        .mockResolvedValueOnce('release:delivery:rec-2')
+        .mockResolvedValueOnce(null),
+      notice: vi.fn(),
+      restoreInput: vi.fn(),
+    }
+    await openMessageQueue({
+      agent,
+      tui,
+      signal: new AbortController().signal,
+      assertActive: () => {},
+      confirmPersisted: async () => false,
+      restore: async () => ({ text: '', images: [] }),
+    })
+    expect(released).toEqual([])
+    expect(removed).toEqual([])
+    expect(rows).toHaveLength(2)
+    expect(tui.notice).toHaveBeenNthCalledWith(1, 'That message is already queued in this session.')
+    expect(tui.notice).toHaveBeenNthCalledWith(2, 'That message was already sent in this session.')
+  })
+})

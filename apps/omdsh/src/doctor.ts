@@ -5,12 +5,13 @@ import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   bundlePatchPaths, composeEntries, createRuntimeResolution, evaluatePluginCompatibility,
-  loadLayeredEnv, loadOptionalPatches, loadOverlayPatches, readProfileCompatibility, readProfileManifest,
+  loadOptionalPatches, loadOverlayPatches, readProfileCompatibility, readProfileManifest,
   resolveBundleDir, resolvePluginResource, resolveProfileDir, PROFILE_PATCH_FILENAME,
   type Profile, type ProfileLayer,
 } from '@deepseek-ai/dsh-app-boot'
 import { CREDENTIALS_FILENAME, parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local'
 import { imageProtocol } from '@agi-fans/dsh-tui'
+import { prepareLaunchEnvironment } from './composition.ts'
 import { omdshHome } from './config-paths.ts'
 import {
   formatDeepSeekImageLimitDiagnostic,
@@ -90,7 +91,6 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   const cwd = resolve(options.cwd ?? process.cwd())
   const environment = options.environment ?? process.env
   const platform = options.platform ?? process.platform
-  const home = omdshHome(environment)
   const anchor = options.installAnchor ?? INSTALL_ANCHOR
   const checks: DoctorCheck[] = []
   const add = (id: string, status: DoctorStatus, summary: string, remedy?: string): void => {
@@ -99,10 +99,11 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   if (options.environment === undefined) {
     try {
       let warnings = false
-      loadLayeredEnv(NAME, cwd, () => { warnings = true })
+      prepareLaunchEnvironment(cwd, () => { warnings = true })
       add('environment', warnings ? 'failed' : 'ok', warnings ? 'An environment layer reported a configuration problem.' : 'Launch environment layers were read. Values are never reported.', 'Repair project or Harness-home .env; bootstrap-only variables belong in the launching environment.')
     } catch { add('environment', 'failed', 'Launch environment layers could not be loaded.', 'Repair project or Harness-home .env; bootstrap-only variables belong in the launching environment.') }
   }
+  const home = omdshHome(environment)
   const nodeVersion = options.nodeVersion ?? process.versions.node
   add('node', nodeSupported(nodeVersion) ? 'ok' : 'failed', `Node.js ${nodeVersion}`, 'Use Node.js 24.22.3+ on the 24.x line, or 26.13.1+.')
   try {

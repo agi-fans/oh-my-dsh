@@ -537,6 +537,8 @@ export class LocalTui implements TuiService {
   #inspectCloses = new Set<() => void>()
   #inspectSubmits = new Set<(submission: TuiSubmission) => void>()
   #disposed = false
+  #clearedEventSeq: number | undefined
+  #lastSessionEventSeq = -1
   #pendingKeys = ''
   #escapeTimer: ReturnType<typeof setTimeout> | null = null
   #autocompleteTimer: ReturnType<typeof setTimeout> | null = null
@@ -976,6 +978,9 @@ export class LocalTui implements TuiService {
 
   event(event: SessionEvent, presentation?: TuiToolPresentation, workspace?: WorkspaceChangesSummary): void {
     if (this.#disposed) return
+    if (this.#inspected === undefined && event.seq > this.#lastSessionEventSeq) {
+      this.#lastSessionEventSeq = event.seq
+    }
     // Paint any coalesced results and remaining streamed text before the turn's
     // end changes the live work into its folded summary.
     if (event.type === 'turn/end' && this.#tty && this.#state.status !== 'idle'
@@ -1682,6 +1687,10 @@ export class LocalTui implements TuiService {
       this.#clearTransientStatus()
     }
     this.#trajectory = null
+    if (this.#inspected === undefined) {
+      this.#lastSessionEventSeq = events.reduce((max, event) => Math.max(max, event.seq), -1)
+    }
+    if (reason !== 'refresh') this.#clearedEventSeq = undefined
     const state = replayEvents(events, presentations)
     if (reason === 'refresh') {
       const pendingIds = new Set<string>(state.nextTurnInbox.map(message => message.id))
@@ -1693,9 +1702,15 @@ export class LocalTui implements TuiService {
       block.kind !== 'notice'))
     const refreshing = reason === 'refresh' && !this.#transcriptScopeChanged
     this.#transcriptScopeChanged = false
-    const seam = refreshing && this.#state.blocks[0]?.kind === 'notice' && this.#state.blocks[0].boundary === true
-      ? this.#state.blocks[0] : undefined
-    const blocks = boundary ? [transcriptSeam('session-opened'), ...state.blocks] : seam === undefined ? state.blocks : [seam, ...state.blocks]
+    const cleared = this.#inspected === undefined && reason === 'refresh' && this.#clearedEventSeq !== undefined
+    const seam = cleared
+      ? (this.#state.blocks[0]?.kind === 'notice' && this.#state.blocks[0].boundary === true ? this.#state.blocks[0] : transcriptSeam('cleared'))
+      : refreshing && this.#state.blocks[0]?.kind === 'notice' && this.#state.blocks[0].boundary === true
+        ? this.#state.blocks[0] : undefined
+    const visibleBlocks = cleared
+      ? replayEvents(events.filter(event => event.seq > this.#clearedEventSeq!), presentations).blocks
+      : state.blocks
+    const blocks = boundary ? [transcriptSeam('session-opened'), ...visibleBlocks] : seam === undefined ? visibleBlocks : [seam, ...visibleBlocks]
     this.#state = { ...state, status, compactCommandId: undefined, blocks }
     this.#plain.resetPrinted()
     this.#promptAnchor = undefined
@@ -1707,7 +1722,10 @@ export class LocalTui implements TuiService {
       if (match !== undefined) this.#focusSearchMatch(match)
     }
     this.#deferInitialRender = false
-    this.#renderer.startEpoch({ replay: reason === 'refresh' ? 'viewport' : status === 'idle' ? 'full' : 'pinned' })
+    this.#renderer.startEpoch({
+      replay: reason === 'refresh' ? 'viewport' : status === 'idle' ? 'full' : 'pinned',
+      ...(boundary ? { preserveVisible: true } : {}),
+    })
     if (this.#tty) this.#render()
     else this.#plain.print()
   }
@@ -1722,6 +1740,8 @@ export class LocalTui implements TuiService {
     if (this.#disposed) return
     if (info.id !== this.#sessionId) {
       this.#transcriptScopeChanged = true
+      this.#clearedEventSeq = undefined
+      this.#lastSessionEventSeq = -1
       this.#workspacePress = undefined
       this.#linkPress = undefined
       this.#abortFileReview()
@@ -2108,7 +2128,10 @@ export class LocalTui implements TuiService {
     receipt: submission => this.#pendingInputs.receipt(submission),
     prepare: (submission, messageId) => this.#pendingInputs.prepare(submission, messageId),
     acknowledge: submission => { this.#pendingInputs.finish(submission); if (this.#tty && !this.#disposed) this.#render() },
-    reconcile: (sessionId, accepted) => this.#pendingInputs.reconcile(sessionId, accepted),
+    retain: submission => { this.#pendingInputs.retain(submission); if (this.#tty && !this.#disposed) this.#render() },
+    preserve: (sessionId, submission, messageId) => this.#pendingInputs.preserve(sessionId, submission, messageId),
+    preserveMany: (sessionId, entries) => this.#pendingInputs.preserveMany(sessionId, entries),
+    reconcile: (sessionId, accepted, activeInboxIds) => this.#pendingInputs.reconcile(sessionId, accepted, activeInboxIds),
     list: () => {
       if (this.#disposed) return []
       if (this.#queueEditNewer !== null || this.#queueEditPending) throw new Error('Finish editing the queued follow-up with Enter before opening Queue.')
@@ -2139,6 +2162,7 @@ export class LocalTui implements TuiService {
         this.#queuedSubmissions[destination] = this.#queuedSubmissions[index]!
         this.#queuedSubmissions[index] = other
       }
+      if (change.kind !== 'release') this.#pendingInputs.flush(this.#pendingScope())
       if (this.#tty && !this.#disposed) this.#render()
       return true
     },
@@ -2792,6 +2816,7 @@ export class LocalTui implements TuiService {
   #handOffTerminal(): void {
     this.#detachSuspendListener()
     if (this.#renderer.alternateActive) this.#renderer.finish()
+    else this.#renderer.restoreCursor()
     this.#setMouseTracking(false)
     this.#releaseTerminalMetadata()
     this.#session.handOff()
@@ -5304,9 +5329,10 @@ export class LocalTui implements TuiService {
       // Presentation-only reset: the agent may still own an active turn with
       // live status, todos, and queued inbox state. Clearing those would make
       // the next Ctrl-C (or follow-up) behave as if the session had finished.
+      if (this.#inspected === undefined) this.#clearedEventSeq = this.#lastSessionEventSeq
       this.#state = { ...this.#state, blocks: [transcriptSeam('cleared')] }
       this.#followTail()
-      this.#renderer.startEpoch()
+      this.#renderer.startEpoch({ preserveVisible: true })
       this.#render()
       return
     }

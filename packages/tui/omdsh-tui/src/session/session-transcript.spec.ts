@@ -142,6 +142,7 @@ describe('session transcript boundaries', () => {
   it('submits a skill with ordered attachments and the original recovery receipt', async () => {
     const name = 'review'
     const f = await fixture(false, undefined, true)
+    f.ctx.on('session/flush', () => {})
     const file = { attachmentId: AttachmentId('skill-file'), name: '任务.txt', bytes: 10 }
     const image = { attachmentId: AttachmentId('skill-image'), mediaType: 'image/png' as const, width: 1, height: 1, bytes: 3 }
     const saveImages = vi.fn(async () => [image])

@@ -483,12 +483,18 @@ export interface TuiPendingInputs {
   list(): readonly { id: string; submission: TuiSubmission; recovered?: boolean }[]
   update(id: string, change: { kind: 'replace'; submission: TuiSubmission } | { kind: 'remove' } | { kind: 'move'; direction: -1 | 1 } | { kind: 'release' }): boolean
   /** Identity and original scope survive asynchronous dispatch and recovery. */
-  receipt?(submission: TuiSubmission): { id: string; sessionId: string } | undefined
+  receipt?(submission: TuiSubmission): { id: string; sessionId: string; messageId?: string; origin?: 'send' | 'inbox' } | undefined
   /** Record the Harness-generated identity before crossing inbox admission. */
   prepare?(submission: TuiSubmission, messageId: string): void
   /** Remove recovery only after admission, command completion, or draft restoration. */
   acknowledge?(submission: TuiSubmission): void
-  reconcile?(sessionId: string, accepted: ReadonlySet<string>): void
+  /** Move an admitted submission whose durability flush failed out of in-flight state into queued recovery. */
+  retain?(submission: TuiSubmission): void
+  /** Save undelivered session inbox items as recovered entries before leaving a session. */
+  preserve?(sessionId: string, submission: TuiSubmission, messageId?: string): boolean | void
+  /** Atomically save a batch of undelivered inbox items before releasing the outgoing session. */
+  preserveMany?(sessionId: string, entries: readonly { submission: TuiSubmission; messageId?: string }[]): boolean
+  reconcile?(sessionId: string, accepted: ReadonlySet<string>, activeInboxIds?: ReadonlySet<string>): void
 }
 
 export interface TuiReviewFile {

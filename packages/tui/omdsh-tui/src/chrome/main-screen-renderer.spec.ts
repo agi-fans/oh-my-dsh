@@ -6168,4 +6168,133 @@ describe('MainScreenRenderer epoch isolation and resize ledger recovery', () => 
     expect(emu.scrollback.filter(entry => entry === 'same-16').length).toBeGreaterThanOrEqual(2)
     expect(emu.scrollback.filter(entry => entry === 'same-17').length).toBeGreaterThanOrEqual(2)
   })
+
+  it('pushes still-visible transcript rows into scrollback on startEpoch({ preserveVisible: true }) without chrome or ghost rows', () => {
+    // Short session: all transcript rows are still on screen (physical = 0).
+    const shortEmu = new Emulator(6)
+    const shortRenderer = new MainScreenRenderer(shortEmu, { width: 80, height: 6, synchronized: false })
+    shortRenderer.render({
+      lines: ['q: hello', 'a: world', 'composer', 'footer'],
+      liveStart: 2,
+      documentRows: { documentStart: 0, documentEnd: 2, frameStart: 0 },
+    })
+    expect(shortEmu.scrollback).toEqual([])
+    shortRenderer.startEpoch({ preserveVisible: true })
+    shortRenderer.render({
+      lines: ['--- cleared ---', 'composer', 'footer'],
+      liveStart: 1,
+      documentRows: { documentStart: 0, documentEnd: 1, frameStart: 0 },
+    })
+    expect(shortEmu.scrollback).toEqual(['q: hello', 'a: world'])
+    expect(shortEmu.visible()).toEqual(['', '', '', '--- cleared ---', 'composer', 'footer'])
+
+    // Long session: already-flushed rows (0..4) stay once, only still-visible transcript (5..6) flushes, chrome excluded.
+    const longEmu = new Emulator(4)
+    const longRenderer = new MainScreenRenderer(longEmu, { width: 80, height: 4, synchronized: false })
+    longRenderer.render({
+      lines: ['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'composer', 'footer'],
+      liveStart: 7,
+      documentRows: { documentStart: 0, documentEnd: 7, frameStart: 0 },
+    })
+    expect(longEmu.scrollback).toEqual(['m0', 'm1', 'm2', 'm3', 'm4'])
+    longRenderer.startEpoch({ preserveVisible: true })
+    longRenderer.render({
+      lines: ['--- cleared ---', 'composer', 'footer'],
+      liveStart: 1,
+      documentRows: { documentStart: 0, documentEnd: 1, frameStart: 0 },
+    })
+    expect(longEmu.scrollback).toEqual(['m0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6'])
+    expect(longEmu.visible()).toEqual(['', '--- cleared ---', 'composer', 'footer'])
+  })
+
+  it('preserves only the visible tail of a pinned long live stream and survives PgUp + refresh before /clear', () => {
+    // 1. Pinned 30-row live stream on a 17-row viewport shows only LIVE_CONTENT_15..29 above composer+footer:
+    //    /clear must push ONLY the actually visible rows (not off-screen LIVE_CONTENT_0..14).
+    const streamEmu = new Emulator(17)
+    const streamRenderer = new MainScreenRenderer(streamEmu, { width: 80, height: 17, synchronized: false })
+    const liveLines = Array.from({ length: 30 }, (_, i) => `LIVE_CONTENT_${i}`)
+    streamRenderer.render({
+      lines: ['user-prompt', ...liveLines, 'composer', 'footer'],
+      liveStart: 1,
+      livePinned: true,
+      documentRows: { documentStart: 0, documentEnd: liveLines.length + 1, frameStart: 0 },
+    })
+    expect(streamEmu.scrollback).toEqual(['user-prompt'])
+    streamRenderer.startEpoch({ preserveVisible: true })
+    streamRenderer.render({
+      lines: ['--- cleared ---', 'composer', 'footer'],
+      liveStart: 1,
+      documentRows: { documentStart: 0, documentEnd: 1, frameStart: 0 },
+    })
+    expect(streamEmu.scrollback).toEqual(['user-prompt', ...liveLines.slice(15)])
+    expect(streamEmu.scrollback.some(row => row === 'LIVE_CONTENT_0' || row === 'LIVE_CONTENT_14')).toBe(false)
+
+    // 2. PgUp scroll -> same-document refresh (replay: 'viewport') -> /clear before next paint
+    //    must still push the last painted visible body rows rather than dropping them behind #newEpoch.
+    const browseEmu = new Emulator(8)
+    const browseRenderer = new MainScreenRenderer(browseEmu, { width: 80, height: 8, synchronized: false })
+    const docLines = Array.from({ length: 12 }, (_, i) => `DOC_${i}`)
+    browseRenderer.render({
+      lines: [...docLines, 'composer', 'footer'],
+      liveStart: 12,
+      documentRows: { documentStart: 0, documentEnd: 12, frameStart: 0 },
+    })
+    browseRenderer.render({
+      lines: docLines.slice(6, 12),
+      liveStart: 0,
+      cursorVisible: false,
+      transientSurface: 'scroll',
+      documentRows: { documentStart: 6, documentEnd: 12, frameStart: 0 },
+    })
+    browseRenderer.startEpoch({ replay: 'viewport' })
+    browseRenderer.startEpoch({ preserveVisible: true })
+    browseRenderer.render({
+      lines: ['--- cleared ---', 'composer', 'footer'],
+      liveStart: 1,
+      documentRows: { documentStart: 0, documentEnd: 1, frameStart: 0 },
+    })
+    expect(browseEmu.scrollback).toContain('DOC_10')
+    expect(browseEmu.scrollback).toContain('DOC_11')
+  })
+
+  it('does not duplicate scrollback rows when a height shrink occurs right before /clear without an intervening render', () => {
+    const emu = new Emulator(6)
+    const renderer = new MainScreenRenderer(emu, { width: 80, height: 6, synchronized: false })
+    const rows = Array.from({ length: 8 }, (_, i) => `D${i}`)
+    renderer.render({
+      lines: [...rows, 'composer', 'footer'],
+      liveStart: 8,
+      cursor: { row: 9, column: 0 },
+      documentRows: { documentStart: 0, documentEnd: 8, frameStart: 0 },
+    })
+    expect(emu.scrollback).toEqual(['D0', 'D1', 'D2', 'D3'])
+
+    // Shrink 6 -> 4 pushes D4, D5 natively into scrollback before /clear runs.
+    emu.resize(4)
+    renderer.resize(80, 4)
+    expect(emu.scrollback).toEqual(['D0', 'D1', 'D2', 'D3', 'D4', 'D5'])
+
+    renderer.startEpoch({ preserveVisible: true })
+    renderer.render({
+      lines: ['--- cleared ---', 'composer', 'footer'],
+      liveStart: 1,
+      documentRows: { documentStart: 0, documentEnd: 1, frameStart: 0 },
+    })
+    expect(emu.scrollback).toEqual(['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7'])
+  })
+
+  it('restores the hardware cursor position in restoreCursor after clearing an active selection highlight', () => {
+    let written = ''
+    const renderer = new MainScreenRenderer({ write: chunk => { written += chunk } }, { width: 20, height: 6, synchronized: false })
+    renderer.render({
+      lines: ['alpha', 'beta', 'composer', 'footer'],
+      liveStart: 2,
+      cursor: { row: 2, column: 3 },
+      documentRows: { documentStart: 0, documentEnd: 2, frameStart: 0 },
+    }, viewport => viewport.map((line, i) => i === 2 ? line.replace('alpha', '\x1b[7malpha\x1b[27m') : line))
+    written = ''
+    renderer.restoreCursor()
+    // Cursor is restored back to composer row (4, column 3 -> ANSI 5;4H) rather than left on the undecorated row.
+    expect(written).toContain('\x1b[5;4H')
+  })
 })

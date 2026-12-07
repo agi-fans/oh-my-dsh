@@ -35,11 +35,58 @@ export interface OmdshSessionController {
    * @returns the Agent, or a delivery-blocking error.
    */
   resolveAgent(sessionId: SessionId): Promise<{ agent: Agent } | { error: Error }>
+  /**
+   * Flush and dispose a background cold-resumed AgentHandle if held here so
+   * another owner (such as foreground resume or rename) can acquire its lock.
+   */
+  release(sessionId: SessionId): Promise<void>
+  /**
+   * Transfer ownership of a resident background AgentHandle (including any
+   * currently running turn) without disposing or aborting it.
+   */
+  takeHandle(
+    sessionId: SessionId,
+    adopt?: (agentCtx: Context, agent: Agent) => Promise<void> | void,
+  ): Promise<{ handle: AgentHandle; agentPreset: string } | undefined>
+  /**
+   * Return an unused handed-off background handle if a foreground switch failed
+   * before activating it, preserving any active background turn.
+   */
+  returnHandle(sessionId: SessionId, handle: AgentHandle): boolean
+  /**
+   * Serialize acquire, handoff, and background resolution operations for one
+   * Session so concurrent owners never race on the single-writer lock.
+   */
+  withSessionLock<T>(sessionId: SessionId, task: () => Promise<T>): Promise<T>
+}
+
+interface ResidentHandle {
+  handle: AgentHandle
+  agentCtx: Context
+  agentPreset: string
 }
 
 export function apply(ctx: Context): void {
-  const handles = new Map<string, AgentHandle>()
-  const pending = new Map<string, Promise<{ agent: Agent } | { error: Error }>>()
+  let disposed = false
+  const handles = new Map<string, ResidentHandle>()
+  const handedOff = new WeakMap<AgentHandle, ResidentHandle>()
+  const locks = new Map<string, Promise<void>>()
+
+  const withSessionLock = async <T>(sessionId: SessionId, task: () => Promise<T>): Promise<T> => {
+    const key = String(sessionId)
+    const previous = locks.get(key) ?? Promise.resolve()
+    let releaseLock!: () => void
+    const current = new Promise<void>(resolve => { releaseLock = resolve })
+    const chained = previous.catch(() => {}).then(() => current)
+    locks.set(key, chained)
+    await previous.catch(() => {})
+    try {
+      return await task()
+    } finally {
+      releaseLock()
+      if (locks.get(key) === chained) locks.delete(key)
+    }
+  }
 
   const resume = async (sessionId: SessionId): Promise<{ agent: Agent } | { error: Error }> => {
     const persistence = ctx.get('sessionPersistence')
@@ -51,12 +98,22 @@ export function apply(ctx: Context): void {
     }
     const selected = ctx.agentDefaultModel.currentSelection()
     try {
+      let agentCtx!: Context
+      let agentPreset = ''
       const handle = await ctx.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: selected,
-        setup: async (agentCtx, agent) => { await configureAgentContext(agentCtx, agent) },
+        setup: async (scopedCtx, agent) => {
+          agentCtx = scopedCtx
+          const configured = await configureAgentContext(scopedCtx, agent)
+          agentPreset = configured.agentPreset
+        },
       })
-      handles.set(String(sessionId), handle)
+      if (disposed) {
+        await handle.dispose().catch(() => {})
+        return { error: new Error('Session controller is disposed.') }
+      }
+      handles.set(String(sessionId), { handle, agentCtx, agentPreset })
       return { agent: handle.agent }
     } catch (error) {
       return { error: error instanceof Error ? error : new Error(String(error)) }
@@ -64,23 +121,57 @@ export function apply(ctx: Context): void {
   }
 
   const controller: OmdshSessionController = {
+    withSessionLock,
     async resolveAgent(sessionId: SessionId) {
-      const live = ctx.agents.get(sessionId)
-      if (live !== undefined) return { agent: live }
-      const resident = handles.get(String(sessionId))
-      if (resident !== undefined) return { agent: resident.agent }
-      const running = pending.get(String(sessionId))
-      if (running !== undefined) return running
-      const operation = resume(sessionId).finally(() => { pending.delete(String(sessionId)) })
-      pending.set(String(sessionId), operation)
-      return operation
+      return withSessionLock(sessionId, async () => {
+        if (disposed) return { error: new Error('Session controller is disposed.') }
+        const live = ctx.agents.get(sessionId)
+        if (live !== undefined) return { agent: live }
+        const resident = handles.get(String(sessionId))
+        if (resident !== undefined) return { agent: resident.handle.agent }
+        return resume(sessionId)
+      })
+    },
+    async takeHandle(sessionId, adopt) {
+      const key = String(sessionId)
+      const resident = handles.get(key)
+      if (resident === undefined) return undefined
+      await adopt?.(resident.agentCtx, resident.handle.agent)
+      handedOff.set(resident.handle, resident)
+      handles.delete(key)
+      return { handle: resident.handle, agentPreset: resident.agentPreset }
+    },
+    returnHandle(sessionId, handle) {
+      if (disposed) return false
+      const key = String(sessionId)
+      if (handles.has(key)) return false
+      const resident = handedOff.get(handle)
+      if (resident === undefined) return false
+      handedOff.delete(handle)
+      handles.set(key, resident)
+      return true
+    },
+    async release(sessionId: SessionId) {
+      return withSessionLock(sessionId, async () => {
+        const key = String(sessionId)
+        const resident = handles.get(key)
+        if (resident === undefined) return
+        handles.delete(key)
+        const sessions = ctx.get('sessions')
+        if (typeof sessions?.flush === 'function') {
+          await sessions.flush(resident.handle.agent.session).catch(() => {})
+        }
+        await resident.handle.dispose()
+      })
     },
   }
 
   ctx.provide('sessionController', controller)
   ctx.effect(() => async () => {
+    disposed = true
+    await Promise.allSettled([...locks.values()])
     const owned = [...handles.values()]
     handles.clear()
-    for (const handle of owned) await handle.dispose().catch(() => {})
+    for (const entry of owned) await entry.handle.dispose().catch(() => {})
   }, 'omdsh background session controller')
 }

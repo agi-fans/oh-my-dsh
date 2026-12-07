@@ -14,8 +14,8 @@ import {
   PROFILE_PATCH_FILENAME, resolveProfileDir, type ConfigDumpLayer, type ProfileContext,
 } from '@deepseek-ai/dsh-app-boot'
 import { provideCmdline } from '@deepseek-ai/dsh-cmdline'
-import { attachLocalEnvironmentFallback } from '@agi-fans/dsh-tui/session-runtime'
-import { DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
+import { attachLocalEnvironmentFallback } from './local-environment-fallback.ts'
+import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { NAME, prepareLaunchEnvironment } from './composition.ts'
 import {
   formatDeepSeekImageLimitDiagnostic,
@@ -120,6 +120,7 @@ export async function runOmdsh(
   prompt: readonly string[],
   resume?: string,
 ): Promise<{ ctx: Context; shutdown: ProcessShutdown }> {
+  const environment = prepareLaunchEnvironment()
   // The interactive provider owns stdout; plugin console output must not write
   // into the composer. Exec keeps its own stdout/stderr routing.
   installConsoleLogSink(omdshHome())
@@ -136,7 +137,7 @@ export async function runOmdsh(
   if (process.platform !== 'win32') process.on('SIGHUP', () => { interrupt(129) })
   else process.on('SIGBREAK', () => { interrupt(130) })
   installFailLoud(NAME, process, async () => { await app.current?.fiber.dispose() })
-  const ctx = await mountOmdsh({ args: resume === undefined ? prompt : ['--resume', resume], exit: code => { void shutdown.shutdown(code) },
+  const ctx = await mountOmdsh({ args: resume === undefined ? prompt : ['--resume', resume], environment, exit: code => { void shutdown.shutdown(code) },
     onContext: hostCtx => { app.current = hostCtx } })
   app.current = ctx
   return { ctx, shutdown }
@@ -148,8 +149,9 @@ export async function mountOmdsh(options: {
   exit(code: number): void
   mode?: 'interactive' | 'exec'
   onContext?(ctx: Context): void
+  environment?: LaunchEnvironmentSnapshot
 }): Promise<Context> {
-  const environment = prepareLaunchEnvironment()
+  const environment = options.environment ?? prepareLaunchEnvironment()
   const home = omdshHome()
   // Migrate writable legacy DeepSeek `imageMaxBytes` overrides in Profile and
   // home patch files before composing; Profile migration shares the same
@@ -218,7 +220,7 @@ export async function mountOmdsh(options: {
     const cleanupOverlays = overlays.cleanup
     ctx = await boot(NAME, composed.rootConfig, structuredClone([...composed.patches, ...frontendPatches]), async (hostCtx) => {
       options.onContext?.(hostCtx)
-      if (options.mode === 'exec') attachLocalEnvironmentFallback(hostCtx)
+      attachLocalEnvironmentFallback(hostCtx)
       const reportedDiagnostics = new Set<string>()
       const warnOnce = (message: string): void => {
         if (reportedDiagnostics.has(message)) return

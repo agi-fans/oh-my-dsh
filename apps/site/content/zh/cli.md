@@ -31,6 +31,8 @@ omdsh completions bash|zsh|fish
 
 **配置优先级**（从高到低）：命令行参数 > 进程环境变量 > 项目目录 `.env` > `$OMDSH_HOME/.env` > `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`。
 
+只有进程继承的 `OMDSH_HOME` 才会决定受信任的 `$OMDSH_HOME/.env` 层级；在项目 `.env` 中设置 `OMDSH_HOME` 仅影响后续 profile 与配置路径解析，不会把该目录提升为受信任的用户主目录 `.env` 来源。
+
 ## 一、内置诊断（`omdsh doctor`）
 
 `omdsh doctor` 是**完全只读**的快速体检命令——不启动插件、不连 MCP 服务器、不发模型请求，适合排查任何安装或启动异常：
