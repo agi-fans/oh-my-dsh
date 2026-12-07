@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,7 +35,7 @@ describe('composed side consultation', () => {
         const pending=ctx.get('omdshBtw').consult(parent,'CANCEL_ONLY_THIS_SIDE',selection,abort.signal,()=>{});
         await nextLine(); abort.abort();
         const reply=await pending;
-        console.log('CANCEL WIRE '+JSON.stringify({reply,primaryStatus:parent.status,parentMessages:parent.session.deriveMessages(),topics:ctx.get('omdshBtw').list(parent)}));
+        console.log('CANCEL WIRE '+JSON.stringify({reply,primaryStatus:parent.status,parentMessages:parent.session.deriveMessages()}));
         parent.cancel({kind:'user'});await parent.whenIdle();
       } finally {lines.close();process.stdin.destroy();await handle.dispose();await ctx.fiber.dispose()}`)
     const server = await startMockLlmServer({ port: 0, sequence: ['stall', 'stall'] })
@@ -55,11 +55,10 @@ describe('composed side consultation', () => {
       const result = JSON.parse(out.split('\n').find(line => line.startsWith('CANCEL WIRE '))!.slice(12))
       expect(result.primaryStatus).toBe('running')
       expect(result.reply.topic.status).toBe('cancelled')
-      expect(result.topics[0].status).toBe('cancelled')
       expect(JSON.stringify(result.parentMessages)).not.toContain('CANCEL_ONLY_THIS_SIDE')
     } finally { child.kill('SIGKILL'); await exit; await server.close() }
   }, 50_000)
-  it('keeps follow-ups on the original prefix and meters only their own requests', async () => {
+  it('isolates single-shot side consultations and meters only their own requests', async () => {
     const root = home(), workspace = join(root, 'workspace'), profile = join(root, 'profiles/omdsh')
     mkdirSync(workspace); mkdirSync(profile, { recursive: true })
     writeFileSync(join(profile, 'cordis.patch.yml'), '- id: session-title-llm\n  disabled: true\n')
@@ -73,18 +72,11 @@ describe('composed side consultation', () => {
       const ctx = await mountOmdsh({args:[], mode:'exec', exit:code=>{process.exitCode=code}});
       const selection=ctx.get('agentDefaultModel').currentSelection();
       const setup=async(agentCtx,agent)=>{await configureAgentContext(agentCtx,agent)};
-      const handle=process.env.EXISTING_TOPIC ? await ctx.get('agents').resume({resumeSessionId:SessionId('parent-probe'),agentOptions:selection,setup}) : await ctx.get('agents').create({sessionId:SessionId('parent-probe'),meta:{cwd:process.cwd(),agentPreset:'standard'},agentOptions:selection,
-        setup});
+      const handle=await ctx.get('agents').create({sessionId:SessionId('parent-probe'),meta:{cwd:process.cwd(),agentPreset:'standard'},agentOptions:selection,setup});
       const parent=handle.agent, ask=async text=>{parent.followup(createUserMessage({source:{kind:'user'},content:[{type:'text',text}]}));await parent.whenIdle()};
       try {
-        if(process.env.EXISTING_TOPIC) {
-          const before=ctx.get('omdshBtw').list(parent);
-          const reply=await ctx.get('omdshBtw').consult(parent,'SIDE_QUESTION_THREE',selection,new AbortController().signal,()=>{},process.env.EXISTING_TOPIC);
-          const history=await ctx.get('omdshBtw').read(parent,process.env.EXISTING_TOPIC,new AbortController().signal);
-          console.log('BT WIRE '+JSON.stringify({before,reply,history}));
-        } else {
         await ask('ORIGINAL_PARENT_CONTEXT');
-        const goal=ctx.get('goals').create(parent,{objective:'PARENT_GOAL_MUST_STAY',maxGoalRounds:10});
+        ctx.get('goals').create(parent,{objective:'PARENT_GOAL_MUST_STAY',maxGoalRounds:10});
         ctx.get('goals').disarm(parent);
         ctx.get('planMode').set(parent,true);
         const first=await ctx.get('omdshBtw').consult(parent,'SIDE_QUESTION_ONE',selection,new AbortController().signal,()=>{});
@@ -99,11 +91,9 @@ describe('composed side consultation', () => {
           inspectionResult={origin:side.session.header.origin,goal:ctx.get('goals').get(side)??null,plan:ctx.get('planMode').get(side),blocked,called};
         } finally {await inspection.dispose()}
         await ask('LATE_PARENT_MUST_NOT_LEAK');
-        const second=await ctx.get('omdshBtw').consult(parent,'SIDE_QUESTION_TWO',selection,new AbortController().signal,()=>{},first.topic.sessionId);
-        console.log('BT WIRE '+JSON.stringify({first,second,inspectionResult,parentGoal:ctx.get('goals').get(parent),parentPlan:ctx.get('planMode').get(parent),parentMessages:parent.session.deriveMessages()}));
-        }
+        console.log('BT WIRE '+JSON.stringify({first,inspectionResult,parentGoal:ctx.get('goals').get(parent),parentPlan:ctx.get('planMode').get(parent),parentMessages:parent.session.deriveMessages()}));
       } finally {await handle.dispose();await ctx.fiber.dispose()}`)
-    const server = await startMockLlmServer({ port: 0, sequence: ['success', 'success', 'success', 'success', 'success'], successText: 'REPLY' })
+    const server = await startMockLlmServer({ port: 0, sequence: ['success', 'success', 'success'], successText: 'REPLY' })
     try {
       const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href, script], {
         cwd: workspace, env: { ...process.env, OMDSH_HOME: root, DEEPSEEK_BASE_URL: server.baseURL + '/v1', DEEPSEEK_API_KEY: 'sk-mock',
@@ -115,20 +105,17 @@ describe('composed side consultation', () => {
         child.once('close', code => { clearTimeout(timer); resolve(code) })
       })
       expect(status, out).toBe(0)
-      expect(server.requests).toHaveLength(4)
-      const side = JSON.stringify(server.requests[3]!.body)
+      expect(server.requests).toHaveLength(3)
+      const side = JSON.stringify(server.requests[1]!.body)
       expect(side).toContain('ORIGINAL_PARENT_CONTEXT')
       expect(side).toContain('SIDE_QUESTION_ONE')
-      expect(side).toContain('SIDE_QUESTION_TWO')
       expect(side).not.toContain('LATE_PARENT_MUST_NOT_LEAK')
+      expect(JSON.stringify(server.requests[2]!.body)).not.toContain('SIDE_QUESTION_ONE')
       expect(requestToolNames(server.requests[0]!.body)).toContain(process.platform === 'win32' ? 'pwsh' : 'bash')
       expect(requestToolNames(server.requests[1]!.body)).toEqual([])
       expect(requestToolNames(server.requests[2]!.body)).toContain(process.platform === 'win32' ? 'pwsh' : 'bash')
-      expect(requestToolNames(server.requests[3]!.body)).toEqual([])
       const result = JSON.parse(out.split('\n').find(line => line.startsWith('BT WIRE '))!.slice(8))
-      expect(result.first.topic.sessionId).toBe(result.second.topic.sessionId)
       expect(result.first.usage.totalTokens).toBe(8)
-      expect(result.second.usage.totalTokens).toBe(8)
       expect(result.inspectionResult.origin).toBe('side')
       expect(result.inspectionResult.goal).toBeNull()
       expect(result.inspectionResult.plan.active).toBe(false)
@@ -137,28 +124,9 @@ describe('composed side consultation', () => {
       expect(result.parentGoal.objective).toBe('PARENT_GOAL_MUST_STAY')
       expect(result.parentPlan.active).toBe(true)
       expect(JSON.stringify(result.parentMessages)).not.toContain('SIDE_QUESTION_')
-      const resumed = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href, script], {
-        cwd: workspace, env: { ...process.env, OMDSH_HOME: root, DEEPSEEK_BASE_URL: server.baseURL + '/v1', DEEPSEEK_API_KEY: 'sk-mock',
-          EXISTING_TOPIC: result.first.topic.sessionId, NODE_PATH: fileURLToPath(new URL('../../../node_modules/.pnpm/node_modules', import.meta.url)) }, stdio: ['ignore', 'pipe', 'pipe'] })
-      let restored = ''
-      resumed.stdout.on('data', chunk => { restored += String(chunk) }); resumed.stderr.on('data', chunk => { restored += String(chunk) })
-      const exit = await new Promise<number | null>((resolve, reject) => {
-        const timer = setTimeout(() => { resumed.kill('SIGKILL'); reject(new Error(restored)) }, 30_000)
-        resumed.once('close', code => { clearTimeout(timer); resolve(code) })
-      })
-      expect(exit, restored).toBe(0)
-      const saved = JSON.parse(restored.split('\n').find(line => line.startsWith('BT WIRE '))!.slice(8))
-      expect(saved.before[0].sessionId).toBe(result.first.topic.sessionId)
-      expect(saved.reply.topic.status).toBe('completed')
-      expect(saved.history).toContain('SIDE_QUESTION_ONE')
-      expect(saved.history).toContain('SIDE_QUESTION_THREE')
-      expect(saved.history).not.toContain('ORIGINAL_PARENT_CONTEXT')
-      expect(JSON.stringify(server.requests[4]!.body)).not.toContain('LATE_PARENT_MUST_NOT_LEAK')
-      expect(requestToolNames(server.requests[4]!.body)).toEqual([])
-
     } finally { await server.close() }
   }, 35_000)
-  it('uses the current model without tools and retains a separate session record', async () => {
+  it('uses the current model without tools and retains a separate session record without a private topic index', async () => {
     const root = home()
     const turn = await bootTuiTurn({ preset: 'code', home: root, input: '/side Explain the approach\n',
       patch: '- id: session-title-llm\n  disabled: true\n' })
@@ -168,10 +136,7 @@ describe('composed side consultation', () => {
     expect(JSON.stringify(turn.bodies[0])).toContain('Explain the approach')
     expect(turn.output.replace(/\s+/gu, ' ')).toContain('Separate session: session-')
     expect(turn.output).toContain('completed')
-    const names = readdirSync(join(root, 'omdsh/btw'))
-    expect(names).toHaveLength(1)
-    const topic = JSON.parse(readFileSync(join(root, 'omdsh/btw', names[0]!), 'utf8'))
-    expect(topic).toMatchObject({ version: 1, question: 'Explain the approach', status: 'completed' })
+    expect(existsSync(join(root, 'omdsh/btw'))).toBe(false)
   }, 120_000)
 
   it('does not execute an unsolicited tool call, even from a Full access parent', async () => {

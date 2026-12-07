@@ -2,7 +2,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { TeamTaskId, type TeamTaskView } from '@deepseek-ai/dsh-agent-team'
 import Commands from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import { describe, expect, it, vi } from 'vitest'
 import type { TuiPrompt } from '../definition.ts'
 import * as teamCommand from './team.ts'
@@ -37,7 +39,7 @@ async function fixture(interactive = true) {
     listTasks: () => tasks,
   } as never)
   await ctx.plugin(teamCommand)
-  const session = ctx.sessions.create(SessionId('team-root'))
+  const session = createStoredSession(ctx, SessionId('team-root'))
   const root = { id: session.id, session } as Agent
   const abort = new AbortController()
   const execute = (line = '/team', agent: Agent = root) => ctx.commands.execute(agent, line, [], abort.signal)

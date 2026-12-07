@@ -14,6 +14,7 @@ import {
   PROFILE_PATCH_FILENAME, resolveProfileDir, type ConfigDumpLayer, type ProfileContext,
 } from '@deepseek-ai/dsh-app-boot'
 import { provideCmdline } from '@deepseek-ai/dsh-cmdline'
+import { attachLocalEnvironmentFallback } from '@agi-fans/dsh-tui/session-runtime'
 import { DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import { NAME, prepareLaunchEnvironment } from './composition.ts'
 import {
@@ -217,6 +218,7 @@ export async function mountOmdsh(options: {
     const cleanupOverlays = overlays.cleanup
     ctx = await boot(NAME, composed.rootConfig, structuredClone([...composed.patches, ...frontendPatches]), async (hostCtx) => {
       options.onContext?.(hostCtx)
+      if (options.mode === 'exec') attachLocalEnvironmentFallback(hostCtx)
       const reportedDiagnostics = new Set<string>()
       const warnOnce = (message: string): void => {
         if (reportedDiagnostics.has(message)) return

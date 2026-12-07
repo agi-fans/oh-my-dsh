@@ -55,7 +55,7 @@ cd greet-plugin
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.2",
+    "@deepseek-ai/cordis": "~4.2.0-alpha.3",
     "@deepseek-ai/dsh-commands": "<与当前 omdsh 一致的 DSH 版本>"
   }
 }

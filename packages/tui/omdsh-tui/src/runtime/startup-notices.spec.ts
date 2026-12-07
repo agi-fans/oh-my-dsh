@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TuiService } from '../definition.ts'
 import * as startupNotices from './startup-notices.ts'
@@ -38,7 +40,7 @@ describe('startup notices plugin', () => {
       prefs: () => ({ theme: 'dark', colors: true, expandTools: false, checkUpdates: false, startupChangelog: 'summary' }),
     } as unknown as TuiService)
     await ctx.plugin(startupNotices, { currentVersion: '0.3.0', changelogPath, dshHome: root })
-    const session = ctx.sessions.create(SessionId('startup-notices-test'))
+    const session = createStoredSession(ctx, SessionId('startup-notices-test'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
 
     await ctx.omdshStartup.afterSessionStart()
@@ -72,7 +74,7 @@ describe('startup notices plugin', () => {
       prefs: () => ({ theme: 'dark', colors: false, expandTools: false, checkUpdates: false, startupChangelog: 'off' }),
     } as unknown as TuiService)
     await ctx.plugin(startupNotices, { currentVersion: '0.3.0', changelogPath, dshHome: root })
-    const session = ctx.sessions.create(SessionId('changelog-pipe'))
+    const session = createStoredSession(ctx, SessionId('changelog-pipe'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
     const result = await ctx.commands.execute(agent, '/changelog', [], new AbortController().signal)
     expect(prompt).not.toHaveBeenCalled()

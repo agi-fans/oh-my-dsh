@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { KNOWN_SESSION_EVENT_TYPES, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { KNOWN_SESSION_EVENT_TYPES, SessionId } from '@deepseek-ai/dsh-session'
+import { createTestSession } from '../test-support/session.ts'
 import {
   formatAgentPreset,
   isBlankSession,
@@ -11,7 +12,7 @@ describe('session configuration', () => {
   })
 
   it('locks composition only after model work begins', () => {
-    const session = Session.create(SessionId('configuration-blank'))
+    const session = createTestSession(SessionId('configuration-blank'))
     expect(isBlankSession(session)).toBe(true)
     session.append('plan/mode', { active: true })
     expect(isBlankSession(session)).toBe(true)

@@ -6,7 +6,7 @@
 
 ## 当前基线补充
 
-当前依赖为 DSH `0.2.3-alpha.2`、Cordis `4.2.0-alpha.1` 与 Node.js `^24.22.3 || >=26.13.1`。除此前已适配能力外，`0.2.3-alpha.2` 同步完成以下上游对齐：挂载 `@deepseek-ai/dsh-deepseek-auth` 共享鉴权服务；移除上游已退役的 `dsh-tool-working-directory` 并将目录追踪切换为 `workspace-root/change`；Git Worktree 对齐 `enter_worktree` / `exit_worktree`；Node PTC 跟随上游默认的 `persistent-in-memory` scoped REPL；Creator 预设切换为合并后的 `cordis_inspect`；目录 `pi-ai` 模型开放推理强度编辑且 DeepSeek 图片清理兼容 `imageTargetBytes`；`/mcp` 支持 `waiting-authorization` 状态；子代理模型选择说明同步为实时作用于所有会话的下一次委派；迁移证据见[升级记录](../history/dsh-0.2.3-alpha.2-upgrade.md)。下方能力分组与 tarball 检查保留原调查版本和范围，不能视为对当前上游全部包重新验收的结果。当前交互以[命令文档](../../apps/site/content/zh/commands.md)和[设置文档](../../apps/site/content/zh/settings.md)为准。
+当前依赖为 DSH `0.2.3-alpha.4`、Cordis `4.2.0-alpha.3`、`pi-ai` `1.8.0` 与 Node.js `^24.22.3 || >=26.13.1`。除此前已适配能力外，`0.2.3-alpha.2`—`0.2.3-alpha.4` 期间已完成以下上游对齐：挂载 `@deepseek-ai/dsh-deepseek-auth` 共享鉴权服务；移除上游已退役的 `dsh-tool-working-directory` 并将目录追踪切换为 `workspace-root/change`；Git Worktree 对齐 `enter_worktree` / `exit_worktree`；Node PTC 跟随上游默认的 `persistent-in-memory` scoped REPL；工具注册迁移到 `@deepseek-ai/dsh-tool-registry-native` / `-ptc`；会话存储随拆分迁至 `@deepseek-ai/dsh-session-store` 与 `@deepseek-ai/dsh-session-data-persisted`；`/btw` / `/side` 记录 `origin: 'side'` 并禁止嵌套侧边提问。上游新增的实验性会话重启自动续跑（`dsh-session-auto-resume`）与远端执行环境（`dsh-tool-environment` / `dsh-environment-ssh`）默认不挂载，待后续按独立终端场景另行评估。下方能力分组与 tarball 检查保留原调查版本和范围，不能视为对当前上游全部包重新验收的结果。当前交互以[命令文档](../../apps/site/content/zh/commands.md)和[设置文档](../../apps/site/content/zh/settings.md)为准。
 
 ## 0.2.1-alpha.2 补充
 

@@ -46,12 +46,15 @@
       maxTokens: 384000
 
   - id: session
-    name: '@deepseek-ai/dsh-session'
+    name: '@deepseek-ai/dsh-session-store'
 
   - id: session-persistence
     name: '@deepseek-ai/dsh-session-persistence-jsonl'
     config:
       root: !!js "(process.env.OMDSH_HOME || process.env.DSH_HOME || process.env.HOME + '/.dsh') + '/sessions'"
+
+  - id: session-data-persisted
+    name: '@deepseek-ai/dsh-session-data-persisted'
 
   - id: session-checkpoint
     name: '@deepseek-ai/dsh-session-checkpoint-policy'
@@ -367,6 +370,9 @@
     config:
       dshHome: !!js process.env.OMDSH_HOME || undefined
 
+  - id: upstream-skills
+    name: '@deepseek-ai/dsh-upstream-skills'
+
   - id: llm-retry
     name: '@deepseek-ai/dsh-llm-retry'
 
@@ -613,8 +619,6 @@
 
   - id: btw
     name: '@agi-fans/dsh-tui/btw'
-    config:
-      stateDir: !!js "(process.env.OMDSH_HOME || process.env.DSH_HOME || process.env.HOME + '/.dsh') + '/omdsh/btw'"
 
   - id: tui-command-btw
     name: '@agi-fans/dsh-tui/command-btw'
@@ -716,6 +720,24 @@
     config:
       provider: spawn
 
+  # Opt-in experimental SSH execution environments (`/settings → Plugins →
+  # Optional features`). Disabled by default so `~/.ssh/config` is untouched
+  # and model tool schemas stay unchanged until explicitly enabled.
+  - id: environment
+    name: '@deepseek-ai/dsh-environment'
+    disabled: true
+
+  - id: environment-ssh-config
+    name: '@deepseek-ai/dsh-environment-ssh-config'
+    disabled: true
+
+  - id: tool-environment
+    name: '@deepseek-ai/dsh-tool-environment'
+    disabled: true
+    config:
+      style: switch
+      allowHostSwitch: false
+
   # Ralph iterates fresh agents over a build-time-fixed script; it reuses the
   # continuable in-process `spawn` provider, so it depends on that transport
   # staying mounted. Off by default, matching the upstream base bundle: the
@@ -795,6 +817,9 @@
 
   - id: tui-command-jobs
     name: '@agi-fans/dsh-tui/command-jobs'
+
+  - id: tui-command-env
+    name: '@agi-fans/dsh-tui/command-env'
 
   - id: tui-startup-notices
     name: '@agi-fans/dsh-tui/startup-notices'

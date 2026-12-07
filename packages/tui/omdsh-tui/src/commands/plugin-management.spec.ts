@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import Commands from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { PluginInfo, ChangeResult, PluginInstallRequestId } from '@deepseek-ai/dsh-plugin-manager'
 import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
 import type { TuiService } from '../definition.ts'
@@ -38,7 +40,7 @@ async function harness(answers: readonly (string | null)[], settings?: unknown, 
     provider.provide('credentials', credentials as never)
   } })
   const fiber = await ctx.plugin(plugins)
-  const session = ctx.sessions.create(SessionId('plugins-test'))
+  const session = createStoredSession(ctx, SessionId('plugins-test'))
   return { ctx, fiber, settingsProvider, prompt, commandOutput, manager, agent: { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent }
 }
 
@@ -372,7 +374,7 @@ describe('Discover', () => {
     ctx.provide('pluginManager', manager as never)
     ctx.provide('tui', { prompt, commandOutput, notice, prefs: () => ({ uiLanguage: 'en' }) } as unknown as TuiService)
     await ctx.plugin(plugins)
-    const session = ctx.sessions.create(SessionId('market-test'))
+    const session = createStoredSession(ctx, SessionId('market-test'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
     return { ctx, agent, prompt, commandOutput, notice, search, manager }
   }

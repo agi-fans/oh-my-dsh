@@ -11,7 +11,7 @@ import { managedProviderCredentialRef, parseBaseURL, parseModelIds, parseProvide
 import { walkPath } from '../commands/auth-providers.ts'
 import { rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
 import { openAccountSettings } from './account-settings.ts'
-import { editModelCatalog, modelReasoningLevels } from './model-catalog-editor.ts'
+import { cleanCompat, compatFieldsForProvider, compatSummary, editCompatOverrides, editModelCatalog, modelCompatFields, modelReasoningLevels } from './model-catalog-editor.ts'
 
 const NAMESPACES = ['llm-deepseek', 'llm-pi-ai']
 const MODEL_SETTINGS = 'models:providers'
@@ -20,18 +20,18 @@ const list = { localize: true, allowCustom: false, notify: false } as const
 const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
 const string = (value: unknown): string => typeof value === 'string' ? value : ''
 const models = (value: unknown): Record<string, unknown>[] => Array.isArray(value) ? value.map(object) : []
-function isEmptyCompat(value: unknown): boolean {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  return Object.values(value as Record<string, unknown>).every(entry =>
-    typeof entry === 'object' && entry !== null && !Array.isArray(entry) && Object.keys(entry).length === 0)
-}
 /** Strip schema-synthesized empty defaults (`input: []`, empty `compat` dicts) from projected modelOverrides. */
 function cleanModelOverride(raw: unknown): Record<string, unknown> {
   const cleaned: Record<string, unknown> = {}
   for (const [key, fieldValue] of Object.entries(object(raw))) {
     if (fieldValue === undefined) continue
     if (key === 'input' && Array.isArray(fieldValue) && fieldValue.length === 0) continue
-    if (key === 'compat' && isEmptyCompat(fieldValue)) continue
+    if (key === 'compat') {
+      const nextCompat = cleanCompat(fieldValue)
+      if (Object.keys(nextCompat).length === 0) continue
+      cleaned[key] = nextCompat
+      continue
+    }
     cleaned[key] = fieldValue
   }
   return cleaned
@@ -190,6 +190,8 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
   const changes = new Map<string, unknown>()
   let key = '', diagnostic = entry.error ?? ''
   const value = (field: string): unknown => changes.has(field) ? changes.get(field) : saved[field]
+  const baseHasCompat = (): boolean =>
+    Object.keys(cleanCompat(walkPath(section.base, [...entry.settingsPath, 'compat']))).length > 0
   const baseHasModelOverrides = (): boolean =>
     Object.keys(object(walkPath(section.base, [...entry.settingsPath, 'modelOverrides']))).length > 0
   const stageExplicitModels = (nextModels: Record<string, unknown>[]): void => {
@@ -207,6 +209,14 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
   }
   while (!signal.aborted) {
     const canWrite = ctx.settings.writable
+    const compatFields = entry.settingsNs === 'llm-pi-ai'
+      ? compatFieldsForProvider(modelCompatFields(section.schema), {
+          api: string(value('api')),
+          provider: entry.provider,
+          custom: custom(entry),
+        })
+      : []
+    const hasCompat = compatFields.length > 0 || Object.keys(cleanCompat(value('compat'))).length > 0
     const auth = text(ctx, await authentication(ctx, entry, saved).catch(errorText))
     if (signal.aborted) return
     const choice = await ctx.tui.prompt({ ...list, localize: ['title', 'question', 'actions'], title: 'Provider settings', question: 'Edit the draft, then Apply to save', detail: [settingsDraftSummary(ctx, changes.size + (key ? 1 : 0) + (creating ? 1 : 0)), entry.displayName, entry.provider, text(ctx, diagnostic)].filter(Boolean).join('\n'),
@@ -216,6 +226,7 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
         ...(custom(entry) ? [{ label: 'Display name', value: 'displayName', description: string(value('displayName')) || entry.provider, disabled: !canWrite },
           { label: 'API protocol', value: 'api', description: string(value('api')) || text(ctx, 'Choose'), disabled: !canWrite }] : []),
         { label: 'Model list', value: 'models', description: models(value('models')).map(model => string(model.id)).join(', ') || text(ctx, 'Inherited'), disabled: !canWrite },
+        ...(hasCompat ? [{ label: 'Compatibility overrides', value: 'compat', description: compatSummary(ctx, value('compat')), disabled: !canWrite }] : []),
         { label: 'Fetch available models', value: 'fetch', disabled: !canWrite },
         ...(!custom(entry) ? [{ label: 'Restore default models', value: 'reset', disabled: !canWrite }] : []),
         ...(describe(ctx, section.ns)?.revision !== section.revision ? [{ label: 'Load latest and keep draft', value: 'reload' }] : []),
@@ -230,7 +241,7 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
         const latest = describe(ctx, section.ns)
         if (latest === undefined) throw new Error('Provider configuration is no longer available.')
         const result = await rebaseSettingsDraft(ctx, section, latest, changes, [...changes.keys()].map(field => ({
-          key: field, label: ({ baseURL: 'Base URL', api: 'API protocol', displayName: 'Display name', models: 'Model list', modelOverrides: 'Model overrides' } as Record<string, string>)[field] ?? field,
+          key: field, label: ({ baseURL: 'Base URL', api: 'API protocol', displayName: 'Display name', models: 'Model list', modelOverrides: 'Model overrides', compat: 'Compatibility overrides' } as Record<string, string>)[field] ?? field,
           defaultValue: undefined, format: (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value) ?? text(ctx, 'Inherited'),
         })), signal, entry.settingsPath)
         if (result === undefined) continue
@@ -329,7 +340,7 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
           ? (await llm(ctx).listModels(entry.provider)).map(row => ({ id: row.id, ...cleanModelOverride(overrides[row.id]) }))
           : explicitModels
         const edited = await editModelCatalog(ctx, { models: current, inputField: entry.settingsNs === 'llm-deepseek' ? 'inputModalities' : 'input',
-          reasoningLevels: entry.settingsNs === 'llm-pi-ai' ? modelReasoningLevels(section.schema) : [] }, signal)
+          reasoningLevels: entry.settingsNs === 'llm-pi-ai' ? modelReasoningLevels(section.schema) : [], compatFields }, signal)
         if (edited !== null && edited !== undefined) {
           const sameCatalogOrder = inherited
             && entry.settingsNs === 'llm-pi-ai'
@@ -354,6 +365,17 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
           } else {
             stageExplicitModels(edited)
           }
+        }
+        diagnostic = ''; continue
+      }
+      if (choice === 'compat' && hasCompat) {
+        assertCatalogWritable(section, [...entry.settingsPath, 'compat'])
+        const edited = await editCompatOverrides(ctx, value('compat'), compatFields, signal)
+        if (edited !== null && edited !== undefined) {
+          if (Object.keys(edited).length > 0) changes.set('compat', edited)
+          else if (baseHasCompat()) changes.set('compat', {})
+          else if (saved.compat === undefined) changes.delete('compat')
+          else changes.set('compat', undefined)
         }
         diagnostic = ''; continue
       }

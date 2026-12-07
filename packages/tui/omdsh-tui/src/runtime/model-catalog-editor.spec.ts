@@ -2,7 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { describe, expect, it, vi } from 'vitest'
 import type { TuiPrompt } from '../definition.ts'
-import { editModelCatalog, modelReasoningLevels } from './model-catalog-editor.ts'
+import { compatFieldsForProvider, editCompatOverrides, editModelCatalog, modelCompatFields, modelReasoningLevels } from './model-catalog-editor.ts'
 
 type Answer = string | null | ((prompt: TuiPrompt) => string | null)
 const levels = ['off', 'low', 'medium', 'high', 'future']
@@ -84,5 +84,146 @@ describe('model catalog drafts', () => {
   it('does not return an edit after interruption', async () => {
     const controller = new AbortController()
     expect((await edit([() => { controller.abort(); return '@add' }], undefined, { signal: controller.signal })).result).toBeNull()
+  })
+
+  it('derives compat descriptors from rehydrated schemas and edits boolean, enum, integer, and json-object fields while preserving unknown keys', async () => {
+    const compatShape = z.object({
+      supportsStore: z.boolean(),
+      thinkingFormat: z.union(['openai', 'deepseek']),
+      vllmPriority: z.number().step(1),
+      chatTemplateKwargs: z.dict(z.any()),
+    })
+    const compatSchema = z.object({ providers: z.dict(z.object({ compat: compatShape, models: z.array(z.object({ compat: compatShape })) })) }).toJSON()
+    const fields = modelCompatFields(compatSchema)
+    expect(fields).toEqual([
+      { key: 'supportsStore', kind: 'boolean' },
+      { key: 'thinkingFormat', kind: 'enum', values: ['openai', 'deepseek'] },
+      { key: 'vllmPriority', kind: 'integer' },
+      { key: 'chatTemplateKwargs', kind: 'json-object' },
+    ])
+    expect(modelCompatFields(z.object({}).toJSON())).toEqual([])
+
+    const original = { future: true, chatTemplateArgs: {} }
+    const answers: Answer[] = [
+      request => { expect(request.options?.find(row => row.value === '@reset')).toBeDefined(); return 'field:supportsStore' }, 'false',
+      'field:thinkingFormat', 'deepseek',
+      'field:vllmPriority', '1.5', request => { expect(request.detail).toContain('whole number'); return '2' },
+      'field:chatTemplateKwargs', '{bad', request => { expect(request.detail).toContain('valid JSON'); return '[1]' },
+      request => { expect(request.detail).toContain('JSON object'); return '{"enable_thinking":true}' },
+      '@keep',
+    ]
+    const ctx = new Context()
+    const prompt = vi.fn(async (request: TuiPrompt) => { const next = answers.shift(); return typeof next === 'function' ? next(request) : next ?? null })
+    ctx.provide('tui', { prompt, notice: vi.fn(), prefs: () => ({ uiLanguage: 'en' }) } as never)
+    try {
+      const updated = await editCompatOverrides(ctx, original, fields, new AbortController().signal)
+      expect(updated).toEqual({
+        future: true,
+        supportsStore: false,
+        thinkingFormat: 'deepseek',
+        vllmPriority: 2,
+        chatTemplateKwargs: { enable_thinking: true },
+      })
+      expect(original).toEqual({ future: true, chatTemplateArgs: {} })
+
+      answers.push('@keep')
+      expect(await editCompatOverrides(ctx, updated, fields, new AbortController().signal)).toBeUndefined()
+
+      answers.push('field:supportsStore', 'true', '@cancel')
+      expect(await editCompatOverrides(ctx, updated, fields, new AbortController().signal)).toBeNull()
+
+      answers.push('@reset', request => {
+        expect(request.options?.find(row => row.value === '@reset')).toBeUndefined()
+        return '@keep'
+      })
+      expect(await editCompatOverrides(ctx, updated, fields, new AbortController().signal)).toEqual({})
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('edits model-level compat overrides inside the catalog and omits compat when emptied', async () => {
+    const compatFields = [{ key: 'supportsStore', kind: 'boolean' as const }]
+    const ctx = new Context()
+    const answers: Answer[] = [
+      'model:0',
+      request => { expect(request.options?.find(row => row.value === 'compat')?.description).toBe('Inherited'); return 'compat' },
+      'field:supportsStore', 'false', '@keep',
+      'keep', '@keep',
+    ]
+    const prompt = vi.fn(async (request: TuiPrompt) => { const next = answers.shift(); return typeof next === 'function' ? next(request) : next ?? null })
+    ctx.provide('tui', { prompt, notice: vi.fn(), prefs: () => ({ uiLanguage: 'en' }) } as never)
+    try {
+      const edited = await editModelCatalog(ctx, {
+        models: [{ id: 'one', compat: { chatTemplateKwargs: {} } }],
+        inputField: 'input',
+        reasoningLevels: [],
+        compatFields,
+      }, new AbortController().signal)
+      expect(edited).toEqual([{ id: 'one', compat: { supportsStore: false } }])
+
+      answers.push('model:0', 'compat', '@reset', '@keep', 'keep', '@keep')
+      const cleared = await editModelCatalog(ctx, {
+        models: [{ id: 'one', compat: { supportsStore: false } }],
+        inputField: 'input',
+        reasoningLevels: [],
+        compatFields,
+      }, new AbortController().signal)
+      expect(cleared).toEqual([{ id: 'one' }])
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('filters compat fields by wire protocol and lets stale cross-protocol overrides be cleared', async () => {
+    const schema = z.object({
+      providers: z.dict(z.object({
+        compat: z.object({
+          supportsStore: z.boolean(),
+          supportsTemperature: z.boolean(),
+          supportsLongCacheRetention: z.boolean(),
+          supportsStrictMode: z.boolean(),
+          futureField: z.boolean(),
+        }),
+      })),
+    }).toJSON()
+    const all = modelCompatFields(schema)
+
+    expect(compatFieldsForProvider(all, { api: 'anthropic-messages', custom: true }).map(item => item.key)).toEqual([
+      'supportsTemperature',
+      'supportsLongCacheRetention',
+      'futureField',
+    ])
+    expect(compatFieldsForProvider(all, { provider: 'anthropic' }).map(item => item.key)).toEqual([
+      'supportsTemperature',
+      'supportsLongCacheRetention',
+      'futureField',
+    ])
+    expect(compatFieldsForProvider(all, { provider: 'google' }).map(item => item.key)).toEqual([
+      'supportsStrictMode',
+      'futureField',
+    ])
+    expect(compatFieldsForProvider(all, { provider: 'openrouter' })).toEqual([
+      { key: 'supportsStore', kind: 'boolean', protocols: ['openai-completions'] },
+      { key: 'supportsTemperature', kind: 'boolean', protocols: ['anthropic-messages'] },
+      { key: 'supportsLongCacheRetention', kind: 'boolean', protocols: ['openai-completions', 'anthropic-messages'] },
+      { key: 'supportsStrictMode', kind: 'boolean', protocols: ['openai-completions'] },
+      { key: 'futureField', kind: 'boolean' },
+    ])
+    expect(compatFieldsForProvider(all, { api: 'future-protocol', custom: true }).map(item => item.key)).toEqual(all.map(item => item.key))
+
+    const anthropicFields = compatFieldsForProvider(all, { api: 'anthropic-messages', custom: true })
+    const ctx = new Context()
+    const answers: Answer[] = [
+      request => {
+        expect(request.options?.find(option => option.value === 'field:supportsStore')).toBeUndefined()
+        expect(request.options?.find(option => option.value === 'stale:supportsStore')?.description).toContain('Unsupported for this protocol')
+        return 'stale:supportsStore'
+      },
+      '@inherit',
+      '@keep',
+    ]
+    const prompt = vi.fn(async (request: TuiPrompt) => { const next = answers.shift(); return typeof next === 'function' ? next(request) : next ?? null })
+    ctx.provide('tui', { prompt, notice: vi.fn(), prefs: () => ({ uiLanguage: 'en' }) } as never)
+    try {
+      const cleaned = await editCompatOverrides(ctx, { supportsStore: false, future: true }, anthropicFields, new AbortController().signal)
+      expect(cleaned).toEqual({ future: true })
+    } finally { await ctx.fiber.dispose() }
   })
 })

@@ -282,6 +282,8 @@ export interface TuiSessionControls {
   agentPreset?: string
   /** Logged Plan Mode state, including a selection awaiting the next step boundary. */
   plan?: { active: boolean; pending: boolean }
+  /** Active non-local execution environment for model tools, when switched away from local. */
+  environment?: { host: string; displayName?: string; cwd: string }
   /** Effective permission preset, such as workspace-write or danger-full-access. */
   permission?: string
   /** Current durable goal; absent before the first goal and after a clear or completion. */

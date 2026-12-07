@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { TuiService } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
 import * as commandSessionConfiguration from './session-configuration.ts'
@@ -12,7 +14,7 @@ describe('session configuration commands', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    const session = ctx.sessions.create(SessionId('creator-entry'))
+    const session = createStoredSession(ctx, SessionId('creator-entry'))
     if (started) session.append('user/message', { content: [{ type: 'text', text: 'Earlier task' }], source: { kind: 'user' } }, { surfaceOp: 'append' })
     const agent = { id: session.id, session, status: 'idle' } as Agent
     const changeAgentPreset = vi.fn(), newSession = vi.fn(), send = vi.fn()
@@ -57,7 +59,7 @@ describe('session configuration commands', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    const session = ctx.sessions.create(SessionId('session-configuration-command'))
+    const session = createStoredSession(ctx, SessionId('session-configuration-command'))
     const agent = {
       id: session.id,
       session,
@@ -108,7 +110,7 @@ describe('session configuration commands', () => {
 it.each(['/agent', '/agent inspect'])('reads composition in place and returns to its owning page (%s)', async command => {
   const ctx = new Context()
   await ctx.plugin(SessionStore); await ctx.plugin(CommandRuntime)
-  const session = ctx.sessions.create(SessionId('composition-reader'))
+  const session = createStoredSession(ctx, SessionId('composition-reader'))
   session.append('user/message', { content: [{ type: 'text', text: 'Earlier task' }], source: { kind: 'user' } }, { surfaceOp: 'append' })
   const agent = { id: session.id, session, ctx, status: 'idle' } as Agent
   const prompt = vi.fn<TuiService['prompt']>(async () => null), commandOutput = vi.fn(), copyText = vi.fn()

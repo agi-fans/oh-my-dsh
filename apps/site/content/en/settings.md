@@ -46,7 +46,7 @@ The sections below follow the exact tab order in `/settings`.
 | **DeepSeek account** | Sign in/out of the shared DeepSeek account, view profile, top-up/grant balances, and account notices, or pick a `deepseek-account` model. |
 | **Sign in / Add API key** | Activate a built-in provider and store its API key, or add a custom API provider. |
 | **Sign out / Remove key** | Sign out of the shared account or remove locally stored API keys (leaves environment variables untouched). |
-| **Endpoints and model lists** | Edit base URL, API protocol (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), model definitions (ID, context window, max output, text/image inputs, reasoning levels), or run **`Fetch available models`**. |
+| **Endpoints and model lists** | Edit base URL, API protocol (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), model definitions (ID, context window, max output, text/image inputs, reasoning levels), `pi-ai` **`Compatibility overrides`** (`compat` booleans, enums, integers, and JSON objects at provider or per-model level), or run **`Fetch available models`**. |
 
 > Secret inputs are masked and never echoed; leaving an API key blank preserves the existing credential. Native DeepSeek routes require a Messages-compatible endpoint (`baseURL` only—`protocol` is fixed).
 
@@ -92,6 +92,7 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
 | **Ralph loop** | Off | Keeps the loop tool disabled until explicitly enabled here |
 | **Repeat tool reminder** | On | Stops injecting reminders when the model repeats the same tool call |
+| **Remote SSH environments (experimental)** | Off | Discovers SSH hosts from `~/.ssh/config` and enables `/env` remote tool execution (`Off` leaves SSH configs and tool schemas untouched) |
 
 ---
 

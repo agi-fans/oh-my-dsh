@@ -109,6 +109,7 @@ async function resumeSession(ctx: Context, invocation: CommandInvocation, search
           { key: 'Alt+R', label: 'rename', valuePrefix: 'rename:' },
           { key: 'Alt+P', label: 'pin/unpin', valuePrefix: 'pin:' },
           { key: 'Alt+A', label: archivedView ? 'restore' : 'archive', valuePrefix: 'archive:' },
+          ...(archivedView || search !== undefined || recent.length === 0 ? [] : [{ key: 'Alt+X', label: 'archive workspace', valuePrefix: 'archive-all:', scope: 'list' as const }]),
           { key: 'Alt+V', label: archivedView ? 'active sessions' : 'archived sessions', valuePrefix: 'view:', scope: 'list' },
         ],
         presentation: 'card',
@@ -139,6 +140,36 @@ async function resumeSession(ctx: Context, invocation: CommandInvocation, search
         continue
       }
       if (answer === 'view:') { archivedView = !archivedView; continue }
+      if (answer === 'archive-all:' && !archivedView && search === undefined) {
+        if (recent.length === 0) continue
+        const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+        const confirmed = await confirmPrompt(prompt, {
+          localize: ['title', 'question', 'options', 'actions'],
+          title: 'Archive workspace sessions',
+          question: 'Archive all active sessions in this workspace?',
+          detail: recent.length === 1
+            ? uiText(language, '1 active session will move to the archive view and have its pin cleared.')
+            : uiText(language, '{count} active sessions will move to the archive view and have their pins cleared.', { count: recent.length }),
+          acceptLabel: 'Archive all',
+          acceptDescription: 'Move active workspace sessions to the archive view and clear their pins.',
+          cancelLabel: 'Keep active',
+          signal: invocation.signal,
+        })
+        if (!confirmed || invocation.signal.aborted) continue
+        try {
+          const { archivedIds, diagnostic } = await archiveWorkspaceSessions(
+            ctx,
+            libraryPath,
+            recent,
+          )
+          searchDiagnostic = diagnostic
+          const archivedSet = new Set(archivedIds)
+          if (selectedId !== undefined && archivedSet.has(selectedId)) selectedId = undefined
+        } catch (error) {
+          searchDiagnostic = error instanceof Error ? error.message : String(error)
+        }
+        continue
+      }
       if (answer.startsWith('pin:') || answer.startsWith('archive:')) {
         const [action, ...parts] = answer.split(':')
         const target = parts.join(':')
@@ -230,6 +261,39 @@ async function resumeStoredSession(ctx: Context, invocation: CommandInvocation, 
 
 type SessionSearchResult = CommandResult | { kind: 'rows'; query: string; rows: readonly TuiRecentSession[]; nextCursor?: SessionSearchCursor }
 
+/** Archive the exact confirmed active sessions and clear their Session Library pins. */
+async function archiveWorkspaceSessions(
+  ctx: Context,
+  libraryPath: string,
+  recent: readonly TuiRecentSession[],
+): Promise<{ archivedIds: string[]; diagnostic: string }> {
+  const registry = ctx.get('workspaceRegistry')
+  const archivedIds: string[] = []
+  const errors: string[] = []
+  if (registry !== undefined && typeof registry.archiveSession === 'function') {
+    for (const row of recent) {
+      try {
+        await registry.archiveSession(SessionId(row.id))
+        archivedIds.push(row.id)
+      } catch (error) {
+        errors.push(error instanceof Error ? error.message : String(error))
+      }
+    }
+  } else {
+    archivedIds.push(...recent.map(row => row.id))
+  }
+  if (archivedIds.length > 0) {
+    const archivedSet = new Set(archivedIds)
+    updateSessionLibrary(libraryPath, current => ({
+      ...current,
+      pinned: current.pinned.filter(id => !archivedSet.has(id)),
+      archived: [...new Set([...current.archived, ...archivedIds])],
+    }))
+    await ctx.omdshSession.refreshRecent()
+  }
+  return { archivedIds, diagnostic: errors.join(' · ') }
+}
+
 /** Read session content without replacing the active conversation. */
 async function findSessions(ctx: Context, invocation: CommandInvocation, cursor?: SessionSearchCursor): Promise<SessionSearchResult> {
   if (invocation.agent.status === 'running') {
@@ -283,6 +347,7 @@ function contextSnapshot(ctx: Context, invocation: CommandInvocation): ContextOv
     ...(reasoning === undefined ? {} : { reasoning }),
     agent: formatAgentPreset(controls.agentPreset ?? 'standard'), workflow,
     ...(controls.permission === undefined ? {} : { access: formatPermission(controls.permission) }),
+    ...(controls.environment === undefined ? {} : { environment: `${controls.environment.displayName ?? controls.environment.host} · ${controls.environment.cwd}` }),
     turns: stats.turns, steps: stats.steps, inputTokens: stats.inputTokens, outputTokens: stats.outputTokens,
     followUp: invocation.agent.inbox.nextTurn.length, steering: invocation.agent.inbox.nextStep.length,
   }

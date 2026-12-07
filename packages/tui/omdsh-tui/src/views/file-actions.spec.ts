@@ -53,4 +53,7 @@ it('keeps distinct search lines in one file and deduplicates canonical locations
     { path: resolve(cwd, '中文 🐳.ts'), label: '中文 🐳.ts:70', line: 70, description: 'second' },
   ])
   expect(blockFileAction({ kind: 'tool', presentation: { result: { card: 'search', shape: 'matches', files: [{ path: 'relative.ts', matches: [{ lineNumber: 1, line: 'x' }] }], total: 1, truncated: false } } } as Block)).toBeUndefined()
+  expect(blockFileAction({ kind: 'tool', presentation: { cwd: '/srv/app', remoteHost: 'ssh-build',
+    call: { card: 'generic', title: 'Read', locations: [{ path: '/srv/app/a.ts', line: 5 }] },
+    result: { card: 'read', path: '/srv/app/a.ts', offset: 1, totalLines: 10, lines: ['x'] } } } as Block)).toBeUndefined()
 })

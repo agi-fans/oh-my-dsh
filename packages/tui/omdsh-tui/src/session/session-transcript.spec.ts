@@ -10,7 +10,9 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { TuiSubmission } from '../definition.ts'
 import { createToolResultMessage, createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId, SessionLogOffset, type SessionEvent, type CreateSessionOptions } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset, type SessionEvent, type SessionHeaderMeta } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import { LocalTui, type TerminalLike } from '../runtime/provider-local.ts'
 import { SessionRuntime } from './session-controller.ts'
@@ -87,7 +89,7 @@ async function fixture(tty = false, durableRoot?: string, commands = false) {
     sessionId?: string
     resumeSessionId?: string
     seed?: readonly SessionEvent[]
-    meta?: CreateSessionOptions['meta']
+    meta?: SessionHeaderMeta
     inheritedEventCount?: SessionLogOffset
     setup?: (context: Context, agent: Agent) => Promise<void>
   }) {
@@ -99,7 +101,7 @@ async function fixture(tty = false, durableRoot?: string, commands = false) {
     agentCtx.provide('tools', { presentAs: () => () => undefined })
     agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined })
     const id = SessionId(options.resumeSessionId ?? options.sessionId!)
-    const session = ctx.sessions.get(id) ?? ctx.sessions.create(id, { seed: options.seed,
+    const session = ctx.sessions.get(id) ?? createStoredSession(ctx, id, { seed: options.seed,
       ...(options.meta === undefined ? {} : { meta: options.meta }),
       ...(options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount }) })
     const agent = { id, ctx: agentCtx, session, status: 'idle', model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }), inbox: { nextTurn: [], nextStep: [], clear: vi.fn() } } as unknown as Agent
@@ -401,7 +403,7 @@ describe('session transcript boundaries', () => {
     const f = await fixture()
     try {
       await f.runtime.start()
-      const durable = f.ctx.sessions.create(SessionId('durable'))
+      const durable = createStoredSession(f.ctx, SessionId('durable'))
       durable.append('user/message', {
         source: { kind: 'user' }, content: [{ type: 'text', text: 'resumed prompt' }],
       }, { surfaceOp: 'append' })
@@ -417,7 +419,7 @@ describe('session transcript boundaries', () => {
     const f = await fixture(true, undefined, true)
     try {
       await f.runtime.start()
-      const durable = f.ctx.sessions.create(SessionId('session-ptc-replay'))
+      const durable = createStoredSession(f.ctx, SessionId('session-ptc-replay'))
       const callId = ToolCallId('replayed-program')
       durable.append('turn/start', { turn: 1 })
       durable.append('user/message', {
@@ -490,7 +492,7 @@ describe('session transcript boundaries', () => {
       appendTurn(original.session, 1, 'Shared prompt')
       const cut = original.session.snapshotEvents().length
       appendTurn(original.session, 2, 'Original second prompt')
-      const child = f.ctx.sessions.create(SessionId('tree-alternative'), {
+      const child = createStoredSession(f.ctx, SessionId('tree-alternative'), {
         seed: original.session.snapshotEvents().slice(0, cut), inheritedEventCount: SessionLogOffset(cut),
         meta: { parentSession: original.id, isSeeded: true,
           ...(original.session.header.cwd === undefined ? {} : { cwd: original.session.header.cwd }) },
@@ -654,7 +656,7 @@ describe('session transcript boundaries', () => {
       await f.runtime.start()
       f.ctx.provide('llm', { listProviders: () => [{ id: 'broken' }], listModels: async () => { throw new Error('Catalog unavailable') } } as never)
       for (const [id, cwd] of [['local', process.cwd()], ['other', join(root, 'other')]]) {
-        const session = f.ctx.sessions.create(SessionId(id!), { meta: { cwd: cwd! } })
+        const session = createStoredSession(f.ctx, SessionId(id!), { meta: { cwd: cwd! } })
         session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: id! }] }), { surfaceOp: 'append' })
         const handle = await f.ctx.sessionPersistence.create(session.header)
         await handle.append(session.snapshotEvents())
@@ -737,7 +739,7 @@ describe('session transcript boundaries', () => {
     const f = await fixture(true, root)
     try {
       await f.runtime.start()
-      const durable = f.ctx.sessions.create(SessionId('archivable'), { meta: { cwd: process.cwd() } })
+      const durable = createStoredSession(f.ctx, SessionId('archivable'), { meta: { cwd: process.cwd() } })
       durable.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Finished work' }] }), { surfaceOp: 'append' })
       const events = durable.snapshotEvents()
       const handle = await f.ctx.sessionPersistence.create(durable.header)

@@ -7,6 +7,7 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { TuiToolPresentation } from '../chrome/tool-renderers.ts'
+import type {} from '@deepseek-ai/dsh-tool-environment'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 export const name = 'omdsh-tool-presentation'
@@ -39,20 +40,25 @@ function parsedArguments(raw: unknown): unknown {
   }
 }
 
-interface CallRecord { event: SessionEvent; cwd: string | undefined }
+interface Location { cwd: string | undefined; remoteHost: string | undefined }
+interface CallRecord { event: SessionEvent; cwd: string | undefined; remoteHost: string | undefined }
 
 /**
- * Resolve historical directory changes for tool-card path resolution.
+ * Resolve historical directory and remote environment changes for tool-card path resolution.
  * Live session directory & write boundaries follow only `workspace-root/change`
  * via Harness `workingDirectory`; historical tool cards recognize legacy
  * `working-directory/change` as well so old sessions still open files from the
  * checkout where the tool actually ran.
  */
-function historicalDirectoryChange(event: SessionEvent): string | undefined {
-  if (event.type === 'workspace-root/change') return event.data.cwd
+function historicalLocationChange(event: SessionEvent): Location | undefined {
+  if (event.type === 'workspace-root/change') {
+    return event.data.environment !== undefined
+      ? { cwd: event.data.environment.cwd, remoteHost: event.data.environment.id }
+      : { cwd: event.data.cwd, remoteHost: undefined }
+  }
   if ((event as { type: string }).type === 'working-directory/change') {
     const cwd = (event as { data?: { cwd?: unknown } }).data?.cwd
-    if (typeof cwd === 'string' && cwd.length > 0) return cwd
+    if (typeof cwd === 'string' && cwd.length > 0) return { cwd, remoteHost: undefined }
   }
   return undefined
 }
@@ -84,23 +90,28 @@ class HarnessToolPresentation implements ToolPresentationBridge {
         calls = new Map()
         this.#liveCalls.set(agent.session, calls)
       }
-      calls.set(callKey(event)!, { event, cwd: this.#directory(agent) })
+      const location = this.#location(agent)
+      calls.set(callKey(event)!, { event, ...location })
     }
     return this.#event(agent, event, undefined)
   }
 
-  #directory(agent: Agent, initial = false): string | undefined {
+  #location(agent: Agent, initial = false): Location {
+    const toolEnvs = !initial && typeof this.#ctx.get === 'function' ? this.#ctx.get('toolEnvironments') : undefined
+    const toolEnv = typeof toolEnvs?.selectionOf === 'function' ? toolEnvs.selectionOf(agent.session) : undefined
+    if (toolEnv !== undefined) return { cwd: toolEnv.cwd, remoteHost: toolEnv.host }
     const service = typeof this.#ctx.get === 'function' ? this.#ctx.get('workingDirectory') : undefined
-    return initial ? agent.session.header?.cwd ?? service?.defaultDirectory : service?.get(agent.session) ?? agent.session.header?.cwd
+    const cwd = initial ? agent.session.header?.cwd ?? service?.defaultDirectory : service?.get(agent.session) ?? agent.session.header?.cwd
+    return { cwd, remoteHost: undefined }
   }
 
-  #records(agent: Agent, events: readonly SessionEvent[], initial = this.#directory(agent, true)): Map<string, CallRecord> {
+  #records(agent: Agent, events: readonly SessionEvent[], initial = this.#location(agent, true)): Map<string, CallRecord> {
     const records = new Map<string, CallRecord>()
-    let cwd = initial
+    let location = initial
     for (const event of events) {
-      const moved = historicalDirectoryChange(event)
-      if (moved !== undefined) cwd = moved
-      if (event.type === 'tool/call' || event.type === 'tool/ptc-dispatch-start') records.set(callKey(event)!, { event, cwd })
+      const moved = historicalLocationChange(event)
+      if (moved !== undefined) location = moved
+      if (event.type === 'tool/call' || event.type === 'tool/ptc-dispatch-start') records.set(callKey(event)!, { event, ...location })
     }
     return records
   }
@@ -172,8 +183,14 @@ class HarnessToolPresentation implements ToolPresentationBridge {
     const record = callIndex?.get(key) ?? this.#liveCalls.get(agent.session)?.get(key)
       ?? this.#records(agent, agent.session.snapshotEvents()).get(key)
     const cwd = record?.cwd
+    const remoteHost = record?.remoteHost
     const located = (presentation: TuiToolPresentation | undefined): TuiToolPresentation | undefined => presentation === undefined
-      ? undefined : cwd === undefined ? presentation : { ...presentation, cwd }
+      ? undefined
+      : {
+          ...presentation,
+          ...(cwd === undefined ? {} : { cwd }),
+          ...(remoteHost === undefined ? {} : { remoteHost }),
+        }
     // A PTC sub-dispatch carries the tool name and its normalized arguments on
     // both halves of the pair, so it resolves a card without a call index — the
     // same cards a native call of the same tool would get.
@@ -200,13 +217,13 @@ class HarnessToolPresentation implements ToolPresentationBridge {
   session(agent: Agent, events: readonly SessionEvent[]): ReadonlyMap<number, TuiToolPresentation> {
     // One pass builds a callId index instead of the per-result backwards
     // log scan, keeping replay linear in the event count.
-    let initial = this.#directory(agent, true)
+    let initial = this.#location(agent, true)
     // An inspected child's own events may omit its inherited directory changes.
     const first = events[0]?.seq
     if (first !== undefined && first > 1) {
       for (const event of agent.session.snapshotEvents()) {
         if (event.seq >= first) break
-        const moved = historicalDirectoryChange(event)
+        const moved = historicalLocationChange(event)
         if (moved !== undefined) initial = moved
       }
     }

@@ -6,7 +6,9 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { MessageId } from '@deepseek-ai/dsh-llm'
 import type { ScheduleCatalogEntry, ScheduleDeliveryHistoryResult, ScheduleEditRequest, ScheduleRecord } from '@deepseek-ai/dsh-schedule'
 import { ScheduleId } from '@deepseek-ai/dsh-schedule'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { TuiPrompt } from '../definition.ts'
 import * as command from './schedule.ts'
 import { scheduleCatalog } from './schedule-catalog.ts'
@@ -52,7 +54,7 @@ async function fixture(answers: Answer[], tasks: ScheduleCatalogEntry[] = [struc
     }),
   }
   ctx.provide('schedule', schedule as never); await ctx.plugin(command)
-  const session = ctx.sessions.create(sessionId), agent = { id: session.id, session, status: 'idle' } as unknown as Agent
+  const session = createStoredSession(ctx, sessionId), agent = { id: session.id, session, status: 'idle' } as unknown as Agent
   return { ctx, agent, prompt, notice, schedule, update, current: () => current, abort,
     run: () => ctx.commands.execute(agent, '/schedule', [], abort.signal).finally(() => { if (assertionFailure) throw assertionFailure }) }
 }

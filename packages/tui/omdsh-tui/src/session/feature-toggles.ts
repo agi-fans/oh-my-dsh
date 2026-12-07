@@ -16,16 +16,22 @@
 
 import { join } from 'node:path'
 
-/** One optional product feature, addressed by its composition row id. */
+/** One optional product feature, addressed by its primary composition row id. */
 export interface FeatureToggle {
   /** Composition row id; the key a Profile patch keys its override by. */
   id: string
+  /** Composition rows controlled together when multiple rows compose one feature. */
+  rowIds?: readonly string[]
   /** Short row label for the settings overlay. */
   label: string
   /** What the feature does, and what turning it off costs. */
   description: string
   /** Whether the shipped composition mounts it. */
   enabledByDefault: boolean
+}
+
+export function featureRowIds(feature: FeatureToggle): readonly string[] {
+  return feature.rowIds ?? [feature.id]
 }
 
 /**
@@ -64,6 +70,13 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     description: 'Nudge the model out of identical tool-call loops. Off removes the advisory text those nudges add to the context.',
     enabledByDefault: true,
   },
+  {
+    id: 'tool-environment',
+    rowIds: ['environment', 'environment-ssh-config', 'tool-environment'],
+    label: 'Remote SSH environments (experimental)',
+    description: 'Discover SSH hosts from ~/.ssh/config and run file, search, shell and PTC tools remotely via /env. Off by default.',
+    enabledByDefault: false,
+  },
 ]
 
 /** Opening delimiter of the block this module owns. */
@@ -93,7 +106,9 @@ export function renderFeatureBlock(states: FeatureStates): string {
   const lines = [FEATURE_BLOCK_BEGIN]
   for (const feature of FEATURE_TOGGLES) {
     const enabled = states[feature.id] ?? feature.enabledByDefault
-    if (enabled !== feature.enabledByDefault) lines.push(`- id: ${feature.id}`, `  disabled: ${!enabled}`)
+    if (enabled !== feature.enabledByDefault) {
+      for (const rowId of featureRowIds(feature)) lines.push(`- id: ${rowId}`, `  disabled: ${!enabled}`)
+    }
   }
   lines.push(FEATURE_BLOCK_END, '')
   return lines.join('\n')
@@ -140,19 +155,23 @@ export function featureStatesFromPatch(
 ): Record<string, boolean> {
   const begin = text.indexOf(FEATURE_BLOCK_BEGIN)
   const end = text.indexOf(FEATURE_BLOCK_END)
-  const states = Object.fromEntries(features.map(f => [f.id, f.enabledByDefault]))
-  if (begin < 0 || end < 0 || end < begin) return states
+  const defaults = defaultFeatureStates(features)
+  if (begin < 0 || end < 0 || end < begin) return defaults
+  const rowEnabled = new Map<string, boolean>()
   let current: string | undefined
   for (const raw of text.slice(begin, end).split('\n')) {
     const id = raw.match(/^\s*-\s*id:\s*(\S+)\s*$/u)
     if (id !== null) { current = id[1]; continue }
     const disabled = raw.match(/^\s*disabled:\s*(true|false)\s*$/u)
     if (disabled !== null && current !== undefined) {
-      if (Object.hasOwn(states, current)) states[current] = disabled[1] === 'false'
+      rowEnabled.set(current, disabled[1] === 'false')
       current = undefined
     }
   }
-  return states
+  return Object.fromEntries(features.map(feature => [
+    feature.id,
+    featureRowIds(feature).every(id => rowEnabled.get(id) ?? feature.enabledByDefault),
+  ]))
 }
 
 /** Absolute path of the Profile patch this build edits. */

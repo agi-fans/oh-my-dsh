@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { TuiPrompt } from '../definition.ts'
 import * as command from './export.ts'
@@ -25,7 +27,7 @@ async function fixture(interactive = false) {
   const copyText = vi.fn(async () => {})
   ctx.provide('tui', { interactive, prompt, copyText } as never)
   await ctx.plugin(command)
-  const session = ctx.sessions.create(SessionId('export-test'))
+  const session = createStoredSession(ctx, SessionId('export-test'))
   const agent = { id: session.id, session, status: 'idle' } as Agent
   const run = (input: string) => ctx.commands.execute(agent, input, [], new AbortController().signal)
   return { ctx, prompt, copyText, run }

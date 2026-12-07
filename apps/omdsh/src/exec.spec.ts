@@ -9,7 +9,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from './test-support/session.ts'
 import { startMockLlmServer } from '@deepseek-ai/dsh-llm-mock-server'
 import { readExecPrompt } from './exec.ts'
 import { executeAgent } from './exec-runtime.ts'
@@ -67,8 +69,8 @@ describe('executeAgent descendant ownership', () => {
   it('streams events for a cold-resumed depth-2 grandchild whose intermediate parent was never loaded', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    const rootSession = ctx.sessions.create(SessionId('session-exec-root'))
-    const grandSession = ctx.sessions.create(SessionId('session-exec-grand'), {
+    const rootSession = createStoredSession(ctx, SessionId('session-exec-root'))
+    const grandSession = createStoredSession(ctx, SessionId('session-exec-grand'), {
       meta: { parentSession: SessionId('session-exec-cold-mid'), origin: 'subagent', delegationDepth: 2 },
     })
     const live = new Map<string, Record<string, unknown>>()

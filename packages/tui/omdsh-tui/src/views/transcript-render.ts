@@ -444,12 +444,45 @@ function toolFailureFact(output: string, command: string | undefined, fact: stri
  * Errors reserve space for their reason; full commands and output stay in the
  * expanded block. Process rows share an 80-cell measure and right padding.
  */
+interface PtcSubcallSummary {
+  count: number
+  failed: number
+  running: number
+  hasError: boolean
+  text: string
+}
+
+/**
+ * Summarize PTC sub-calls by parent `run_code` call ID for folded parent rows.
+ * Counts are derived once per view pass so collapsed parent rows stay current without scanning inside row renderers.
+ */
+function ptcSubcallSummary(blocks: readonly Block[]): ReadonlyMap<string, PtcSubcallSummary> {
+  const counts = new Map<string, { count: number; failed: number; running: number }>()
+  for (const block of blocks) {
+    if (block.kind !== 'tool' || block.parentCallId === undefined) continue
+    const entry = counts.get(block.parentCallId) ?? { count: 0, failed: 0, running: 0 }
+    entry.count += 1
+    if (block.status === 'error') entry.failed += 1
+    else if (block.status === 'running') entry.running += 1
+    counts.set(block.parentCallId, entry)
+  }
+  const summaries = new Map<string, PtcSubcallSummary>()
+  for (const [parentId, { count, failed, running }] of counts) {
+    const parts = [count === 1 ? '1 sub-call' : `${count} sub-calls`]
+    if (failed > 0) parts.push(`${failed} failed`)
+    if (running > 0) parts.push(`${running} running`)
+    summaries.set(parentId, { count, failed, running, hasError: failed > 0, text: parts.join(' · ') })
+  }
+  return summaries
+}
+
 function toolRowLine(
   block: Extract<Block, { kind: 'tool' }>,
   theme: Theme,
   width: number,
   spinnerFrame: number,
   open = false,
+  ptcSummary?: PtcSubcallSummary,
 ): string[] {
   const presentation = renderTool({
     name: block.name,
@@ -484,17 +517,20 @@ function toolRowLine(
   const command = typeof argCommand === 'string'
     ? argCommand
     : block.presentation?.call?.card === 'terminal' ? presentation.input[0] ?? subject : subject
+  const exclusiveDiff = exclusiveDiffs(block.presentation)
+  const ptcFact = !open && ptcSummary !== undefined && block.status !== 'error' && exclusiveDiff === undefined
   const fact = block.status === 'error'
     ? firstLineOf(block.job !== undefined && block.job.status !== 'completed'
       ? block.job.detail ?? block.job.status
       : toolFailureFact(block.output, command, presentation.summary ?? '')).replace(/^error:\s*/iu, '')
-    : exclusiveDiffs(block.presentation) === undefined ? '' : presentation.summary ?? ''
+    : ptcFact ? ptcSummary.text
+      : exclusiveDiff === undefined ? '' : presentation.summary ?? ''
   // The fact continues the sentence the row already is — `Read file · a.ts ·
   // no such file` — rather than sitting against the right edge, where it read
   // as a separate column that belonged to no row in particular. It is reserved
   // first so a long subject cannot push it off; a failure gets the larger
   // share, because its fact is the reason the reader stopped.
-  const factShare = block.status === 'error' ? 0.5 : 1 / 3
+  const factShare = block.status === 'error' ? 0.5 : ptcFact ? (ptcSummary.hasError ? 0.5 : 0.45) : 1 / 3
   const factRoom = Math.min(visibleWidth(fact), Math.floor(Math.max(1, room) * factShare))
   const afterFact = Math.max(1, room - (factRoom === 0 ? 0 : factRoom + ROW_JOIN.length))
   const labelRoom = descriptionLed ? 0 : Math.min(visibleWidth(label), afterFact)
@@ -507,7 +543,7 @@ function toolRowLine(
   const text = labelText + (detailText === '' ? '' : (descriptionLed ? '' : ROW_JOIN) + detailText) + (tailText === '' ? '' : ROW_JOIN)
   // A failure is the one line in a run that has to stay findable while scrolling
   // past, so its fact carries the error colour rather than the row's dim.
-  const tail = tailText === '' ? '' : block.status === 'error' ? theme.fg('error', tailText)
+  const tail = tailText === '' ? '' : block.status === 'error' || (ptcFact && ptcSummary.hasError) ? theme.fg('error', tailText)
     : presentation.diffStats === undefined ? theme.dim(tailText)
       : truncateToWidth(paintDiffStats(presentation.diffStats.added, presentation.diffStats.removed, theme), factRoom)
   return [padToWidth(truncateToWidth(head + theme.fg('muted', text) + tail, Math.max(1, width - 2)), width)]
@@ -748,8 +784,8 @@ function reasoningSummaryRow(block: Extract<Block, { kind: 'assistant' }>, theme
 }
 
 /** A disclosure header stays small; complete tool payloads are laid out only on demand. */
-function toolDisclosureLines(block: Extract<Block, { kind: 'tool' }>, theme: Theme, width: number, open: boolean, detailsKey = 'Alt+O', spinnerFrame = 0, raw = false): string[] {
-  const rows = toolRowLine(block, theme, width, spinnerFrame, open)
+function toolDisclosureLines(block: Extract<Block, { kind: 'tool' }>, theme: Theme, width: number, open: boolean, detailsKey = 'Alt+O', spinnerFrame = 0, raw = false, ptcSummary?: PtcSubcallSummary): string[] {
+  const rows = toolRowLine(block, theme, width, spinnerFrame, open, open ? undefined : ptcSummary)
   if (open) appendAll(rows, toolBlockLines(block, theme, width, raw ? 'details' : 'full', detailsKey, false))
   return rows
 }
@@ -782,6 +818,8 @@ interface GroupRenderContext {
    * Only running tool rows use the current animation frame.
    */
   spinnerFrame: number
+  /** Collapsed `run_code` sub-call counts keyed by parent call ID. */
+  ptcSummaries: ReadonlyMap<string, PtcSubcallSummary>
 }
 
 /** The block indexes a run shows as rows, in order: its members, then the thought it took from its answer. */
@@ -811,12 +849,13 @@ function groupMemberLines(
   const raw = block.kind === 'tool' && (options.toolsExpanded === true || options.rawTools?.has(block.callId) === true || context.matches.has(index))
   const thinkingOpen = options.hideThinking === false
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
-  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, thoughtOnly, full, raw, options.toolDetailsKey, block.kind === 'tool' && block.status === 'running' ? context.spinnerFrame : 0, thinkingOpen, options.hideThinking !== false].join('\0')
+  const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
+  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, thoughtOnly, full, raw, options.toolDetailsKey, block.kind === 'tool' && block.status === 'running' ? context.spinnerFrame : 0, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
   const cached = groupMemberCache.get(block)
   let lines: readonly string[]
   if (cached?.signature === signature) lines = cached.lines
   else {
-    lines = block.kind === 'tool' ? toolDisclosureLines(block, theme, width, full, options.toolDetailsKey, context.spinnerFrame, raw)
+    lines = block.kind === 'tool' ? toolDisclosureLines(block, theme, width, full, options.toolDetailsKey, context.spinnerFrame, raw, ptcSummary)
       : block.kind === 'assistant' ? thoughtOnly
         ? reasoningDisclosureLines(block, theme, width, thinkingOpen, options.mathMode)
         : blockLines(block, theme, width, {
@@ -1854,11 +1893,13 @@ function renderTranscriptBody(
   if (hideThinking) foldMarks.push({ key: 'thinking', row: 0 })
   if (!showFileChanges) foldMarks.push({ key: 'hide-file-changes', row: 0 })
   let liveFrom: number | undefined
+  const ptcSummaries = ptcSubcallSummary(state.blocks)
   const context: GroupRenderContext = {
     blocks: state.blocks, theme, themeName, depth, width: options.width,
     matches, occurrencesByBlock, options: { ...options, expandedReasoning: openedThoughts, expandedOutputs: searchOutputs },
     openedThoughts,
     spinnerFrame,
+    ptcSummaries,
   }
   // Only a turn's last run is summarized by how long the turn took; an earlier
   // run in the same turn did not take all of it.
@@ -1921,7 +1962,7 @@ function renderTranscriptBody(
             && !(member.kind === 'notice' && member.level === 'error')) continue
           if (reply && lines.length > 0) lines.push('')
           offsets.set(at, lines.length - bodyRow)
-          const rows = member.kind === 'tool' ? toolRowLine(member, theme, options.width, spinnerFrame)
+          const rows = member.kind === 'tool' ? toolRowLine(member, theme, options.width, spinnerFrame, false, ptcSummaries.get(member.callId))
             : reply ? cachedBlockLines(member, options, theme, themeName, depth, toolsExpanded, true) : groupMemberLines(at, context)
           if (member.kind === 'tool') disclosureAt(at, lines.length)
           regionsAt(at, lines.length, rows.length)
@@ -1987,7 +2028,7 @@ function renderTranscriptBody(
           || (trailing?.kind === 'tool' && trailing.status === 'error')
         if (group.live || opened || failed) {
           const rows = !group.live && !opened && trailing?.kind === 'tool'
-            ? toolRowLine(trailing, theme, options.width, spinnerFrame)
+            ? toolRowLine(trailing, theme, options.width, spinnerFrame, false, ptcSummaries.get(trailing.callId))
             : groupMemberLines(at, context)
           if (rows.length > 0 && lines.length > 0 && (!compactProcessRow(at, context) || !compactProcessRow(at - 1, context))) lines.push('')
           offsets.set(at, lines.length - bodyRow)

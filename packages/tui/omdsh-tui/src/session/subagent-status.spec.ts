@@ -4,7 +4,9 @@ import type { Agent, AgentHandle, AssistantStreamFrame, ModelSelection } from '@
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { createUserMessage, type UserMessage, LlmAttemptId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 import { SessionRuntime } from './session-controller.ts'
 
@@ -23,13 +25,13 @@ async function fixture() {
   await agentCtx.plugin(CommandRuntime)
   const rootId = SessionId('status-root')
   const root = {
-    id: rootId, session: ctx.sessions.create(rootId), status: 'idle',
+    id: rootId, session: createStoredSession(ctx, rootId), status: 'idle',
     model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }),
     inbox: { nextTurn: [], nextStep: [] },
   } as unknown as Agent
   const children = Array.from({ length: 3 }, (_, index) => {
     const id = SessionId(`status-child-${index}`)
-    const session = ctx.sessions.create(id, {
+    const session = createStoredSession(ctx, id, {
       meta: { parentSession: rootId, isSeeded: false, origin: 'subagent', delegationDepth: 1 },
     })
     session.append('subagent/descriptor', {

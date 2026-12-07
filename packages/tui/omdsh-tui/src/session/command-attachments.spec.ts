@@ -3,7 +3,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import CommandRuntime, { type CommandFileReceiptResolver, type CommandInvocation } from '@deepseek-ai/dsh-commands'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createTestSession } from '../test-support/session.ts'
 import { CommandAttachments } from './command-attachments.ts'
 
 const file = { attachmentId: AttachmentId('file:staged'), name: '任务.txt', bytes: 10 }
@@ -37,7 +38,7 @@ describe('command attachment receipts', () => {
     await ctx.plugin(CommandRuntime)
     const saveImages = vi.fn(async () => [{ ...image, attachmentId: AttachmentId('image:one'), bytes: 3, width: 1, height: 1 }])
     ctx.provide('attachments', { saveImages } as never)
-    const agent = { session: Session.create(SessionId('receipt-test')) } as Agent
+    const agent = { session: createTestSession(SessionId('receipt-test')) } as Agent
     const handler = vi.fn((_invocation: CommandInvocation) => ({ kind: 'success' as const }))
     ctx.commands.register({ name: 'accept', description: 'Accept', input: { hint: 'Task', attachments: true }, handler })
     ctx.commands.register({ name: 'plain', description: 'No attachments', handler })

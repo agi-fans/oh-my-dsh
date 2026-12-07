@@ -8,7 +8,9 @@ import * as ToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import ApprovalService, { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
-import { Session, SessionId, SESSION_FORMAT_VERSION, pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { createTestSession } from '../test-support/session.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -27,7 +29,7 @@ async function harness(directory?: string) {
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   await ctx.plugin(ApprovalRules, { stateDir: join(root, 'rules') })
   const makeAgent = (id = 'primary', cwd = root): Agent => {
-    const session = Session.create(SessionId(id), [], { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt: 1, cwd, isSeeded: false })
+    const session = createTestSession(SessionId(id), { seed: [], header: { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt: 1, cwd, isSeeded: false } })
     session.append('turn/start', { turn: 1 })
     return { id: session.id, session } as Agent
   }

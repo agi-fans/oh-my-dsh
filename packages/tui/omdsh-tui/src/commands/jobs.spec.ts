@@ -4,7 +4,9 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { JobId, type JobView } from '@deepseek-ai/dsh-jobs'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { TuiService } from '../definition.ts'
 import * as commandJobs from './jobs.ts'
 import { jobsText } from './jobs.ts'
@@ -39,7 +41,7 @@ async function jobsHarness(jobs: readonly JobView[]): Promise<JobsHarness> {
   const readAt = vi.fn(() => ({ chunks: [], next: 0, lossy: false }))
   ctx.provide('tui', {} as unknown as TuiService)
   ctx.provide('jobs', { list, kill, readAt, events: { subscribe: () => () => {} } } as never)
-  const session = ctx.sessions.create(SessionId('jobs-command-test'))
+  const session = createStoredSession(ctx, SessionId('jobs-command-test'))
   const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
   let scope!: Scope
   await ctx.plugin(Object.assign((inner: Context) => {

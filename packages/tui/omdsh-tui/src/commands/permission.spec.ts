@@ -3,7 +3,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import { commandPermission } from './permission.ts'
 import type { TuiService } from '../definition.ts'
 
@@ -40,7 +42,7 @@ async function permissionHarness(answers: readonly (string | null)[]): Promise<P
     input: { hint: '<preset>' },
     handler: switched,
   })
-  const session = ctx.sessions.create(SessionId('permission-command-test'))
+  const session = createStoredSession(ctx, SessionId('permission-command-test'))
   const agent = {
     id: session.id,
     session,

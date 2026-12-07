@@ -29,6 +29,7 @@ Running `/resume` opens the library scoped to your current working directory:
 - `Alt+P` — pin or unpin a session.
 - `Alt+R` — rename a session (manual titles are never overwritten by auto-titling).
 - `Alt+A` — archive or restore a session (synced with the workspace registry for scheduled reminders and Git worktree lifecycle; worktrees are retained on archive by default).
+- `Alt+X` — archive all active sessions in the current workspace after confirmation, clearing their pins while blocking or reporting any active session that refuses archival.
 - `Alt+V` — switch between active and archived sessions.
 
 ## 2. Session Tree (`Esc` twice)
@@ -104,7 +105,6 @@ All local data lives under `$OMDSH_HOME` (falling back to `$DSH_HOME`, then `~/.
 | `omdsh/recent-sessions.json` | Cached session-library labels (rebuilt if deleted). |
 | `omdsh/file-recovery/` | Per-turn file recovery snapshots, manifests, and recovery reports. |
 | `omdsh/approval-rules/` | Remembered approval allow/reject rules (up to 500). |
-| `omdsh/btw/` | `/btw` side-query records. |
 | `omdsh/logs/omdsh.log` | Redirected plugin diagnostic logs during interactive runs (delete to reset). |
 
 ## Related

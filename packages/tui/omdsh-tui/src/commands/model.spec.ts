@@ -5,7 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import * as commandModel from './model.ts'
 import { resolveModelQuery } from './model.ts'
 import type { TuiService } from '../definition.ts'
@@ -35,7 +37,7 @@ describe('model command', () => {
     ctx.provide('omdshSession', runtime)
     ctx.provide('llm', llm as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-command-test'))
+    const session = createStoredSession(ctx, SessionId('model-command-test'))
     const agent = {
       id: session.id,
       session,
@@ -78,7 +80,7 @@ describe('model command', () => {
       resolveModelInfo: async () => ({ reasoning: { defaultEffort: 'low', efforts: [{ id: 'low' }, { id: 'high' }] } }),
     } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-effort-inherit-test'))
+    const session = createStoredSession(ctx, SessionId('model-effort-inherit-test'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
     await ctx.commands.execute(agent, '/model', [], new AbortController().signal)
@@ -110,7 +112,7 @@ describe('model command', () => {
       resolveModelInfo: async () => ({ reasoning: { efforts: [{ id: 'low' }, { id: 'medium' }] } }),
     } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-effort-ask-test'))
+    const session = createStoredSession(ctx, SessionId('model-effort-ask-test'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
     await ctx.commands.execute(agent, '/model', [], new AbortController().signal)
@@ -136,7 +138,7 @@ describe('model command', () => {
       resolveModelInfo: async () => ({}),
     } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-flat-list-test'))
+    const session = createStoredSession(ctx, SessionId('model-flat-list-test'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
     await ctx.commands.execute(agent, '/model', [], new AbortController().signal)
@@ -166,7 +168,7 @@ describe('model command', () => {
       resolveModelInfo: async () => ({}),
     } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-session-action-test'))
+    const session = createStoredSession(ctx, SessionId('model-session-action-test'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
     const result = await ctx.commands.execute(agent, '/model', [], new AbortController().signal)
@@ -196,7 +198,7 @@ describe('model command', () => {
       resolveModelInfo: async () => ({}),
     } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-command-long-test'))
+    const session = createStoredSession(ctx, SessionId('model-command-long-test'))
     const agent = {
       id: session.id,
       session,
@@ -240,7 +242,7 @@ describe('model command', () => {
           : {},
       } as never)
       await ctx.plugin(commandModel)
-      const session = ctx.sessions.create(SessionId('model-cycle-test'))
+      const session = createStoredSession(ctx, SessionId('model-cycle-test'))
       const agent = {
         id: session.id,
         session,
@@ -344,7 +346,7 @@ describe('model query command', () => {
     ctx.provide('omdshSession', runtime)
     ctx.provide('llm', llm as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-query-command'))
+    const session = createStoredSession(ctx, SessionId('model-query-command'))
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
     const result = await ctx.commands.execute(agent, rawInput, [], new AbortController().signal)
     return { result, selection, prompt, dispose: async () => { await ctx.fiber.dispose() } }
@@ -450,7 +452,7 @@ describe('model selection recovery', () => {
     ctx.provide('llm', { listProviders: () => [{ id: 'good' }, { id: 'bad' }], listModels, resolveModelInfo } as never)
     ctx.provide('omdshSession', { selection: () => current, changeSelection } as never)
     await ctx.plugin(commandModel)
-    const session = ctx.sessions.create(SessionId('model-recovery'))
+    const session = createStoredSession(ctx, SessionId('model-recovery'))
     const agent = { id: session.id, session } as Agent
     return { ctx, prompt, changeSelection, listModels, resolveModelInfo,
       run: () => ctx.commands.execute(agent, '/model', [], new AbortController().signal) }

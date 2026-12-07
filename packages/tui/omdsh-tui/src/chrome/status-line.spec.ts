@@ -748,4 +748,17 @@ describe('status densities', () => {
     expect(renderPermissionBadge('auto', enTheme)).toContain(enTheme.getFgAnsi('warning'))
     expect(stripAnsi(renderPermissionBadge('auto', zhTheme))).toBe('自动审查')
   })
+
+  it('highlights the active remote execution environment in the first footer line', () => {
+    const theme = createTheme(true, 'truecolor', 'dark', undefined, 'en')
+    const lines = renderStatusFooter({
+      model: 'm',
+      pwd: '/local/project',
+      controls: { agentPreset: 'standard', environment: { host: 'ssh-build', displayName: 'build', cwd: '/srv/app' } },
+      config: statusBar({ density: 'standard' }),
+      width: 120,
+    }, theme)
+    expect(stripAnsi(lines[0]!)).toContain('ssh:build')
+    expect(lines[0]!).toContain(theme.getFgAnsi('warning'))
+  })
 })

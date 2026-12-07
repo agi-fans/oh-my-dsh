@@ -8,7 +8,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { resolveProfileDir } from '@deepseek-ai/dsh-app-boot'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from './test-support/session.ts'
 import { dumpOmdshConfig } from './composition.ts'
 import { runPlugin } from './plugin.ts'
 import { DEFAULT_PROFILE_BUNDLES, PROFILE_NAME } from './profile.ts'
@@ -73,7 +75,7 @@ describe('examples/hello bundle', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
     const fiber = await ctx.plugin(hello)
-    const session = ctx.sessions.create(SessionId('hello-plugin-test'))
+    const session = createStoredSession(ctx, SessionId('hello-plugin-test'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
     expect(ctx.commands.list(agent).map(command => command.name)).toContain('hello')
     expect(ctx.commands.list(agent).find(command => command.name === 'hello')?.description)

@@ -3,7 +3,9 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentHandle, ModelSelection } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { createUserMessage, ReasoningEffortId, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type {} from '@deepseek-ai/dsh-subagent'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { GoalId } from '@deepseek-ai/dsh-goal'
@@ -11,7 +13,9 @@ import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import { mcpCatalogText } from '../commands/integrations.ts'
 import type { TuiService, TuiSubmission } from '../definition.ts'
 
+import { createToolPresentationBridge } from '../runtime/tool-presentation.ts'
 import {
+  attachLocalEnvironmentFallback,
   conversationTurns,
   createSubmissionMessage,
   encodeCommandAttachments,
@@ -21,6 +25,7 @@ import {
   SessionRuntime,
   DefaultModelSaveError,
   sessionControls,
+  sessionEnvironment,
   shouldRefreshSessionInfoAfter,
   sessionStats,
   userSkillCommands,
@@ -521,13 +526,13 @@ describe('SessionRuntime inspected-subagent delivery', () => {
     const childId = SessionId('session-steer-child')
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    const rootSession = ctx.sessions.create(rootId)
+    const rootSession = createStoredSession(ctx, rootId)
     if (mode === 'seeded') {
       rootSession.append('step/end', { turn: 1, step: 1 })
       rootSession.append('step/end', { turn: 2, step: 1 })
     }
     const seed = mode === 'seeded' ? rootSession.snapshotEvents() : []
-    const childSession = ctx.sessions.create(childId, {
+    const childSession = createStoredSession(ctx, childId, {
       seed, inheritedEventCount: SessionLogOffset(seed.length),
       meta: {
         parentSession: rootId,
@@ -680,7 +685,7 @@ describe('SessionRuntime inspected-subagent delivery', () => {
         expect(setWorkingDirectory).toHaveBeenLastCalledWith(expect.any(String), { root: true })
         childSession.append('workspace-root/change', { cwd: process.cwd() })
         expect(setWorkingDirectory).toHaveBeenLastCalledWith(expect.any(String), { root: false })
-        const other = ctx.sessions.create(SessionId('session-other-child'), { meta: { parentSession: rootId, origin: 'subagent', delegationDepth: 1 } })
+        const other = createStoredSession(ctx, SessionId('session-other-child'), { meta: { parentSession: rootId, origin: 'subagent', delegationDepth: 1 } })
         otherAgent = { id: other.id, session: other, status: 'running', model: stubModel({ provider: 'other', model: 'other-model' }) } as unknown as Agent
         childLoaded = false
         const getSession = ctx.sessions.get.bind(ctx.sessions)
@@ -776,7 +781,7 @@ describe('SessionRuntime subagent catalog restore', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const rootId = SessionId('session-catalog-root')
-    const rootSession = ctx.sessions.create(rootId)
+    const rootSession = createStoredSession(ctx, rootId)
     // A resumed parent never loads its children, so this durable fact is the
     // only thing that can still put them on the roster.
     rootSession.append('subagent/catalog', {
@@ -858,7 +863,7 @@ describe('SessionRuntime workspace claim', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const rootId = SessionId('session-workspace-root')
-    const rootSession = ctx.sessions.create(rootId, {
+    const rootSession = createStoredSession(ctx, rootId, {
       meta: cwd === undefined ? {} : { cwd },
     })
     const agentCtx = new Context()
@@ -1195,5 +1200,66 @@ describe('SessionRuntime continuation and full prompt retry', () => {
       await expect(f.runtime.continueGeneration(f.agent)).rejects.toThrow('Wait for')
       await expect(f.runtime.retryLastPrompt(f.agent)).rejects.toThrow('Wait for')
     } finally { release(); await send.catch(() => {}); await f.dispose() }
+  })
+})
+
+describe('sessionEnvironment', () => {
+  it('returns undefined when toolEnvironments is unmounted despite historical remote projections', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const session = createStoredSession(ctx, SessionId('env-proj'))
+    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
+    ctx.provide('workingDirectory', {
+      get: () => '/local',
+      defaultDirectory: '/local',
+      environment: () => ({ id: 'ssh-build', cwd: '/srv/app' }),
+    } as never)
+    try {
+      expect(sessionEnvironment(ctx, session)).toBeUndefined()
+      ctx.provide('toolEnvironments', {
+        hosts: () => [{ handle: 'ssh-build', displayName: 'build', local: false }],
+        selectionOf: () => ({ host: 'ssh-build', cwd: '/srv/app' }),
+      } as never)
+      expect(sessionEnvironment(ctx, session)).toEqual({ host: 'ssh-build', displayName: 'build', cwd: '/srv/app' })
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('persists a local workspace-root/change once on turn execution when toolEnvironments is unmounted', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const session = createStoredSession(ctx, SessionId('env-local-fallback'))
+    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
+    const remoteCall = session.append('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' })
+    const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+    ctx.provide('tools', { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) } as never)
+    ctx.provide('workingDirectory', {
+      get: () => '/local',
+      defaultDirectory: '/local',
+      environment: (target: typeof session) => {
+        const change = target.snapshotEvents().findLast(event => event.type === 'workspace-root/change')
+        return change?.type === 'workspace-root/change' ? change.data.environment : undefined
+      },
+    } as never)
+    const off = attachLocalEnvironmentFallback(ctx)
+    try {
+      const bridge = createToolPresentationBridge(ctx)
+      const countChanges = () => session.snapshotEvents().filter(event => event.type === 'workspace-root/change').length
+      expect(countChanges()).toBe(1)
+
+      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
+      expect(countChanges()).toBe(2)
+      expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'workspace-root/change', data: { cwd: '/local' } })
+
+      await ctx.waterfall('working-directory/access', { agent, path: null, signal: new AbortController().signal }, async () => '/local')
+      expect(countChanges()).toBe(2)
+
+      const localCall = session.append('tool/call', { turn: 2, step: 1, callId: 'c2', name: 'read', arguments: '{}' })
+      const replay = bridge.session(agent, session.snapshotEvents())
+      expect(replay.get(remoteCall.seq)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
+      expect(replay.get(localCall.seq)).toEqual({ cwd: '/local', call: { card: 'generic', title: 'Read', locations: [{ path: 'a.ts' }] } })
+    } finally {
+      off()
+      await ctx.fiber.dispose()
+    }
   })
 })

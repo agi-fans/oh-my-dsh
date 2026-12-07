@@ -13,7 +13,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | Command | Action |
 |---|---|
 | `/new` | Start a fresh, empty session (use `/agent` before sending the first message to change presets). |
-| `/resume [session-id\|query]` | Open the current directory’s Session Library; pass a query for full-text search, or an ID to resume directly. |
+| `/resume [session-id\|query]` | Open the current directory’s Session Library (`Alt+A` archive/restore, `Alt+X` archive workspace after confirmation, `Alt+P` pin, `Alt+R` rename); pass a query for full-text search, or an ID to resume directly. |
 | `/continue` | Continue a transiently failed generation without re-sending your prompt (`Alt+R` when empty). |
 | `/retry` | Re-send your last user prompt with its original text, images, and files as a new turn. |
 | `/clear` | Clear visible transcript below a labeled divider (native scrollback, active queues, and Todos stay intact). |
@@ -28,6 +28,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/settings` (alias `/set`) | Open the bottom-docked settings panel directly above the live status footer. |
 | `/permission` | Switch session access (`Read only` / `Workspace write` / `Full access` / `Auto review`) or manage remembered approval rules. |
 | `/agent` | Pick an Agent preset on a blank session (`Standard`, `PTC`, `Minimal`, `Creator`); `/agent inspect [preset-id]` inspects composition; `/agent creator` launches Creator without changing your default preset. |
+| `/env [host [path]\|local\|status]` | Opt-in (after enabling **Remote SSH environments** in `/settings`): pick a discovered SSH host and remote directory with SHA256 host-key confirmation so model tools run remotely while `@` mentions, `/diff`, and `!` stay local. |
 
 ### `/model` forms
 

@@ -461,3 +461,165 @@ it('counts staged provider fields and credentials without displaying the key', a
   try { await openModelSettings(h.ctx, h.signal); expect(h.mutate).not.toHaveBeenCalled() }
   finally { await h.ctx.fiber.dispose() }
 })
+
+describe('pi-ai compatibility overrides', () => {
+  const compatSchema = z.object({
+    providers: z.dict(z.object({
+      api: z.union(['openai-completions', 'anthropic-messages']),
+      baseURL: z.string(),
+      compat: z.object({
+        supportsStore: z.boolean(),
+        thinkingFormat: z.union(['openai', 'deepseek']),
+        vllmPriority: z.number().step(1),
+        chatTemplateKwargs: z.dict(z.any()),
+      }),
+      models: z.array(z.object({
+        id: z.string(),
+        compat: z.object({
+          supportsStore: z.boolean(),
+          thinkingFormat: z.union(['openai', 'deepseek']),
+        }),
+      })),
+    })),
+  }).toJSON()
+
+  it('edits provider-level compat overrides and clears via unset or {} depending on base', async () => {
+    const h = harness(['relay', 'compat', 'field:supportsStore', 'false', 'field:thinkingFormat', 'deepseek', '@keep', 'apply',
+      'relay', 'compat', '@reset', '@keep', 'apply', null])
+    h.replace({ schema: compatSchema })
+    try {
+      await openModelSettings(h.ctx, h.signal)
+      expect(h.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'compat'], value: { supportsStore: false, thinkingFormat: 'deepseek' } },
+      ])
+      expect(h.mutate.mock.calls[1]?.[1]).toEqual([
+        { op: 'unset', path: ['providers', 'relay', 'compat'] },
+      ])
+    } finally { await h.ctx.fiber.dispose() }
+
+    const withBase = harness(['relay', 'compat', '@reset', '@keep', 'apply', null], {
+      base: { providers: { relay: { compat: { supportsStore: true } } } },
+      user: { providers: { relay: { compat: { supportsStore: false } } } },
+    })
+    withBase.replace({ schema: compatSchema, value: { providers: { relay: { ...initialProfile, compat: { supportsStore: false } } } } })
+    try {
+      await openModelSettings(withBase.ctx, withBase.signal)
+      expect(withBase.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'compat'], value: {} },
+      ])
+    } finally { await withBase.ctx.fiber.dispose() }
+  })
+
+  it('writes model-level compat overrides to modelOverrides and models and omits compat when emptied', async () => {
+    const inherited = harness(['relay', 'models', 'model:0', 'compat', 'field:supportsStore', 'false', '@keep', 'keep', '@keep', 'apply',
+      'relay', 'models', 'model:0', 'compat', '@reset', '@keep', 'keep', '@keep', 'apply', null], { entries: [{ ...route, declared: false }] })
+    inherited.replace({ schema: compatSchema, value: { providers: { relay: { baseURL: initialProfile.baseURL } } }, user: { providers: { relay: { baseURL: initialProfile.baseURL } } } })
+    try {
+      await openModelSettings(inherited.ctx, inherited.signal)
+      expect(inherited.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'modelOverrides'], value: { one: { compat: { supportsStore: false } } } },
+      ])
+      expect(inherited.mutate.mock.calls[1]?.[1]).toEqual([
+        { op: 'unset', path: ['providers', 'relay', 'modelOverrides'] },
+      ])
+    } finally { await inherited.ctx.fiber.dispose() }
+
+    const explicit = harness(['relay', 'models', 'model:0', 'compat', 'field:thinkingFormat', 'deepseek', '@keep', 'keep', '@keep', 'apply',
+      'relay', 'models', 'model:0', 'compat', '@reset', '@keep', 'keep', '@keep', 'apply', null])
+    explicit.replace({ schema: compatSchema })
+    try {
+      await openModelSettings(explicit.ctx, explicit.signal)
+      expect(explicit.mutate.mock.calls[0]?.[1]).toEqual([
+        {
+          op: 'set',
+          path: ['providers', 'relay', 'models'],
+          value: [
+            { ...initialProfile.models[0], compat: { thinkingFormat: 'deepseek' } },
+            initialProfile.models[1],
+          ],
+        },
+      ])
+      expect(explicit.mutate.mock.calls[1]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'models'], value: initialProfile.models },
+      ])
+    } finally { await explicit.ctx.fiber.dispose() }
+  })
+
+  it('narrows compat options by built-in provider protocol and by drafted api changes', async () => {
+    const protocolSchema = z.object({
+      providers: z.dict(z.object({
+        api: z.union(['openai-completions', 'anthropic-messages']),
+        baseURL: z.string(),
+        compat: z.object({
+          supportsStore: z.boolean(),
+          supportsTemperature: z.boolean(),
+        }),
+        models: z.array(z.object({
+          id: z.string(),
+          compat: z.object({
+            supportsStore: z.boolean(),
+            supportsTemperature: z.boolean(),
+          }),
+        })),
+      })),
+    }).toJSON()
+
+    const anthropicEntry: LlmConfigurableProvider = {
+      provider: 'anthropic',
+      displayName: 'Anthropic',
+      settingsNs: 'llm-pi-ai',
+      settingsPath: ['providers', 'anthropic'],
+      declared: false,
+    }
+    const builtin = harness([
+      'anthropic',
+      'compat',
+      request => {
+        expect(request.options?.some(option => option.value === 'field:supportsStore')).toBe(false)
+        expect(request.options?.some(option => option.value === 'field:supportsTemperature')).toBe(true)
+        return '@cancel'
+      },
+      'models', 'model:0', 'compat',
+      request => {
+        expect(request.options?.some(option => option.value === 'field:supportsStore')).toBe(false)
+        expect(request.options?.some(option => option.value === 'field:supportsTemperature')).toBe(true)
+        return 'field:supportsTemperature'
+      },
+      'false', '@keep', 'keep', '@keep', 'apply', null,
+    ], {
+      entries: [anthropicEntry],
+      base: { providers: {} },
+      user: { providers: {} },
+    })
+    builtin.replace({ schema: protocolSchema, value: { providers: { anthropic: {} } }, user: { providers: {} } })
+    try {
+      await openModelSettings(builtin.ctx, builtin.signal)
+      expect(builtin.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'anthropic', 'modelOverrides'], value: { one: { compat: { supportsTemperature: false } } } },
+      ])
+    } finally { await builtin.ctx.fiber.dispose() }
+
+    const switchedApi = harness([
+      'relay',
+      'api', 'anthropic-messages',
+      'compat',
+      request => {
+        expect(request.options?.some(option => option.value === 'field:supportsStore')).toBe(false)
+        expect(request.options?.some(option => option.value === 'field:supportsTemperature')).toBe(true)
+        return '@cancel'
+      },
+      'models', 'model:0', 'compat',
+      request => {
+        expect(request.options?.some(option => option.value === 'field:supportsStore')).toBe(false)
+        expect(request.options?.some(option => option.value === 'field:supportsTemperature')).toBe(true)
+        return '@cancel'
+      },
+      'cancel', '@cancel', 'cancel', null,
+    ])
+    switchedApi.replace({ schema: protocolSchema })
+    try {
+      await openModelSettings(switchedApi.ctx, switchedApi.signal)
+      expect(switchedApi.mutate).not.toHaveBeenCalled()
+    } finally { await switchedApi.ctx.fiber.dispose() }
+  })
+})

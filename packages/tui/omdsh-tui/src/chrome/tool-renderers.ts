@@ -15,6 +15,8 @@ import {
 export interface TuiToolPresentation {
   /** Directory when the invocation began; later directory changes cannot retarget file actions. */
   readonly cwd?: string
+  /** Non-local execution environment handle when the call ran outside the local machine. */
+  readonly remoteHost?: string
   readonly call?: ToolCallView
   readonly result?: ToolResultView
 }

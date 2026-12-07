@@ -1,7 +1,9 @@
 import { expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as controls from './session.ts'
 
@@ -13,7 +15,7 @@ it('registers /queue through session controls and releases it on unload', async 
   ctx.provide('omdshSession', { openQueue } as never)
   ctx.provide('tui', {} as never)
   const fiber = await ctx.plugin(controls)
-  const agent = { id: SessionId('queue-command'), session: ctx.sessions.create(SessionId('queue-command')), status: 'running' } as unknown as Agent
+  const agent = { id: SessionId('queue-command'), session: createStoredSession(ctx, SessionId('queue-command')), status: 'running' } as unknown as Agent
   try {
     expect(ctx.commands.list(agent).filter(command => command.name === 'queue')).toHaveLength(1)
     const signal = new AbortController().signal

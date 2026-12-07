@@ -3,7 +3,9 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandInvocation } from '@deepseek-ai/dsh-commands'
@@ -109,7 +111,7 @@ it('previews verified durable image bytes when the provider has no host path', a
     ctx.provide('tui', { interactive: true, prompt: async (request: TuiPrompt) => { requests.push(request); return answers.shift() ?? null } } as never)
     ctx.provide('attachments', { readImage, imageHostPath: () => undefined } as never)
     await ctx.plugin(filesCommand)
-    const session = ctx.sessions.create(SessionId('image-attachment-test'))
+    const session = createStoredSession(ctx, SessionId('image-attachment-test'))
     session.append('user/message', { source: { kind: 'user' }, content: [{ type: 'image', attachment: ref }] } as never, { surfaceOp: 'append' })
     const abort = new AbortController()
     const result = await ctx.commands.execute({ id: session.id, session, status: 'idle' } as unknown as Agent, '/attach', [], abort.signal)
@@ -133,7 +135,7 @@ it('leads the attachment picker with Add when the composer can stage a draft', a
     } } as never)
     ctx.provide('attachments', {} as never)
     await ctx.plugin(filesCommand)
-    const session = ctx.sessions.create(SessionId('attach-picker'))
+    const session = createStoredSession(ctx, SessionId('attach-picker'))
     const result = await ctx.commands.execute(
       { id: session.id, session, status: 'idle' } as unknown as Agent, '/attach', [], new AbortController().signal)
     expect(result).toMatchObject({ result: { kind: 'success' } })
@@ -151,7 +153,7 @@ it('retires the separate /attachments command', async () => {
     ctx.provide('tui', { interactive: false } as never)
     ctx.provide('attachments', {} as never)
     await ctx.plugin(filesCommand)
-    const session = ctx.sessions.create(SessionId('retired-attachments'))
+    const session = createStoredSession(ctx, SessionId('retired-attachments'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
     // The name is gone rather than aliased: one surface, one spelling.
     expect(await ctx.commands.execute(agent, '/attachments', [], new AbortController().signal)).toBeUndefined()
@@ -173,7 +175,7 @@ it('opens a stored text attachment directly with file actions', async () => {
     ctx.provide('tui', { interactive: true, prompt: async (request: TuiPrompt) => { requests.push(request); return answers.shift() ?? null } } as never)
     ctx.provide('attachments', { fileHostPath: () => path, readFileStream: async function* () { yield Buffer.from('Complete attachment text') } } as never)
     await ctx.plugin(filesCommand)
-    const session = ctx.sessions.create(SessionId('text-attachment-test'))
+    const session = createStoredSession(ctx, SessionId('text-attachment-test'))
     session.append('user/message', { source: { kind: 'user' }, content: [{ type: 'file', attachment: ref }] } as never, { surfaceOp: 'append' })
     await ctx.commands.execute({ id: session.id, session, status: 'idle' } as unknown as Agent, '/attach', [], new AbortController().signal)
     expect(requests[1]?.presentation).toBe('document')

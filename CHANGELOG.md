@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Mounted `@deepseek-ai/dsh-upstream-skills` in the shipped Cordis composition so CLI connector plugins injecting `upstreamSkills` resolve their GitHub-hosted entry skills on demand.
+- Added `Alt+X` (`archive workspace`) in the `/resume` active Session Library view to confirm and archive the listed active sessions via `WorkspaceRegistry.archiveSession` (falling back to local Session Library entries when unavailable), clearing pins while keeping active refusing sessions protected.
+- Added collapsed PTC `run_code` sub-call count summaries (`1 sub-call · 1 running`, `2 sub-calls`, `2 sub-calls · 1 failed`) to transcript process rows, invalidating row caches whenever sub-call counts or failure states change.
+- Added schema-driven `Compatibility overrides` (`compat`) editors in `/settings → Models` at both provider and per-model levels for `pi-ai` adapters, preserving unknown fields and clearing cleanly via `unset` or `{}` depending on deployment base overrides.
+- Added opt-in experimental remote SSH execution environments (`@deepseek-ai/dsh-environment`, `@deepseek-ai/dsh-environment-ssh-config`, `@deepseek-ai/dsh-tool-environment`) behind `/settings → Plugins → Optional features`, with `/env` host and remote directory selection, SHA256 SSH host-key trust confirmation, status-footer and `/context` environment visibility, and local-path guards preventing remote tool cards from opening local files.
+
+### Changed
+
+- Upgraded the pinned DeepSeek Harness cohort to `0.2.3-alpha.4` (Cordis `4.2.0-alpha.3`, Loader `1.2.0-alpha.3`, Timer `1.3.0-alpha.3`, Schemastery `3.20.0-alpha.3`, `pi-ai` `1.8.0`), migrating session store composition and session data handling to `@deepseek-ai/dsh-session-store`, `@deepseek-ai/dsh-session-data`, and `@deepseek-ai/dsh-session-data-persisted`.
+- Prevented nested `/btw` and `/side` side consultations inside an already `origin: 'side'` side session, aligning side-conversation semantics with upstream DeepSeek Harness.
+
+### Removed
+
+- Removed the unused `$OMDSH_HOME/omdsh/btw/` private JSON topic index and unreferenced `BtwService.list`, `BtwService.read`, and `topicId` continuation paths while keeping Harness-persisted side-question sessions (`origin: 'side'`).
+
 ## [0.30.0] - 2026-11-30
 
 ### Added

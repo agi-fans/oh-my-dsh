@@ -35,4 +35,4 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(() => async () => { await runtime.dispose() }, 'omdsh session runtime lifecycle')
 }
 
-export { SessionRuntime } from '../session/session-controller.ts'
+export { attachLocalEnvironmentFallback, SessionRuntime } from '../session/session-controller.ts'

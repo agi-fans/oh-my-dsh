@@ -275,10 +275,11 @@ function sessionConfigurationStatus(controls: TuiSessionControls | undefined): {
   const parts = controls.agentPreset === undefined ? [] : [formatAgentPreset(controls.agentPreset).toLowerCase()]
   if (controls.plan?.pending === true) parts.push(controls.plan.active ? 'plan off…' : 'plan…')
   else if (controls.plan?.active === true) parts.push('plan')
+  if (controls.environment !== undefined) parts.push(`ssh:${controls.environment.displayName ?? controls.environment.host}`)
   if (parts.length === 0) return undefined
   return {
     text: parts.join(' · '),
-    tone: controls.plan?.pending === true ? 'warning' : 'accent',
+    tone: controls.plan?.pending === true || controls.environment !== undefined ? 'warning' : 'accent',
   }
 }
 

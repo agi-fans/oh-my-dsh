@@ -6,7 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import * as commandDiff from './diff.ts'
 import { formatChangeSummary, parseNumstat, untrackedFromStatus } from './diff.ts'
 
@@ -75,7 +77,7 @@ describe('collect-only diff command', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
     const fiber = await ctx.plugin(commandDiff)
-    const session = ctx.sessions.create(SessionId('command-diff-test'))
+    const session = createStoredSession(ctx, SessionId('command-diff-test'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
 
     expect(ctx.commands.list(agent).map(command => command.name)).toEqual(['diff'])
@@ -92,7 +94,7 @@ describe('interactive turn comparison', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
-    const session = ctx.sessions.create(SessionId('turn-diff'))
+    const session = createStoredSession(ctx, SessionId('turn-diff'))
     session.append('workspace/changes', { turn: 4, cwd: '/snapshot', files: [] } as never)
     const retained = session.snapshotEvents().at(-1)!
     const requests: import('../definition.ts').TuiPrompt[] = []
@@ -138,7 +140,7 @@ describe('interactive workspace comparison from a subdirectory', () => {
       if (state === 'staged' || state === 'unborn') execFileSync('git', ['add', '.'], { cwd: root })
       await ctx.plugin(SessionStore)
       await ctx.plugin(CommandRuntime)
-      const session = ctx.sessions.create(SessionId('nested-diff'), { meta: { cwd } })
+      const session = createStoredSession(ctx, SessionId('nested-diff'), { meta: { cwd } })
       const requests: import('../definition.ts').TuiPrompt[] = []
       const openFileInEditor = vi.fn()
       const expected = path === 'CHANGELOG.md' ? 'Root changelog contents' : 'Nested file contents'
@@ -173,7 +175,7 @@ it('does not substitute a current file for a missing historical comparison', asy
   try {
     await writeFile(join(root, 'current.txt'), 'This content belongs to a later turn')
     await ctx.plugin(SessionStore); await ctx.plugin(CommandRuntime)
-    const session = ctx.sessions.create(SessionId('missing-diff'))
+    const session = createStoredSession(ctx, SessionId('missing-diff'))
     session.append('workspace/changes', { turn: 1, cwd: root, files: [] } as never)
     ctx.provide('workspaceChanges', { summary: () => ({ turn: 1, cwd: root, files: [{ path: 'current.txt', display: 'current.txt', added: 1, deleted: 0 }] }), diff: async () => undefined } as never)
     let comparison: unknown, source: unknown
@@ -194,7 +196,7 @@ it.each(['command', 'agents'])('binds Changed clicks to the retained turn compar
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
-  const session = ctx.sessions.create(SessionId('click-diff'))
+  const session = createStoredSession(ctx, SessionId('click-diff'))
   session.append('workspace/changes', { turn: 4, cwd: '/snapshot', files: [] } as never)
   const retained = session.snapshotEvents().at(-1)!
   session.append('workspace/changes', { turn: 5, cwd: '/later', files: [] } as never)

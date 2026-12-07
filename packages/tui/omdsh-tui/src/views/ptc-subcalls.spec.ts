@@ -213,3 +213,56 @@ describe('ToolCallId branding', () => {
     expect(ToolCallId(`${ROOT}:ptc:1`)).toBe(`${ROOT}:ptc:1`)
   })
 })
+
+describe('collapsed run_code sub-call summary', () => {
+  it('shows running, settled and failed sub-call counts and invalidates groupMemberCache when sub-calls change', () => {
+    const rootBlock = {
+      kind: 'tool' as const,
+      callId: ROOT,
+      name: 'run_code',
+      args: '{"code":"await tools.read({path:\\"a.ts\\"})"}',
+      status: 'running' as const,
+      output: '',
+      turn: 1,
+    }
+    const subOneRunning = {
+      kind: 'tool' as const,
+      callId: ToolCallId(`${ROOT}:ptc:1`),
+      parentCallId: ROOT,
+      name: 'read',
+      args: '{"path":"a.ts"}',
+      status: 'running' as const,
+      output: '',
+      turn: 1,
+    }
+    const baseState = { ...initialTranscript(), turn: 1, status: 'running' as const, blocks: [rootBlock, subOneRunning] }
+    const runningLines = renderView(baseState, { width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: false }).lines
+    expect(runningLines.find(line => line.includes('run_code') || line.includes('Run code'))).toContain('1 sub-call · 1 running')
+
+    const subOneOk = { ...subOneRunning, status: 'ok' as const, output: 'ok' }
+    const subTwoOk = { ...subOneOk, callId: ToolCallId(`${ROOT}:ptc:2`), name: 'grep', args: '{"pattern":"foo"}' }
+    const settledState = { ...baseState, blocks: [rootBlock, subOneOk, subTwoOk] }
+    const settledLines = renderView(settledState, { width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: false }).lines
+    expect(settledLines.find(line => line.includes('run_code') || line.includes('Run code'))).toContain('2 sub-calls')
+    expect(settledLines.find(line => line.includes('run_code') || line.includes('Run code'))).not.toContain('running')
+
+    const subTwoFailed = { ...subTwoOk, status: 'error' as const, output: 'not found' }
+    const failedState = { ...baseState, blocks: [rootBlock, subOneOk, subTwoFailed] }
+    const failedLines = renderView(failedState, { width: 60, height: 24, model: 'm', input: '', inputCursor: 0, colors: false }).lines
+    expect(failedLines.find(line => line.includes('run_code') || line.includes('Run code'))).toContain('2 sub-calls · 1 failed')
+  })
+
+  it('omits the collapsed summary when run_code is expanded or has no sub-calls', () => {
+    let state = initialTranscript()
+    state = applyEvent(state, ev('tool/call', { callId: ROOT, name: 'run_code', arguments: '{"code":"return 1"}' }, 1))
+    const emptyLines = renderView(state, { width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: false }).lines
+    expect(emptyLines.some(line => line.includes('sub-call'))).toBe(false)
+
+    state = applyEvent(state, start(`${ROOT}:ptc:1`, 'read', { path: 'a.ts' }, 2))
+    state = applyEvent(state, settle(`${ROOT}:ptc:1`, 'read', { path: 'a.ts' }, 3, { isError: false, text: 'ok' }))
+    const expanded = renderView(state, {
+      width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: false, expandedTools: new Set([ROOT]),
+    }).lines
+    expect(expanded.some(line => line.includes('1 sub-call'))).toBe(false)
+  })
+})

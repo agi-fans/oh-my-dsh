@@ -6,6 +6,7 @@ import {
   FEATURE_TOGGLES,
   defaultFeatureStates,
   featurePatchPath,
+  featureRowIds,
   featureStatesFromPatch,
   renderFeatureBlock,
   replaceFeatureBlock,
@@ -111,5 +112,21 @@ describe('feature block round trip', () => {
     const text = replaceFeatureBlock('', renderFeatureBlock({ ...defaultFeatureStates(), 'workspace-changes': false }))
     expect(text.startsWith(FEATURE_BLOCK_BEGIN)).toBe(true)
     expect(featureStatesFromPatch(text)['workspace-changes']).toBe(false)
+  })
+
+  it('toggles every composition row owned by tool-environment together and requires all rows to be enabled', () => {
+    const enabled = { ...defaultFeatureStates(), 'tool-environment': true }
+    const patch = replaceFeatureBlock(HAND_WRITTEN, renderFeatureBlock(enabled))
+    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'tool-environment')!)
+    expect(rows).toEqual(['environment', 'environment-ssh-config', 'tool-environment'])
+    for (const id of rows) expect(patch).toContain(`- id: ${id}\n  disabled: false`)
+    expect(featureStatesFromPatch(patch)).toEqual(enabled)
+
+    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: tool-environment\n  disabled: false\n${FEATURE_BLOCK_END}\n`
+    expect(featureStatesFromPatch(partial)['tool-environment']).toBe(false)
+
+    const restored = replaceFeatureBlock(patch, renderFeatureBlock(defaultFeatureStates()))
+    for (const id of rows) expect(restored).not.toContain(id)
+    expect(featureStatesFromPatch(restored)).toEqual(defaultFeatureStates())
   })
 })

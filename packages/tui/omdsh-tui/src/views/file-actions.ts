@@ -48,6 +48,7 @@ function projectFileAction(block: Block): FileAction | undefined {
       files: summary.files.map(file => ({ path: file.path, label: file.display })) }
   }
   if (block.kind !== 'tool') return undefined
+  if (block.presentation?.remoteHost !== undefined) return undefined
   const result = block.presentation?.result
   if (result?.card === 'search' && result.shape === 'matches') {
     const cwd = block.presentation?.cwd

@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import * as commandSession from './session.ts'
 import * as commandExport from './export.ts'
 import * as commandTrajectory from './trajectory.ts'
@@ -36,7 +38,7 @@ describe('omdsh command plugins', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(CommandRuntime)
     const fiber = await ctx.plugin(commandExport)
-    const session = ctx.sessions.create(SessionId('command-export-test'))
+    const session = createStoredSession(ctx, SessionId('command-export-test'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
 
     // Import is `omdsh import` on the CLI: a session archive is restored before
@@ -54,7 +56,7 @@ describe('omdsh command plugins', () => {
     const openTrajectory = vi.fn(() => true)
     ctx.provide('tui', { openTrajectory } as unknown as TuiService)
     const fiber = await ctx.plugin(commandTrajectory)
-    const session = ctx.sessions.create(SessionId('command-trajectory-test'))
+    const session = createStoredSession(ctx, SessionId('command-trajectory-test'))
     const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
 
     await expect(ctx.commands.execute(agent, '/trajectory', [], new AbortController().signal))
@@ -93,7 +95,7 @@ describe('omdsh command plugins', () => {
     ctx.provide('omdshSession', runtime)
     ctx.provide('tui', tui)
     const fiber = await ctx.plugin(commandSession)
-    const session = ctx.sessions.create(SessionId('command-plugin-test'))
+    const session = createStoredSession(ctx, SessionId('command-plugin-test'))
     const agent = {
       id: session.id,
       session,

@@ -4,16 +4,208 @@ import z from '@deepseek-ai/schemastery'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
 import { askPrompt } from '../prompt-intents.ts'
 
+export interface CompatFieldDescriptor {
+  key: string
+  kind: 'boolean' | 'enum' | 'integer' | 'json-object'
+  values?: readonly string[]
+  description?: string
+  protocols?: readonly string[]
+}
+
+const OPENAI_RESPONSES_COMPAT_FIELDS = [
+  'supportsDeveloperRole',
+  'supportsMaxOutputTokens',
+  'supportsStrictMode',
+  'promptCacheKeyMode',
+  'supportsLongCacheRetention',
+] as const
+
+const COMPAT_FIELDS_BY_API: Readonly<Record<string, readonly string[]>> = {
+  'openai-completions': [
+    'supportsStore',
+    'supportsDeveloperRole',
+    'supportsReasoningEffort',
+    'supportsUsageInStreaming',
+    'supportsFinishReason',
+    'maxTokensField',
+    'requiresToolResultName',
+    'requiresAssistantAfterToolResult',
+    'requiresNonNullAssistantContent',
+    'requiresToolsWithToolHistory',
+    'requiresThinkingAsText',
+    'requiresReasoningContentOnAssistantMessages',
+    'thinkingFormat',
+    'chatTemplateKwargs',
+    'chatTemplateArgs',
+    'supportsThinkingTokenBudget',
+    'thinkingTokenBudgetField',
+    'vllmPriority',
+    'supportsStrictMode',
+    'cacheControlFormat',
+    'promptCacheKeyMode',
+    'supportsLongCacheRetention',
+  ],
+  'openai-responses': OPENAI_RESPONSES_COMPAT_FIELDS,
+  'azure-openai-responses': OPENAI_RESPONSES_COMPAT_FIELDS,
+  'openai-codex-responses': OPENAI_RESPONSES_COMPAT_FIELDS,
+  'anthropic-messages': [
+    'supportsEagerToolInputStreaming',
+    'supportsLongCacheRetention',
+    'supportsCacheControlOnTools',
+    'supportsTemperature',
+    'forceAdaptiveThinking',
+    'allowEmptySignature',
+    'supportsStrictTools',
+    'supportsMessageThreads',
+  ],
+  'bedrock-converse-stream': ['supportsStrictMode'],
+  'mistral-conversations': ['supportsStrictMode'],
+  'google-generative-ai': ['supportsStrictMode'],
+  'google-vertex': ['supportsStrictMode'],
+  'pi-messages': [],
+}
+
+const BUILTIN_PROVIDER_APIS: Readonly<Record<string, readonly string[]>> = {
+  'amazon-bedrock': ['bedrock-converse-stream'],
+  'ant-ling': ['openai-completions'],
+  anthropic: ['anthropic-messages'],
+  azure: ['azure-openai-responses', 'openai-completions'],
+  baseten: ['openai-completions'],
+  cerebras: ['openai-completions'],
+  'cloudflare-ai-gateway': ['anthropic-messages', 'openai-completions', 'openai-responses'],
+  'cloudflare-workers-ai': ['openai-completions'],
+  deepseek: ['openai-completions'],
+  fireworks: ['anthropic-messages', 'openai-completions'],
+  'github-copilot': ['anthropic-messages', 'openai-completions', 'openai-responses'],
+  google: ['google-generative-ai'],
+  'google-vertex': ['google-vertex'],
+  groq: ['openai-completions'],
+  huggingface: ['openai-completions'],
+  'kimi-coding': ['openai-completions'],
+  meta: ['openai-responses'],
+  minimax: ['anthropic-messages'],
+  'minimax-cn': ['anthropic-messages'],
+  mistral: ['mistral-conversations'],
+  moonshotai: ['openai-completions'],
+  'moonshotai-cn': ['openai-completions'],
+  nvidia: ['openai-completions'],
+  openai: ['openai-responses'],
+  'openai-codex': ['openai-codex-responses'],
+  opencode: ['anthropic-messages', 'google-generative-ai', 'openai-completions', 'openai-responses'],
+  'opencode-go': ['anthropic-messages', 'google-generative-ai', 'openai-completions', 'openai-responses'],
+  openrouter: ['anthropic-messages', 'openai-completions'],
+  'qwen-token-plan': ['openai-completions'],
+  'qwen-token-plan-cn': ['openai-completions'],
+  'qwen-token-plan-individual': ['openai-completions'],
+  'qwen-token-plan-individual-cn': ['openai-completions'],
+  radius: ['pi-messages'],
+  together: ['openai-completions'],
+  'vercel-ai-gateway': ['anthropic-messages'],
+  xai: ['openai-responses'],
+  xiaomi: ['openai-completions'],
+  'xiaomi-token-plan-ams': ['openai-completions'],
+  'xiaomi-token-plan-cn': ['openai-completions'],
+  'xiaomi-token-plan-sgp': ['openai-completions'],
+  zai: ['openai-completions'],
+  'zai-coding-cn': ['openai-completions'],
+}
+
+function compatProtocolsForField(key: string): string[] {
+  return Object.entries(COMPAT_FIELDS_BY_API)
+    .filter(([, keys]) => keys.includes(key))
+    .map(([api]) => api)
+}
+
+/** Narrow schema-derived `compat` fields by the provider's configured or built-in protocol(s). */
+export function compatFieldsForProvider(
+  fields: readonly CompatFieldDescriptor[],
+  options: { api?: string; provider?: string; custom?: boolean },
+): CompatFieldDescriptor[] {
+  const explicit = options.api?.trim()
+  const apis = explicit ? [explicit] : !options.custom && options.provider ? BUILTIN_PROVIDER_APIS[options.provider] : undefined
+  if (apis !== undefined && apis.every(api => api in COMPAT_FIELDS_BY_API)) {
+    const allowed = new Set(apis.flatMap(api => COMPAT_FIELDS_BY_API[api]!))
+    const filtered = fields.filter(descriptor => allowed.has(descriptor.key) || compatProtocolsForField(descriptor.key).length === 0)
+    if (apis.length === 1) return filtered
+    const apiSet = new Set(apis)
+    return filtered.map(descriptor => {
+      const protocols = compatProtocolsForField(descriptor.key).filter(api => apiSet.has(api))
+      return protocols.length > 0 ? { ...descriptor, protocols } : descriptor
+    })
+  }
+  return fields.map(descriptor => {
+    const protocols = compatProtocolsForField(descriptor.key)
+    return protocols.length > 0 ? { ...descriptor, protocols } : descriptor
+  })
+}
+
 type Model = Record<string, unknown>
 interface CatalogOptions {
   models: readonly Model[]
   inputField: 'input' | 'inputModalities'
   reasoningLevels: readonly string[]
+  compatFields?: readonly CompatFieldDescriptor[]
 }
 const object = (value: unknown): Model => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Model : {}
+const plainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const string = (value: unknown): string => typeof value === 'string' ? value : ''
-const text = (ctx: Context, source: string): string => uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source)
+const text = (ctx: Context, source: string, values?: Record<string, string | number>): string => uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source, values)
 const list = { allowCustom: false, notify: false, localize: ['title', 'question', 'actions'] } as const
+
+function unwrapOptionalBranch(schema: z): z {
+  if (schema.type !== 'union') return schema
+  const active = (schema.list ?? []).filter(branch => !(branch.type === 'const' && branch.value === undefined))
+  return active.length === 1 ? active[0]! : schema
+}
+
+function compatDescriptor(key: string, schema: z): CompatFieldDescriptor | undefined {
+  const node = unwrapOptionalBranch(schema)
+  const description = typeof schema.meta?.description === 'string' ? schema.meta.description
+    : typeof node.meta?.description === 'string' ? node.meta.description : undefined
+  const meta = description === undefined ? {} : { description }
+  if (node.type === 'boolean') return { key, kind: 'boolean', ...meta }
+  if (node.type === 'number') return { key, kind: 'integer', ...meta }
+  if (node.type === 'dict') return { key, kind: 'json-object', ...meta }
+  if (node.type === 'union') {
+    const branches = (node.list ?? []).filter(branch => !(branch.type === 'const' && branch.value === undefined))
+    const values = branches.flatMap(branch => branch.type === 'const' && typeof branch.value === 'string' ? [branch.value] : [])
+    if (values.length > 0 && values.length === branches.length) return { key, kind: 'enum', values, ...meta }
+  }
+  return undefined
+}
+
+/** Extract `pi-ai` provider/model `compat` fields from a rehydrated JSON settings schema. */
+export function modelCompatFields(schema: unknown): CompatFieldDescriptor[] {
+  const root = new z(schema as Partial<z>)
+  const compat = root.dict?.providers?.inner?.dict?.compat ?? root.dict?.providers?.inner?.dict?.models?.inner?.dict?.compat
+  const fields = compat?.dict ?? compat?.list?.find(branch => branch.type === 'object')?.dict
+  if (fields === undefined) return []
+  const descriptors: CompatFieldDescriptor[] = []
+  for (const [key, fieldSchema] of Object.entries(fields)) {
+    const descriptor = compatDescriptor(key, fieldSchema)
+    if (descriptor !== undefined) descriptors.push(descriptor)
+  }
+  return descriptors
+}
+
+/** Drop `undefined` and schema-synthesized empty `{}` dicts while preserving unknown compat keys. */
+export function cleanCompat(value: unknown): Record<string, unknown> {
+  const cleaned: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(object(value))) {
+    if (entry === undefined) continue
+    if (plainObject(entry) && Object.keys(entry).length === 0) continue
+    cleaned[key] = plainObject(entry) ? structuredClone(entry) : entry
+  }
+  return cleaned
+}
+
+export function compatSummary(ctx: Context, value: unknown): string {
+  const keys = Object.keys(cleanCompat(value))
+  if (keys.length === 0) return text(ctx, 'Inherited')
+  if (keys.length === 1) return text(ctx, '1 override ({keys})', { keys: keys[0]! })
+  const preview = keys.slice(0, 2).join(', ')
+  return text(ctx, '{count} overrides ({keys})', { count: keys.length, keys: keys.length > 2 ? `${preview}, …` : preview })
+}
 
 export function modelReasoningLevels(schema: unknown): string[] {
   const root = new z(schema as Partial<z>)
@@ -22,11 +214,19 @@ export function modelReasoningLevels(schema: unknown): string[] {
     .flatMap(level => typeof level.value === 'string' ? [level.value] : [])
 }
 
-async function field(ctx: Context, title: string, label: string, initial: unknown, parse: (raw: string) => unknown, signal: AbortSignal): Promise<{ value: unknown } | null> {
+async function field(
+  ctx: Context,
+  title: string,
+  label: string,
+  initial: unknown,
+  parse: (raw: string) => unknown,
+  signal: AbortSignal,
+  hint = 'Leave empty to restore inheritance.',
+): Promise<{ value: unknown } | null> {
   let draft = initial === undefined ? '' : String(initial), error = ''
   while (!signal.aborted) {
     const raw = await ctx.tui.prompt(askPrompt({ localize: ['question', 'actions'], title, question: label,
-      detail: text(ctx, error || (label === 'Model ID' ? 'Enter one unique model ID.' : label === 'API value' ? 'Leave empty to use the level name.' : 'Leave empty to restore inheritance.')), initialInput: draft, signal }))
+      detail: text(ctx, error || (label === 'Model ID' ? 'Enter one unique model ID.' : label === 'API value' ? 'Leave empty to use the level name.' : hint)), initialInput: draft, signal }))
     if (raw === null) return null
     draft = raw
     try { return { value: parse(raw.trim()) } }
@@ -87,10 +287,12 @@ async function editModel(ctx: Context, original: Model, others: readonly Model[]
   const write = (key: string, value: unknown): void => { if (value === undefined) delete draft[key]; else draft[key] = value }
   const fields: [string, string][] = [['id', 'Model ID'], ['name', 'Display name'], ['contextWindow', 'Context window'], ['maxTokens', 'Maximum output tokens']]
   while (!signal.aborted) {
+    const hasCompat = (options.compatFields?.length ?? 0) > 0 || Object.keys(cleanCompat(draft.compat)).length > 0
     const choice = await ctx.tui.prompt({ ...list, title: 'Model settings', question: 'Edit this model', detail: string(draft.id),
       options: [...fields.map(([key, label]) => ({ label: text(ctx, label), value: key, description: draft[key] === undefined ? text(ctx, 'Inherited') : String(draft[key]) })),
         { label: text(ctx, 'Input types'), value: 'input', description: Array.isArray(draft[options.inputField]) ? (draft[options.inputField] as string[]).join(', ') : text(ctx, 'Inherited') },
         ...(options.reasoningLevels.length ? [{ label: text(ctx, 'Reasoning levels'), value: 'reasoning', description: draft.reasoningEfforts === false ? text(ctx, 'Disabled') : Object.keys(object(draft.reasoningEfforts)).join(', ') || text(ctx, 'Inherited') }] : []),
+        ...(hasCompat ? [{ label: text(ctx, 'Compatibility overrides'), value: 'compat', description: compatSummary(ctx, draft.compat) }] : []),
         { label: text(ctx, 'Keep model'), value: 'keep' }, { label: text(ctx, 'Delete model'), value: 'delete' }, { label: text(ctx, 'Cancel'), value: 'cancel' }], signal })
     if (choice === null || choice === 'cancel') return null
     if (choice === 'keep') return draft
@@ -123,6 +325,11 @@ async function editModel(ctx: Context, original: Model, others: readonly Model[]
     if (choice === 'reasoning' && options.reasoningLevels.length) {
       const result = await editReasoning(ctx, draft.reasoningEfforts, options.reasoningLevels, signal)
       if (result !== null) write('reasoningEfforts', result.value)
+      continue
+    }
+    if (choice === 'compat' && hasCompat) {
+      const edited = await editCompatOverrides(ctx, draft.compat, options.compatFields ?? [], signal)
+      if (edited !== null && edited !== undefined) write('compat', Object.keys(edited).length > 0 ? edited : undefined)
       continue
     }
     const label = fields.find(([key]) => key === choice)?.[1]
@@ -167,6 +374,164 @@ async function editReasoning(ctx: Context, initial: unknown, levels: readonly st
       const result = await field(ctx, level, 'API value', entries[level], raw => raw || level, signal)
       if (result !== null) { value = { ...entries, [level]: result.value }; error = '' }
     }
+  }
+  return null
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (plainObject(a) && plainObject(b)) {
+    const keys = Object.keys(a)
+    return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && sameJsonValue(a[key], b[key]))
+  }
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((entry, index) => sameJsonValue(entry, b[index]))
+  }
+  return false
+}
+
+function compatFieldValueDescription(ctx: Context, value: unknown): string {
+  if (value === undefined) return text(ctx, 'Inherited')
+  if (value === true) return text(ctx, 'Enabled')
+  if (value === false) return text(ctx, 'Disabled')
+  if (plainObject(value)) return JSON.stringify(value)
+  return String(value)
+}
+
+function compatInteger(raw: string): number | undefined {
+  if (raw === '') return undefined
+  const value = Number(raw)
+  if (!/^-?\d+$/u.test(raw) || !Number.isSafeInteger(value)) throw new Error('Enter a whole number.')
+  return value
+}
+
+function compatJsonObject(raw: string): Record<string, unknown> | undefined {
+  if (raw === '') return undefined
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) }
+  catch { throw new Error('Enter a valid JSON object.') }
+  if (!plainObject(parsed)) throw new Error('Enter a JSON object (for example {"key": true}).')
+  return Object.keys(parsed).length === 0 ? undefined : parsed
+}
+
+/**
+ * Edit a provider- or model-scoped `compat` override map from its schema fields while preserving unknown keys.
+ * Returns `null` on cancel/abort, `undefined` when kept unchanged, `{}` when cleared, or the updated object.
+ */
+export async function editCompatOverrides(
+  ctx: Context,
+  original: unknown,
+  fields: readonly CompatFieldDescriptor[],
+  signal: AbortSignal,
+): Promise<Record<string, unknown> | undefined | null> {
+  const baseline = cleanCompat(original)
+  let draft: Record<string, unknown> = structuredClone(baseline), selected = ''
+  const fieldMap = new Map(fields.map(descriptor => [descriptor.key, descriptor]))
+  while (!signal.aborted) {
+    const staleKeys = Object.keys(draft).filter(key => !fieldMap.has(key) && compatProtocolsForField(key).length > 0)
+    const choice = await ctx.tui.prompt({
+      ...list,
+      title: 'Compatibility overrides',
+      question: 'Edit request compatibility overrides',
+      detail: text(ctx, 'Set fields or restore inheritance. Apply in Provider settings saves the draft.'),
+      presentation: 'card',
+      filterable: true,
+      initialValue: selected,
+      options: [
+        ...fields.map(descriptor => {
+          const summary = compatFieldValueDescription(ctx, draft[descriptor.key])
+          const scope = descriptor.protocols === undefined || descriptor.protocols.length === 0 ? '' : descriptor.protocols.join(', ')
+          return {
+            label: descriptor.key,
+            value: `field:${descriptor.key}`,
+            description: scope === '' ? summary : `${summary} · ${scope}`,
+          }
+        }),
+        ...staleKeys.map(key => ({
+          label: key,
+          value: `stale:${key}`,
+          description: `${compatFieldValueDescription(ctx, draft[key])} · ${text(ctx, 'Unsupported for this protocol')}`,
+        })),
+        { label: text(ctx, 'Keep overrides'), value: '@keep' },
+        ...(Object.keys(draft).length > 0 ? [{ label: text(ctx, 'Reset all'), value: '@reset' }] : []),
+        { label: text(ctx, 'Cancel'), value: '@cancel' },
+      ],
+      signal,
+    })
+    if (choice === null || choice === '@cancel') return null
+    if (choice === '@keep') {
+      const cleaned = cleanCompat(draft)
+      return sameJsonValue(cleaned, baseline) ? undefined : cleaned
+    }
+    if (choice === '@reset') {
+      draft = {}
+      selected = ''
+      continue
+    }
+    if (choice.startsWith('stale:')) {
+      const key = choice.slice('stale:'.length)
+      if (!Object.hasOwn(draft, key)) continue
+      selected = choice
+      const picked = await ctx.tui.prompt({
+        allowCustom: false,
+        notify: false,
+        localize: ['question', 'actions'],
+        title: key,
+        question: 'Choose compatibility value',
+        detail: text(ctx, 'Not supported by the selected protocol. Restore inheritance to clear it.'),
+        initialValue: '@inherit',
+        options: [
+          { label: text(ctx, 'Restore inheritance'), value: '@inherit' },
+          { label: text(ctx, 'Cancel'), value: '@cancel' },
+        ],
+        signal,
+      })
+      if (picked === '@inherit') delete draft[key]
+      continue
+    }
+    if (!choice.startsWith('field:')) continue
+    const key = choice.slice('field:'.length)
+    const descriptor = fieldMap.get(key)
+    if (descriptor === undefined) continue
+    selected = choice
+    const current = draft[key]
+    const protocolHint = descriptor.protocols === undefined || descriptor.protocols.length === 0
+      ? undefined
+      : text(ctx, 'Protocols: {protocols}', { protocols: descriptor.protocols.join(', ') })
+    if (descriptor.kind === 'boolean' || descriptor.kind === 'enum') {
+      const values = descriptor.kind === 'boolean' ? ['true', 'false'] : (descriptor.values ?? [])
+      const detail = [descriptor.description, protocolHint].filter(Boolean).join('\n')
+      const picked = await ctx.tui.prompt({
+        allowCustom: false,
+        notify: false,
+        localize: ['question', 'actions'],
+        title: descriptor.key,
+        question: 'Choose compatibility value',
+        ...(detail === '' ? {} : { detail }),
+        initialValue: descriptor.kind === 'boolean'
+          ? (current === true ? 'true' : current === false ? 'false' : '@inherit')
+          : (typeof current === 'string' && values.includes(current) ? current : '@inherit'),
+        options: [
+          ...(descriptor.kind === 'boolean'
+            ? [{ label: text(ctx, 'Enabled'), value: 'true' }, { label: text(ctx, 'Disabled'), value: 'false' }]
+            : values.map(value => ({ label: value, value }))),
+          { label: text(ctx, 'Restore inheritance'), value: '@inherit' },
+          { label: text(ctx, 'Cancel'), value: '@cancel' },
+        ],
+        signal,
+      })
+      if (picked === null || picked === '@cancel') continue
+      if (picked === '@inherit') delete draft[key]
+      else draft[key] = descriptor.kind === 'boolean' ? picked === 'true' : picked
+      continue
+    }
+    const hintSuffix = protocolHint === undefined ? '' : ` ${protocolHint}`
+    const result = descriptor.kind === 'integer'
+      ? await field(ctx, descriptor.key, 'Whole number', current, compatInteger, signal, `Enter a whole number, or leave empty to restore inheritance.${hintSuffix}`)
+      : await field(ctx, descriptor.key, 'JSON object', plainObject(current) ? JSON.stringify(current) : current, compatJsonObject, signal, `Enter a JSON object (for example {"key": true}), or leave empty to restore inheritance.${hintSuffix}`)
+    if (result === null) continue
+    if (result.value === undefined) delete draft[key]
+    else draft[key] = result.value
   }
   return null
 }

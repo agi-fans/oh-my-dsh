@@ -46,7 +46,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 | **DeepSeek 账户** | 登录/退出共享的 DeepSeek 账户，查看账户资料、充值与赠送钱包余额及平台通知，或一键选用 `deepseek-account` 下的模型。 |
 | **登录 / 添加 API Key** | 激活内置模型服务商并加密保存 API Key（或添加自定义服务商）。 |
 | **退出登录 / 移除密钥** | 退出共享账户，或删除本地保存的服务商密钥（不影响环境变量）。 |
-| **服务地址与模型列表** | 编辑服务商的 Base URL、协议（`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages`）、模型列表（ID、上下文容量、最大输出、文本/图片输入类型与推理等级）或点击 **`获取可用模型`** 自动拉取。 |
+| **服务地址与模型列表** | 编辑服务商的 Base URL、协议（`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages`）、模型列表（ID、上下文容量、最大输出、文本/图片输入类型与推理等级）、`pi-ai` 服务商与单模型级的 **`兼容性覆盖`**（`compat` 布尔项、枚举项、整数项与 JSON 对象），或点击 **`获取可用模型`** 自动拉取。 |
 
 > 密钥输入全程遮蔽，不会回显或写入普通日志；编辑服务商时密钥留空表示保留原凭据。注意 DeepSeek 原生端点仅兼容 Messages 协议，自建网关只需填写兼容的 `baseURL` 即可。
 
@@ -92,6 +92,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 | **会话历史工具** | 开 | 模型不再拥有历史会话检索/追踪工具（`session_search` 等） |
 | **Ralph 循环** | 关 | 保持关闭，需要时再在此开启 |
 | **重复工具提醒** | 开 | 不再在模型重复相同工具调用时插入防死循环提醒 |
+| **远端 SSH 执行环境（实验性）** | 关 | 从 `~/.ssh/config` 发现 SSH 主机，开启后可用 `/env` 切至远端运行模型工具（默认关闭，不读取 SSH 配置也不改动工具 schema） |
 
 ---
 

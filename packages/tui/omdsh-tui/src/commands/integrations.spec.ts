@@ -2,7 +2,9 @@ import { promptBrowserState } from '../runtime/prompt-browser.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Commands from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { TuiPrompt } from '../definition.ts'
 import * as command from './integrations.ts'
@@ -20,7 +22,7 @@ async function fixture(interactive = true, uiLanguage: 'en' | 'zh-CN' = 'en') {
   ctx.provide('pluginManager', { listPlugins } as never)
   ctx.provide('tools', { getAll } as never)
   await ctx.plugin(command)
-  const session = ctx.sessions.create(SessionId('mcp-diagnostics'))
+  const session = createStoredSession(ctx, SessionId('mcp-diagnostics'))
   const abort = new AbortController()
   const execute = (line = '/mcp') => ctx.commands.execute({ id: session.id, session } as Agent, line, [], abort.signal)
   return { ctx, prompt, listPlugins, getAll, session, abort, execute }

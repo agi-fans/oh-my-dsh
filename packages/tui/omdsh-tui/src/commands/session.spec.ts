@@ -12,7 +12,9 @@ import { readSessionLibrary, sessionLibraryPath, setSessionLabel, updateSessionL
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import { SessionSearchCursor, type SessionSearchHit, type SessionSearchPage, type SessionSearchRequest } from '@deepseek-ai/dsh-session-query'
 import * as commandSession from './session.ts'
 import type { TuiService, TuiPrompt, TuiRecentSession } from '../definition.ts'
@@ -73,7 +75,7 @@ async function harness(options: HarnessOptions = {}) {
     } as never)
   }
   await ctx.plugin(commandSession)
-  const session = ctx.sessions.create(SessionId('session-search-test'))
+  const session = createStoredSession(ctx, SessionId('session-search-test'))
   const agent = {
     id: session.id,
     session,
@@ -469,4 +471,121 @@ it('reports a resumed session when only the subsequent library refresh fails', a
   expect(result?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('Resumed session-a. Session Library refresh failed:') })
   expect(h.prompt).toHaveBeenCalledTimes(1)
   expect(h.resumeSession).toHaveBeenCalledTimes(1)
+})
+
+describe('Session Library workspace batch archival', () => {
+  it('exposes Alt+X only in active library view and archives the exact confirmed session IDs with pin clearing', async () => {
+    const library = isolatedLibrary()
+    updateSessionLibrary(library, current => ({ ...current, pinned: ['session-a'] }))
+    const archivedSessionIds: SessionId[] = []
+    const archiveAllSessions = vi.fn(async () => [])
+    const archiveSession = vi.fn(async (id: SessionId) => {
+      archivedSessionIds.push(id)
+    })
+    const h = await harness({
+      libraryRows: [{ id: 'session-a', title: 'Alpha', createdAt: 2 }, { id: 'session-b', title: 'Beta', createdAt: 1 }],
+      hits: [hit('session-a', 'needle')],
+    })
+    h.ctx.provide('workspaceRegistry', { archivedSessionIds, archiveAllSessions, archiveSession } as never)
+    h.prompt
+      .mockResolvedValueOnce('view:')
+      .mockResolvedValueOnce('view:')
+      .mockResolvedValueOnce('archive-all:')
+      .mockResolvedValueOnce('cancel')
+      .mockResolvedValueOnce('archive-all:')
+      .mockResolvedValueOnce('accept')
+      .mockResolvedValueOnce(null)
+    try {
+      await h.execute('/resume')
+      expect(h.prompt.mock.calls[0]![0].actions).toContainEqual({ key: 'Alt+X', label: 'archive workspace', valuePrefix: 'archive-all:', scope: 'list' })
+      expect(h.prompt.mock.calls[1]![0].actions?.some(action => action.valuePrefix === 'archive-all:')).toBe(false)
+      expect(h.prompt.mock.calls[3]![0]).toMatchObject({
+        title: 'Archive workspace sessions',
+        detail: expect.stringContaining('2 active sessions'),
+        options: [
+          { label: 'Archive all', value: 'accept', description: 'Move active workspace sessions to the archive view and clear their pins.' },
+          { label: 'Keep active', value: 'cancel' },
+        ],
+      })
+      expect(archiveAllSessions).not.toHaveBeenCalled()
+      expect(archiveSession).toHaveBeenCalledTimes(2)
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-a'))
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-b'))
+      expect(readSessionLibrary(library)).toEqual({ pinned: [], archived: ['session-a', 'session-b'], labels: {} })
+      expect(h.prompt.mock.calls[6]![0].options).toEqual([])
+      expect(h.prompt.mock.calls[6]![0].actions?.some(action => action.valuePrefix === 'archive-all:')).toBe(false)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('archives only confirmed IDs even if an unlisted session is concurrently restored before or during archival', async () => {
+    const library = isolatedLibrary()
+    updateSessionLibrary(library, current => ({ ...current, pinned: ['session-a', 'session-b'] }))
+    const archivedSessionIds: SessionId[] = [SessionId('session-concurrent')]
+    const archiveAllSessions = vi.fn(async () => {
+      archivedSessionIds.push(SessionId('session-a'), SessionId('session-b'), SessionId('session-concurrent'))
+      return [SessionId('session-a'), SessionId('session-b'), SessionId('session-concurrent')]
+    })
+    const archiveSession = vi.fn(async (id: SessionId) => {
+      if (id === SessionId('session-a')) {
+        // Simulate a concurrent restore of an unlisted session right as archival begins.
+        const index = archivedSessionIds.indexOf(SessionId('session-concurrent'))
+        if (index >= 0) archivedSessionIds.splice(index, 1)
+      }
+      archivedSessionIds.push(id)
+    })
+    const h = await harness({
+      libraryRows: [{ id: 'session-a', title: 'Alpha', createdAt: 2 }, { id: 'session-b', title: 'Beta', createdAt: 1 }],
+    })
+    h.ctx.provide('workspaceRegistry', {
+      archivedSessionIds,
+      resolveByPath: async () => ({ id: 'ws-1', sessionIds: [SessionId('session-a'), SessionId('session-b'), SessionId('session-concurrent')] }),
+      archiveAllSessions,
+      archiveSession,
+    } as never)
+    h.prompt.mockResolvedValueOnce('archive-all:').mockResolvedValueOnce('accept').mockResolvedValueOnce(null)
+    try {
+      await h.execute('/resume')
+      expect(archiveAllSessions).not.toHaveBeenCalled()
+      expect(archiveSession).toHaveBeenCalledTimes(2)
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-a'))
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-b'))
+      expect(archivedSessionIds).not.toContain(SessionId('session-concurrent'))
+      expect(readSessionLibrary(library)).toEqual({ pinned: [], archived: ['session-a', 'session-b'], labels: {} })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('preserves refusing active sessions and surfaces their errors while archiving eligible sessions', async () => {
+    const library = isolatedLibrary()
+    updateSessionLibrary(library, current => ({ ...current, pinned: ['session-a', 'session-b'] }))
+    const archivedSessionIds: SessionId[] = []
+    const archiveSession = vi.fn(async (id: SessionId) => {
+      if (id === 'session-a') throw new Error('session-a has a running turn')
+      archivedSessionIds.push(id)
+    })
+    const h = await harness({
+      libraryRows: [{ id: 'session-a', title: 'Alpha', createdAt: 2 }, { id: 'session-b', title: 'Beta', createdAt: 1 }],
+    })
+    h.ctx.provide('workspaceRegistry', { archivedSessionIds, archiveSession } as never)
+    h.prompt.mockResolvedValueOnce('archive-all:').mockResolvedValueOnce('accept').mockResolvedValueOnce(null)
+    try {
+      await h.execute('/resume')
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-a'))
+      expect(archiveSession).toHaveBeenCalledWith(SessionId('session-b'))
+      expect(h.prompt.mock.calls[2]![0].detail).toContain('session-a has a running turn')
+      expect(readSessionLibrary(library)).toEqual({ pinned: ['session-a'], archived: ['session-b'], labels: {} })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('archives locally in sessionLibrary when workspaceRegistry is unavailable', async () => {
+    const library = isolatedLibrary()
+    updateSessionLibrary(library, current => ({ ...current, pinned: ['session-a'] }))
+    const h = await harness({
+      libraryRows: [{ id: 'session-a', title: 'Alpha', createdAt: 2 }, { id: 'session-b', title: 'Beta', createdAt: 1 }],
+    })
+    h.prompt.mockResolvedValueOnce('archive-all:').mockResolvedValueOnce('accept').mockResolvedValueOnce(null)
+    try {
+      await h.execute('/resume')
+      expect(readSessionLibrary(library)).toEqual({ pinned: [], archived: ['session-a', 'session-b'], labels: {} })
+    } finally { await h.ctx.fiber.dispose() }
+  })
 })

@@ -115,7 +115,7 @@ describe('preset tool presentation on the wire', () => {
     }
     const queryResult = findToolResult(turn.bodies[2], 'toolu_2')
     expect(queryResult?.isError).toBe(false)
-    expect(queryResult?.text).toContain('0.2.3-alpha.3')
+    expect(queryResult?.text).toContain('0.2.3-alpha.4')
     expect(turn.output).not.toContain('did not activate')
   }, 180_000)
 

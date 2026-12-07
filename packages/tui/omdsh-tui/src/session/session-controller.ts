@@ -45,7 +45,8 @@ import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/type
 import { readColdSessionLog } from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type { ContextBreakdownProjection, ContextPressureProjection, TokenUsageProjection } from '@deepseek-ai/dsh-token-meter/client'
-import { appendPluginRecord, pluginRecordOf, SessionId, SessionLogOffset, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-reference'
 import type {} from '@deepseek-ai/dsh-file-reference'
 import type {} from '@deepseek-ai/dsh-plugin-manager'
@@ -54,6 +55,8 @@ import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-subagent'
+import type {} from '@deepseek-ai/dsh-tool-environment'
+import type {} from '@deepseek-ai/dsh-working-directory'
 import type { SubagentDescendantListEntry, SubagentPromptRequestId } from '@deepseek-ai/dsh-subagent'
 import type { StreamDelta } from '../views/event-views.ts'
 import { firstVisibleStreamTime } from '../views/stream-time.ts'
@@ -148,6 +151,33 @@ export function sessionControls(projection?: TuiStatsProjection, livePlan?: { ac
       pendingQuestions: projection.userQuestions.active.filter(question => question.state === 'continued').length,
     }),
   }
+}
+
+/** Active non-local execution environment selected for the session, if any. */
+export function sessionEnvironment(ctx: Context, session: Session): TuiSessionControls['environment'] {
+  const environments = ctx.get('toolEnvironments')
+  if (environments === undefined) return undefined
+  const selected = environments.selectionOf(session)
+  if (selected === undefined) return undefined
+  const displayName = environments.hosts().find(host => host.handle === selected.host)?.displayName
+  return { host: selected.host, ...(displayName === undefined ? {} : { displayName }), cwd: selected.cwd }
+}
+
+/** Record a local `workspace-root/change` once before a resumed remote session runs locally without `toolEnvironments`. */
+export function attachLocalEnvironmentFallback(ctx: Context): () => void {
+  return ctx.on('working-directory/access', async (request, next) => {
+    const cwd = await next()
+    if (
+      request.path === null
+      && !request.signal.aborted
+      && ctx.get('toolEnvironments') === undefined
+      && ctx.get('workingDirectory')?.environment?.(request.agent.session) !== undefined
+      && typeof request.agent?.session?.append === 'function'
+    ) {
+      request.agent.session.append('workspace-root/change', { cwd })
+    }
+    return cwd
+  })
 }
 
 /** A completed goal renders nothing, mirroring the projection's own visibility rule. */
@@ -696,6 +726,7 @@ export class SessionRuntime {
         }
       }))
     }
+    this.#off.push(attachLocalEnvironmentFallback(ctx))
     this.#off.push(ctx.on('agent/status', (payload) => {
       if (payload.agent === this.#active?.handle.agent) {
         tui.setStatus(payload.status, { root: true })
@@ -2165,10 +2196,12 @@ export class SessionRuntime {
       controls.goal.activation = liveGoal.activation
     }
     const failure = active.handle.agent.status === 'idle' ? continuableFailure(active.handle.agent.session.snapshotEvents()) : undefined
+    const environment = sessionEnvironment(this.#ctx, active.handle.agent.session)
     return {
       ...controls,
       ...(failure === undefined ? {} : { continuation: failure }),
       agentPreset: active.agentPreset,
+      ...(environment === undefined ? {} : { environment }),
     }
   }
 

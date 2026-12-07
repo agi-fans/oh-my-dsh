@@ -23,7 +23,8 @@ async function probe(body: string, automatic = false, stalled = false, sequence?
     const {configureAgentContext}=await import(pathToFileURL(require.resolve('@agi-fans/dsh-tui/agent-profile')).href);
     const {createUserMessage}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm')).href);
     const {readColdSessionLog}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-query')).href);
-    const {pluginRecordOf,KNOWN_SESSION_EVENT_TYPES}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href);
+    const {KNOWN_SESSION_EVENT_TYPES}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session')).href);
+    const {pluginRecordOf}=await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-store')).href);
     const mock=${automatic} ? await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-llm-mock-server')).href) : undefined;
     const server=mock ? await mock.startMockLlmServer({port:0,sequence:${JSON.stringify(sequence ?? (stalled ? ['tool_call_success', 'stall'] : ['tool_call_success', 'success', 'success', 'success']))},toolName:'write',toolArguments:JSON.stringify({file_path:'created.txt',content:'after'}),successText:'done'}) : undefined;
     if(server)process.env.DEEPSEEK_BASE_URL=server.baseURL+'/v1';

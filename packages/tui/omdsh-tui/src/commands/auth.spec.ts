@@ -5,7 +5,9 @@ import { AuthorizationError, type AuthorizationEntry } from '@deepseek-ai/dsh-au
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { credentialKey, type CredentialInfo, type CredentialKey } from '@deepseek-ai/dsh-credentials'
 import type { LlmConfigurableProvider } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createStoredSession } from '../test-support/session.ts'
 import * as commandAuth from './auth.ts'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 
@@ -178,7 +180,7 @@ async function authHarness(options: AuthHarnessOptions = {}): Promise<AuthHarnes
       .map(id => ({ id, name: id })),
   } as never)
   await ctx.plugin(commandAuth, { openDashboard: false, openBrowser: false })
-  const session = ctx.sessions.create(SessionId('auth-command-test'))
+  const session = createStoredSession(ctx, SessionId('auth-command-test'))
   const agent = {
     id: session.id,
     session,

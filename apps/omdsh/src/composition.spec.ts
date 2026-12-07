@@ -421,6 +421,7 @@ describe('dsh spine expansion', () => {
       'tools': '@deepseek-ai/dsh-tools',
       'skill': '@deepseek-ai/dsh-skill',
       'skill-filesystem': '@deepseek-ai/dsh-skill-filesystem',
+      'upstream-skills': '@deepseek-ai/dsh-upstream-skills',
       'llm-retry': '@deepseek-ai/dsh-llm-retry',
       'goal': '@deepseek-ai/dsh-goal',
       'tool-goal': '@deepseek-ai/dsh-tool-goal',
@@ -441,6 +442,8 @@ describe('dsh spine expansion', () => {
     const index = (id: string) => rows.findIndex(row => row.id === id)
     expect(index('agent-instructions')).toBeGreaterThanOrEqual(0)
     expect(index('agent-instructions')).toBeLessThan(index('tool-skill'))
+    expect(index('skill')).toBeGreaterThanOrEqual(0)
+    expect(index('skill')).toBeLessThan(index('upstream-skills'))
   })
 
   it('preserves the forwarded spine configuration on the owning rows', () => {
@@ -458,6 +461,8 @@ describe('dsh spine expansion', () => {
   it('mounts the LLM title provider and the workspace storage chain', () => {
     const rows = productRows()
     const row = (id: string) => rows.find(entry => entry.id === id)
+    expect(row('session')?.name).toBe('@deepseek-ai/dsh-session-store')
+    expect(row('session-data-persisted')?.name).toBe('@deepseek-ai/dsh-session-data-persisted')
     // The all-prompts provider summarizes the first prompt and refreshes
     // automatic titles when later messages materially shift the topic.
     expect(row('session-title-llm')?.name).toBe('@deepseek-ai/dsh-session-title-all-prompts-llm')
@@ -699,5 +704,23 @@ describe('upstream capability adaptation rows', () => {
     expect(row('agent-team')?.config).toEqual({ maxTasks: 256 })
     expect(row('tool-agent-team')?.name).toBe('@deepseek-ai/dsh-tool-agent-team')
     expect(row('tui-command-team')?.name).toBe('@agi-fans/dsh-tui/command-team')
+  })
+
+  it('ships experimental SSH execution environments disabled by default with command-env mounted', () => {
+    const rows = productRows()
+    const row = (id: string) => rows.find(entry => entry.id === id)
+    const index = (id: string) => rows.findIndex(entry => entry.id === id)
+    expect(row('environment')).toMatchObject({ name: '@deepseek-ai/dsh-environment', disabled: true })
+    expect(row('environment-ssh-config')).toMatchObject({ name: '@deepseek-ai/dsh-environment-ssh-config', disabled: true })
+    expect(row('tool-environment')).toMatchObject({
+      name: '@deepseek-ai/dsh-tool-environment',
+      disabled: true,
+      config: { style: 'switch', allowHostSwitch: false },
+    })
+    expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
+    expect(index('working-directory')).toBeLessThan(index('environment'))
+    expect(index('subprocess')).toBeLessThan(index('environment'))
+    expect(index('environment')).toBeLessThan(index('environment-ssh-config'))
+    expect(index('environment')).toBeLessThan(index('tool-environment'))
   })
 })

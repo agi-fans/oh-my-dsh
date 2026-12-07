@@ -97,7 +97,7 @@ You do not need to memorize everything—these ten cover 90% of daily use:
 | **Transcript search (`Ctrl+Shift+F`)** | Type query, `Ctrl+N`/`Ctrl+P` jump while editing, `Enter` confirm then `n`/`N` jump, `/` edit query, `Esc` close |
 | **Diff & file viewer (`/diff`)** | `Tab` switch panes (wide), `V` diff/current file, `W` toggle wrap, `Alt+←`/`Alt+→` pan, `/` search, `G` go to line, `[`/`]` next/prev hunk, `Q` or `Alt+Y` with selection to quote into input box, `O` system open, `E` editor, `?` help |
 | **Trajectory (`/trajectory`)** | `Enter` open details, `Tab` switch panes, `←`/`→` switch tabs, `Space` expand context/subcalls, `t`/`c` fold turns/calls, `e` errors only, `s` sort slowest first, `f` zoom, `y` copy, `/` search |
-| **Session Library (`/resume`)** | `Alt+S` full-text search, `Alt+L` workspace list, `Alt+P` pin, `Alt+R` rename, `Alt+A` archive/restore, `Alt+V` archived view |
+| **Session Library (`/resume`)** | `Alt+S` full-text search, `Alt+L` workspace list, `Alt+P` pin, `Alt+R` rename, `Alt+A` archive/restore, `Alt+X` archive workspace, `Alt+V` archived view |
 | **Session Tree (`Esc` twice)** | Type to filter, `←`/`→` fold branches, `Ctrl+↑`/`Ctrl+↓` scroll preview, `Enter` branch or continue, `Alt+L`/`Alt+U`/`Alt+B` labels, `Alt+R` restore turn files |
 | **Document readers (`/help`, `/context` details, etc.)** | `↑`/`↓`/`PgUp`/`PgDn`/wheel scroll, `/` find, `Ctrl+N`/`Ctrl+P` matches, `S` sections, `Y` copy page/fields, `Esc` back |
 
