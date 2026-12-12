@@ -27,7 +27,7 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/logout` | 退出共享的 DeepSeek 账户，或删除本地保存的服务商密钥（不影响环境变量）。 |
 | `/settings`（别名 `/set`） | 在实时状态栏上方打开底部停靠设置面板。 |
 | `/permission` | 切换当前会话权限模式（`只读` / `工作区可写` / `完全访问` / `自动审查`），或管理记住的审批规则。 |
-| `/agent` | 在空白会话中选择 Agent 预设（Standard / PTC / Minimal / Creator）；`/agent inspect [预设ID]` 查看预设包含的组件；`/agent creator` 直接进入插件开发模式（不改全局默认预设）。 |
+| `/agent` | 在空白会话或尚未记录预设的恢复会话中选择 Agent 预设（Standard / PTC / Minimal / Creator）；`/agent inspect [预设ID]` 查看预设包含的组件；`/agent creator` 直接进入插件开发模式（不改全局默认预设）。 |
 | `/env [主机 [路径]\|local\|status]` | 在 `/settings` 开启**远端 SSH 执行环境**后，选择发现的 SSH 主机并核对 SHA256 主机密钥后切到远端目录运行模型工具（`@` 补全、`/diff` 与 `!` 仍作用于本机工作区）。 |
 
 ### `/model` 全部用法

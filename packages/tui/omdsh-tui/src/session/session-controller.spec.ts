@@ -588,7 +588,7 @@ describe('SessionRuntime inspected-subagent delivery', () => {
     let otherAgent: Agent | undefined
     let projectionChanged: ((session: typeof childSession, key: 'permissions') => void) | undefined
     ctx.provide('sessionProjections', {
-      snapshot: (session: typeof childSession) => ({ values: {
+      getProjections: (session: typeof childSession) => ({ values: {
         permissions: { currentValue: session.id === childId ? childPermission : 'workspace-write', options: [] },
         ...(mode === 'seeded' ? {
           sessionStats: sessionStats(session.snapshotEvents()),
@@ -1345,7 +1345,7 @@ describe('SessionRuntime continuation and full prompt retry', () => {
     if (condition === 'steer') Object.assign(f.agent.inbox, { nextStep: [message] })
     if (condition === 'local') vi.mocked(f.tui.pendingInputs.list).mockReturnValue([{}] as never)
     if (condition === 'cancel') signal.abort()
-    if (condition === 'question') f.ctx.provide('sessionProjections', { snapshot: () => ({ values: { userQuestions: { active: [{ state: 'open' }] } } }) } as never)
+    if (condition === 'question') f.ctx.provide('sessionProjections', { getProjections: () => ({ values: { userQuestions: { active: [{ state: 'open' }] } } }) } as never)
     try {
       await expect(f.runtime.continueGeneration(f.agent, 7, signal.signal)).rejects.toThrow()
       await expect(f.runtime.retryLastPrompt(f.agent, signal.signal)).rejects.toThrow()
@@ -2108,24 +2108,114 @@ describe('SessionRuntime background session coordination', () => {
 })
 
 describe('sessionEnvironment', () => {
-  it('returns undefined when toolEnvironments is unmounted despite historical remote projections', async () => {
+  it('returns undefined when toolExecHosts is unmounted despite historical remote projections', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     ctx.on('session/flush', () => {})
     const session = createStoredSession(ctx, SessionId('env-proj'))
-    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'ssh-build', cwd: '/srv/app' } })
     ctx.provide('workingDirectory', {
       get: () => '/local',
       defaultDirectory: '/local',
-      environment: () => ({ id: 'ssh-build', cwd: '/srv/app' }),
+      host: () => ({ id: 'ssh-build', cwd: '/srv/app' }),
     } as never)
     try {
       expect(sessionEnvironment(ctx, session)).toBeUndefined()
-      ctx.provide('toolEnvironments', {
+      ctx.provide('toolExecHosts', {
         hosts: () => [{ handle: 'ssh-build', displayName: 'build', local: false }],
         selectionOf: () => ({ host: 'ssh-build', cwd: '/srv/app' }),
       } as never)
       expect(sessionEnvironment(ctx, session)).toEqual({ host: 'ssh-build', displayName: 'build', cwd: '/srv/app' })
     } finally { await ctx.fiber.dispose() }
+  })
+})
+
+describe('SessionRuntime.changeAgentPreset', () => {
+  it('allows selecting and recording a preset on an unrecorded non-blank session while refusing active turns', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(CommandRuntime)
+    ctx.on('session/flush', () => {})
+    const session = createStoredSession(ctx, SessionId('unrecorded-preset'))
+    session.append('user/message', { content: [{ type: 'text', text: 'Imported' }], source: { kind: 'user' } }, { surfaceOp: 'append' })
+
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('tools', { presentAs: () => () => undefined })
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined })
+
+    let recorded: string | null = null
+    const recompose = vi.fn(async (_c: Context, id: string) => ({ id }))
+    const presets = {
+      defaultId: 'standard',
+      presetForSession: () => recorded,
+      resolve: async () => ({ id: 'standard' }),
+      mount: async () => ({ id: 'standard' }),
+      recompose,
+    }
+    ctx.provide('agentPresets', presets as never)
+    agentCtx.provide('agentPresets', presets as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
+
+    let selectable = true
+    ctx.provide('sessionProjections', {
+      getProjections: () => ({ values: { agentPresetSelectable: selectable } }),
+      onChanged: () => () => {},
+    } as never)
+
+    const agent = {
+      id: session.id,
+      ctx: agentCtx,
+      session,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }),
+      inbox: { nextTurn: [], nextStep: [] },
+    } as unknown as Agent
+
+    ctx.provide('agents', {
+      create: async (options: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await options.setup?.(agentCtx, agent)
+        return { agent, dispose: async () => undefined } as unknown as AgentHandle
+      },
+      get: () => agent,
+    } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) } as never)
+
+    const tui = new Proxy({
+      ...stubTui(),
+      pendingInputs: { prepare: () => {}, acknowledge: () => {}, retain: () => {}, reconcile: () => {}, preserveMany: () => true },
+      setStatus: () => {},
+      setSession: () => {},
+      replaceSession: () => {},
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      // Choosing the fallback preset 'standard' on an unrecorded session appends agent-preset/selected without recompose.
+      expect(await runtime.changeAgentPreset(agent, 'standard')).toBe('standard')
+      expect(recompose).not.toHaveBeenCalled()
+      expect(session.snapshotEvents().some(event => event.type === 'agent-preset/selected' && event.data.agentPreset === 'standard')).toBe(true)
+
+      // Switching to another preset while agentPresetSelectable is true calls recompose.
+      recorded = 'standard'
+      expect(await runtime.changeAgentPreset(agent, 'code')).toBe('code')
+      expect(recompose).toHaveBeenCalledWith(agentCtx, 'code')
+
+      // Refuses during an active turn even if selectable.
+      ;(agent as { status: string }).status = 'running'
+      await expect(runtime.changeAgentPreset(agent, 'minimal')).rejects.toThrow('Finish or interrupt the active turn')
+      ;(agent as { status: string }).status = 'idle'
+
+      // Locks once agentPresetSelectable becomes false.
+      selectable = false
+      await expect(runtime.changeAgentPreset(agent, 'minimal')).rejects.toThrow('Agent is locked after the first prompt')
+    } finally {
+      await runtime.dispose()
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
   })
 })

@@ -7,7 +7,7 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { TuiToolPresentation } from '../chrome/tool-renderers.ts'
-import type {} from '@deepseek-ai/dsh-tool-environment'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 export const name = 'omdsh-tool-presentation'
@@ -52,8 +52,10 @@ interface CallRecord { event: SessionEvent; cwd: string | undefined; remoteHost:
  */
 function historicalLocationChange(event: SessionEvent): Location | undefined {
   if (event.type === 'workspace-root/change') {
-    return event.data.environment !== undefined
-      ? { cwd: event.data.environment.cwd, remoteHost: event.data.environment.id }
+    const legacy = (event.data as { environment?: { id: string; cwd: string } }).environment
+    const host = event.data.host ?? legacy
+    return host !== undefined
+      ? { cwd: host.cwd, remoteHost: host.id }
       : { cwd: event.data.cwd, remoteHost: undefined }
   }
   if ((event as { type: string }).type === 'working-directory/change') {
@@ -97,7 +99,7 @@ class HarnessToolPresentation implements ToolPresentationBridge {
   }
 
   #location(agent: Agent, initial = false): Location {
-    const toolEnvs = !initial && typeof this.#ctx.get === 'function' ? this.#ctx.get('toolEnvironments') : undefined
+    const toolEnvs = !initial && typeof this.#ctx.get === 'function' ? this.#ctx.get('toolExecHosts') : undefined
     const toolEnv = typeof toolEnvs?.selectionOf === 'function' ? toolEnvs.selectionOf(agent.session) : undefined
     if (toolEnv !== undefined) return { cwd: toolEnv.cwd, remoteHost: toolEnv.host }
     const service = typeof this.#ctx.get === 'function' ? this.#ctx.get('workingDirectory') : undefined

@@ -4,12 +4,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type {
-  EnvironmentConfirmation,
-  EnvironmentContext,
-  EnvironmentRegistry,
-  EnvironmentRunner,
-} from '@deepseek-ai/dsh-environment'
-import type { ToolEnvironmentHost, ToolEnvironmentService } from '@deepseek-ai/dsh-tool-environment'
+  ExecHostConfirmation,
+  ExecHostContext,
+  ExecHostRegistry,
+  ExecHostRunner,
+} from '@deepseek-ai/dsh-exec-host'
+import type { ToolExecHost, ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import { z } from 'zod'
 import { askPrompt, choosePrompt, confirmPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
@@ -40,12 +40,12 @@ const probeResultSchema = z.discriminatedUnion('kind', [
 type ProbeResult = z.infer<typeof probeResultSchema>
 
 /**
- * Resolve one remote directory and its subdirectories inside the environment daemon.
- * Self-contained because `@deepseek-ai/dsh-environment` transmits only the function source.
+ * Resolve one remote directory and its subdirectories inside the execution host daemon.
+ * Self-contained because `@deepseek-ai/dsh-exec-host` transmits only the function source.
  */
 async function probeRemoteDirectory(
   args: ProbeRequest,
-  env: Pick<EnvironmentContext, 'fs' | 'path' | 'cwd'>,
+  env: Pick<ExecHostContext, 'fs' | 'path' | 'cwd'>,
 ): Promise<ProbeResult> {
   const from = args.base ?? env.cwd
   const target = args.path === null ? from : env.path.resolve(from, args.path)
@@ -77,9 +77,9 @@ async function probeRemoteDirectory(
   return { kind: 'directory', path: resolved, parent: parent === resolved ? null : parent, entries }
 }
 
-const probeRunners = new WeakMap<EnvironmentRegistry, EnvironmentRunner<ProbeRequest, ProbeResult>>()
+const probeRunners = new WeakMap<ExecHostRegistry, ExecHostRunner<ProbeRequest, ProbeResult>>()
 
-function directoryProbeRunner(environments: EnvironmentRegistry): EnvironmentRunner<ProbeRequest, ProbeResult> {
+function directoryProbeRunner(environments: ExecHostRegistry): ExecHostRunner<ProbeRequest, ProbeResult> {
   let runner = probeRunners.get(environments)
   if (runner === undefined) {
     runner = environments.define(probeRemoteDirectory, { result: probeResultSchema })
@@ -100,7 +100,7 @@ function errorMessage(error: unknown): string {
 /** Prompt the human to verify an unknown SSH server host key fingerprint before connecting. */
 async function confirmHostKey(
   ctx: Context,
-  question: EnvironmentConfirmation,
+  question: ExecHostConfirmation,
   signal: AbortSignal,
 ): Promise<boolean> {
   if (ctx.tui.interactive !== true) return false
@@ -124,10 +124,10 @@ async function confirmHostKey(
 }
 
 function resolveRequestedHost(
-  hosts: readonly ToolEnvironmentHost[],
+  hosts: readonly ToolExecHost[],
   token: string,
   t: TranslateFn,
-): ToolEnvironmentHost {
+): ToolExecHost {
   const byHandle = hosts.find(host => host.handle === token)
   if (byHandle !== undefined) return byHandle
   if (token.toLowerCase() === 'local') {
@@ -148,7 +148,7 @@ function resolveRequestedHost(
 
 function formatStatusMarkdown(
   ctx: Context,
-  toolEnvs: ToolEnvironmentService,
+  toolEnvs: ToolExecHostService,
   agent: Agent,
 ): string {
   const selected = toolEnvs.selectionOf(agent.session)
@@ -171,7 +171,7 @@ function formatStatusMarkdown(
 
 async function applyLocalEnvironment(
   ctx: Context,
-  toolEnvs: ToolEnvironmentService,
+  toolEnvs: ToolExecHostService,
   agent: Agent,
   t: TranslateFn,
 ): Promise<string> {
@@ -181,15 +181,15 @@ async function applyLocalEnvironment(
 
 async function applyRemoteEnvironment(
   ctx: Context,
-  toolEnvs: ToolEnvironmentService,
+  toolEnvs: ToolExecHostService,
   agent: Agent,
-  host: ToolEnvironmentHost,
+  host: ToolExecHost,
   requestedPath: string | undefined,
   signal: AbortSignal,
   t: TranslateFn,
 ): Promise<string> {
   let targetPath = requestedPath
-  const environments = ctx.get('environments')
+  const environments = ctx.get('execHosts')
   if (environments !== undefined) {
     const current = toolEnvs.selectionOf(agent.session)
     const runner = directoryProbeRunner(environments)
@@ -216,10 +216,10 @@ async function applyRemoteEnvironment(
 
 async function browseRemoteDirectory(
   ctx: Context,
-  toolEnvs: ToolEnvironmentService,
-  environments: EnvironmentRegistry,
+  toolEnvs: ToolExecHostService,
+  environments: ExecHostRegistry,
   agent: Agent,
-  host: ToolEnvironmentHost,
+  host: ToolExecHost,
   initialBase: string | null,
   signal: AbortSignal,
   t: TranslateFn,
@@ -317,7 +317,7 @@ async function browseRemoteDirectory(
 
 async function interactiveSwitch(
   ctx: Context,
-  toolEnvs: ToolEnvironmentService,
+  toolEnvs: ToolExecHostService,
   invocation: CommandInvocation,
   t: TranslateFn,
 ): Promise<CommandResult> {
@@ -371,7 +371,7 @@ async function interactiveSwitch(
     const handle = choice.slice('host:'.length)
     const host = hosts.find(candidate => !candidate.local && candidate.handle === handle)
     if (host === undefined) continue
-    const environments = ctx.get('environments')
+    const environments = ctx.get('execHosts')
     if (environments === undefined) {
       const typed = await ctx.tui.prompt(askPrompt({
         localize: ['actions'],
@@ -417,7 +417,7 @@ async function interactiveSwitch(
 
 export async function handleEnvCommand(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
   const t = translator(ctx)
-  const toolEnvs = ctx.get('toolEnvironments')
+  const toolEnvs = ctx.get('toolExecHosts')
   if (toolEnvs === undefined) {
     return {
       kind: 'error',

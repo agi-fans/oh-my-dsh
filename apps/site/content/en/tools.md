@@ -8,7 +8,7 @@ Run `/tools` anytime to search every tool visible to the model and read its full
 
 ## Comparing the four Agent presets
 
-Switch presets on a blank session with `/agent`, or set the default for new sessions under `/settings` → **`Agent presets`**:
+Switch presets on a blank session—or a resumed session with no recorded preset yet—with `/agent`, or set the default for new sessions under `/settings` → **`Agent presets`**:
 
 | Preset | Focus | Tools included | Best for |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Switch presets on a blank session with `/agent`, or set the default for new sess
 | **`Minimal`** | Lean two-tool setup | Minimal file and shell pair only | Tight context budgets or minimal baseline comparisons |
 | **`Creator`** (`cordis`) | Plugin authoring | Standard catalog plus the bundled `dsh-doc` authoring skill and read-only runtime inspection (`cordis_inspect`) | Building or debugging omdsh plugins via `/agent creator` (without changing your default preset) |
 
-> Once the first message is sent, a session’s preset is locked to keep tool history consistent. Run `/agent inspect` anytime to inspect what is mounted.
+> Once a turn runs with a recorded preset, a session’s preset is locked to keep tool history consistent. Run `/agent inspect` anytime to inspect what is mounted.
 
 ## Built-in tool categories
 

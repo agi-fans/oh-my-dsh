@@ -54,6 +54,7 @@ const COMBINING_MARK_RE = /^[\p{Mn}\p{Me}]$/u
 
 /** East-Asian / emoji / combining-mark cell width of one code point. */
 export function charWidth(cp: number): number {
+  if (cp >= 0x20 && cp < 0x7f) return 1
   if (cp === 0) return 0
   if (cp < 0x20 || (cp >= 0x7f && cp < 0xa0) || cp === 0xad) return 0
   if (cp >= 0x300 && cp <= 0x36f) return 0
@@ -98,8 +99,49 @@ export function charWidth(cp: number): number {
     || (cp >= 0x20000 && cp <= 0x2fffd)
     || (cp >= 0x30000 && cp <= 0x3fffd)
   ) return 2
+  // Single-width non-combining Unicode blocks: Latin-1/extended, Greek,
+  // Cyrillic (excluding combining U+0483..U+0489), punctuation, arrows, box
+  // drawing, block elements, braille, and remaining BMP symbol ranges (zero- and
+  // double-width members inside U+2000..U+2BFF already returned above).
+  if (
+    (cp >= 0xa0 && cp <= 0x2ff && cp !== 0xad)
+    || (cp >= 0x370 && cp <= 0x482)
+    || (cp >= 0x48a && cp <= 0x52f)
+    || (cp >= 0x2010 && cp <= 0x2029)
+    || (cp >= 0x2030 && cp <= 0x205f)
+    || (cp >= 0x2100 && cp <= 0x2bff)
+  ) return 1
   if (cp >= 0x483 && COMBINING_MARK_RE.test(String.fromCodePoint(cp))) return 0
   return 1
+}
+
+/**
+ * Whether one UTF-16 code unit always forms a standalone grapheme cluster and
+ * never joins with neighbors under `Intl.Segmenter` (printable ASCII, Latin,
+ * Greek, Cyrillic without U+0483..U+0489, punctuation/arrows/box/symbols,
+ * kana, BMP CJK ideographs, and fullwidth forms).
+ */
+function isStandaloneGraphemeUnit(code: number): boolean {
+  if (code >= 0x20 && code <= 0x7e) return true
+  if (code >= 0xa0 && code <= 0x2ff) return code !== 0xad
+  if (code >= 0x370 && code <= 0x52f) return code < 0x483 || code > 0x489
+  if (code >= 0x2010 && code <= 0x2bff) {
+    return !(code >= 0x2028 && code <= 0x202e)
+      && !(code >= 0x2060 && code <= 0x206f)
+      && !(code >= 0x20d0 && code <= 0x20ff)
+  }
+  return (code >= 0x3041 && code <= 0x3098)
+    || (code >= 0x309b && code <= 0x30ff)
+    || (code >= 0x4e00 && code <= 0x9fff)
+    || (code >= 0xff00 && code <= 0xff60)
+    || (code >= 0xffe0 && code <= 0xffe6)
+}
+
+function isAllStandalone(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    if (!isStandaloneGraphemeUnit(text.charCodeAt(i))) return false
+  }
+  return true
 }
 
 let clusterSegmenter: Intl.Segmenter | undefined
@@ -175,19 +217,29 @@ function clusterSpans(text: string): { index: number; cluster: string }[] {
 /** Visible column count, ignoring ANSI and counting wide glyphs as two cells. */
 export function visibleWidth(text: string): number {
   if (text.length === 0) return 0
-  // Printable-ASCII fast path: skip ANSI stripping, regex tests, and UTF-16 iteration.
-  if (!text.includes('\x1b')) {
-    let ascii = true
+  const hasAnsi = text.includes('\x1b')
+  // Fast path: printable ASCII, box drawing, block elements, and braille
+  // without escapes are always 1 cell per UTF-16 unit.
+  if (!hasAnsi) {
+    let simple = true
     for (let i = 0; i < text.length; i += 1) {
       const code = text.charCodeAt(i)
-      if (code < 0x20 || code >= 0x7f) { ascii = false; break }
+      if (
+        (code < 0x20 || code >= 0x7f)
+        && (code < 0x2500 || code > 0x259f)
+        && (code < 0x2800 || code > 0x28ff)
+      ) { simple = false; break }
     }
-    if (ascii) return text.length
+    if (simple) return text.length
   }
-  const plain = text.includes('\x1b') ? stripAnsi(text) : text
+  const plain = hasAnsi ? stripAnsi(text) : text
   if (!CLUSTER_RE.test(plain)) {
     let width = 0
-    for (const ch of plain) width += charWidth(ch.codePointAt(0) ?? 0)
+    for (let i = 0; i < plain.length;) {
+      const cp = plain.codePointAt(i) ?? 0
+      width += charWidth(cp)
+      i += cp > 0xffff ? 2 : 1
+    }
     return width
   }
   let width = 0
@@ -304,15 +356,29 @@ export function sliceCells(text: string, start: number, width: number): string {
       else prefix += part.value
       continue
     }
-    for (const { segment: cluster } of segments(part.value)) {
-      const cells = graphemeWidth(cluster)
-      if (cell >= end) break
-      if (cell + cells > start) {
-        if (!started) { out += prefix; started = true }
-        out += cell < start || cell + cells > end
-          ? ' '.repeat(Math.max(0, Math.min(end, cell + cells) - Math.max(start, cell))) : cluster
+    if (isAllStandalone(part.value)) {
+      for (let i = 0; i < part.value.length; i += 1) {
+        const ch = part.value[i]!
+        const cells = charWidth(part.value.charCodeAt(i))
+        if (cell >= end) break
+        if (cell + cells > start) {
+          if (!started) { out += prefix; started = true }
+          out += cell < start || cell + cells > end
+            ? ' '.repeat(Math.max(0, Math.min(end, cell + cells) - Math.max(start, cell))) : ch
+        }
+        cell += cells
       }
-      cell += cells
+    } else {
+      for (const { segment: cluster } of segments(part.value)) {
+        const cells = graphemeWidth(cluster)
+        if (cell >= end) break
+        if (cell + cells > start) {
+          if (!started) { out += prefix; started = true }
+          out += cell < start || cell + cells > end
+            ? ' '.repeat(Math.max(0, Math.min(end, cell + cells) - Math.max(start, cell))) : cluster
+        }
+        cell += cells
+      }
     }
     if (cell >= end) break
   }
@@ -334,13 +400,24 @@ export function hyperlinkAt(text: string, column: number): string | undefined {
       }
       continue
     }
-    for (const { segment: cluster } of segments(part.value)) {
-      const cw = graphemeWidth(cluster)
-      if (cw > 0 && column >= cell && column < cell + cw) {
-        return target === '' ? undefined : target
+    if (isAllStandalone(part.value)) {
+      for (let i = 0; i < part.value.length; i += 1) {
+        const cw = charWidth(part.value.charCodeAt(i))
+        if (cw > 0 && column >= cell && column < cell + cw) {
+          return target === '' ? undefined : target
+        }
+        cell += cw
+        if (cell > column) return undefined
       }
-      cell += cw
-      if (cell > column) return undefined
+    } else {
+      for (const { segment: cluster } of segments(part.value)) {
+        const cw = graphemeWidth(cluster)
+        if (cw > 0 && column >= cell && column < cell + cw) {
+          return target === '' ? undefined : target
+        }
+        cell += cw
+        if (cell > column) return undefined
+      }
     }
   }
   return undefined

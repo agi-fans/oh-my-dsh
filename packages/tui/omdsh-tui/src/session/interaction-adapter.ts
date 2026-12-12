@@ -202,7 +202,7 @@ async function answerPendingQuestions(
   agent: Agent,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  const read = () => ctx.get('sessionProjections')?.snapshot(agent.session).values.userQuestions?.active ?? []
+  const read = () => ctx.get('sessionProjections')?.getProjections(agent.session).values.userQuestions?.active ?? []
   const continued = read().filter(question => question.state === 'continued')
   if (continued.length === 0) return 'No pending questions in this session.'
   const id = continued.length === 1 ? continued[0]?.callId : await tui.prompt({

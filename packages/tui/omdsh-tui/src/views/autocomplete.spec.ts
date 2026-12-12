@@ -11,6 +11,7 @@ import {
   findLeadingSlashCommandStart,
   formatHelpText,
   leadingSlashCommandNameRange,
+  matchHighlightRanges,
   parseSlashInput,
   renderAutocomplete,
   resolveSlashCommand,
@@ -381,4 +382,36 @@ it('searches localized plugin descriptions and ranks exact names before descript
   const commands = [{ name: 'example', description: 'Open settings' }, { name: 'settings', description: 'Preferences' }]
   expect(buildSlashCommandCompletions(commands, '设置', 'zh-CN').map(item => item.value)).toContain('example')
   expect(buildSlashCommandCompletions(commands, 'settings', 'zh-CN')[0]?.value).toBe('settings')
+})
+
+describe('@ completion matched-character highlights', () => {
+  it('computes contiguous and subsequence match ranges without splitting surrogate pairs', () => {
+    expect(matchHighlightRanges('auto', 'autocomplete.ts')).toEqual([[0, 4]])
+    expect(matchHighlightRanges('act', 'autocomplete.ts')).toEqual([[0, 1], [4, 5], [10, 11]])
+    expect(matchHighlightRanges('中文', 'demo-🐳-中文.md')).toEqual([[8, 10]])
+    expect(matchHighlightRanges('', 'autocomplete.ts')).toEqual([])
+  })
+
+  it('highlights matched spans on @ candidates without altering plain text, width, or slash command rendering', () => {
+    const color = createTheme(true, 'truecolor', 'dark')
+    const items = [
+      { value: '', label: 'Files & folders', kind: 'heading' as const },
+      { value: '@src/views/autocomplete.ts', label: 'autocomplete.ts', description: 'src/views/autocomplete.ts', kind: 'path' as const },
+      { value: '@src/views/中文🐳auto.ts', label: '中文🐳auto.ts', description: 'src/views/中文🐳auto.ts', kind: 'path' as const },
+    ]
+    const plainLines = renderAutocomplete(items, 1, color, 64)
+    const highlighted = renderAutocomplete(items, 1, color, 64, 'auto')
+    expect(highlighted.map(stripAnsi)).toEqual(plainLines.map(stripAnsi))
+    // Selected item uses underline without injecting an inner bold/fg reset, and description highlights `auto` cleanly.
+    expect(highlighted[1]).toContain(color.underline('auto'))
+    expect(highlighted[1]).toContain(color.bold('auto'))
+    // Unselected item highlights matched characters in bold accent without background fill.
+    expect(highlighted[2]).toContain(color.bold(color.fg('accent', 'auto')))
+    for (const width of [20, 32, 64]) {
+      expect(renderAutocomplete(items, 1, color, width, 'auto').every(row => visibleWidth(row) <= width)).toBe(true)
+    }
+
+    const slashItems = [{ value: 'help', label: 'help', description: 'Show help' }]
+    expect(renderAutocomplete(slashItems, 0, color, 40, 'he')).toEqual(renderAutocomplete(slashItems, 0, color, 40))
+  })
 })

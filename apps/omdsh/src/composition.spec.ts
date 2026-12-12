@@ -477,6 +477,8 @@ describe('dsh spine expansion', () => {
       'shell-env': '@deepseek-ai/dsh-shell-env',
       'tool-bash': '@deepseek-ai/dsh-tool-bash',
       'agent-instructions': '@deepseek-ai/dsh-agent-instructions',
+      'working-directory': '@deepseek-ai/dsh-working-directory',
+      'working-directory-context': '@deepseek-ai/dsh-working-directory-context',
       'tool-skill': '@deepseek-ai/dsh-tool-skill',
       'tool-jobs': '@deepseek-ai/dsh-tool-jobs',
       'agent-loop': '@deepseek-ai/dsh-agent-loop',
@@ -491,6 +493,8 @@ describe('dsh spine expansion', () => {
     expect(index('agent-instructions')).toBeLessThan(index('tool-skill'))
     expect(index('skill')).toBeGreaterThanOrEqual(0)
     expect(index('skill')).toBeLessThan(index('upstream-skills'))
+    expect(index('system-prompt')).toBeLessThan(index('working-directory-context'))
+    expect(index('working-directory')).toBeLessThan(index('working-directory-context'))
   })
 
   it('preserves the forwarded spine configuration on the owning rows', () => {
@@ -500,7 +504,7 @@ describe('dsh spine expansion', () => {
     expect(row('tools')?.config).toBeUndefined()
     expect(row('tool-registry-native')?.name).toBe('@deepseek-ai/dsh-tool-registry-native')
     expect(row('agent-instructions')?.config).toEqual({ maxBytes: 65536 })
-    expect(row('agent-loop')?.config).toEqual({ agents: [] })
+    expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('skill-filesystem')?.config).toHaveProperty('dshHome')
     expect(row('shell-env')?.config).toHaveProperty('dshHome')
   })
@@ -757,17 +761,17 @@ describe('upstream capability adaptation rows', () => {
     const rows = productRows()
     const row = (id: string) => rows.find(entry => entry.id === id)
     const index = (id: string) => rows.findIndex(entry => entry.id === id)
-    expect(row('environment')).toMatchObject({ name: '@deepseek-ai/dsh-environment', disabled: true })
-    expect(row('environment-ssh-config')).toMatchObject({ name: '@deepseek-ai/dsh-environment-ssh-config', disabled: true })
-    expect(row('tool-environment')).toMatchObject({
-      name: '@deepseek-ai/dsh-tool-environment',
+    expect(row('exec-host')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host', disabled: true })
+    expect(row('exec-host-ssh-config')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host-ssh-config', disabled: true })
+    expect(row('tool-exec-host')).toMatchObject({
+      name: '@deepseek-ai/dsh-tool-exec-host',
       disabled: true,
       config: { style: 'switch', allowHostSwitch: false },
     })
     expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
-    expect(index('working-directory')).toBeLessThan(index('environment'))
-    expect(index('subprocess')).toBeLessThan(index('environment'))
-    expect(index('environment')).toBeLessThan(index('environment-ssh-config'))
-    expect(index('environment')).toBeLessThan(index('tool-environment'))
+    expect(index('working-directory')).toBeLessThan(index('exec-host'))
+    expect(index('subprocess')).toBeLessThan(index('exec-host'))
+    expect(index('exec-host')).toBeLessThan(index('exec-host-ssh-config'))
+    expect(index('exec-host')).toBeLessThan(index('tool-exec-host'))
   })
 })

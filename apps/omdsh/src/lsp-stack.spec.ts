@@ -22,6 +22,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { afterEach, describe, expect, it } from 'vitest'
+import { ensureSessionData } from './test-support/session.ts'
 
 const fixture = fileURLToPath(new URL('./fixtures/fake-lsp-server.mjs', import.meta.url))
 
@@ -86,6 +87,7 @@ describe('composed language-server stack', () => {
   it('registers the model-facing lsp tool once the row trio is mounted', async () => {
     const root = workspace()
     const ctx = new Context()
+    ensureSessionData(ctx)
     try {
       await ctx.plugin(LocalFileSystem)
       await ctx.plugin(LocalSubprocess)

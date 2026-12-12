@@ -141,8 +141,8 @@ export interface ViewOptions {
   colorDepth?: ColorDepth
   /** Shipped palette; defaults to dark. */
   themeName?: ThemeName
-  /** Slash-command popup sitting under the editor. */
-  autocomplete?: { items: readonly AutocompleteItem[]; selected: number }
+  /** Slash-command or `@` completion popup sitting under the editor. */
+  autocomplete?: { items: readonly AutocompleteItem[]; selected: number; query?: string; prefix?: string }
   /** Ctrl+R history-search overlay; replaces the editor while open. */
   historySearch?: HistorySearchState
   /** `/settings` overlay; replaces the editor while open. */
@@ -3054,7 +3054,13 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const autocomplete = promptSelector !== undefined || settings !== undefined || search !== undefined
     || options.autocomplete === undefined
     ? []
-    : renderAutocomplete(options.autocomplete.items, options.autocomplete.selected, theme, width)
+    : renderAutocomplete(
+      options.autocomplete.items,
+      options.autocomplete.selected,
+      theme,
+      width,
+      options.autocomplete.query ?? (options.autocomplete.prefix?.startsWith('@') ? options.autocomplete.prefix.slice(1).replace(/^["']|["']$/gu, '') : undefined),
+    )
   const inputLines = promptSelector?.lines ?? settings?.lines ?? search?.lines
     ?? (editor === undefined ? [] : editor.lines)
   const countReserved = (): number => aside.length + inputLines.length + working.length + inspect.length + subagents.length + todos.length + goal.length + questions.length + queuedSubmissions.length + turnError.length + spacer + autocomplete.length + statusFooter.length

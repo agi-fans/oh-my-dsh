@@ -52,7 +52,7 @@ describe('Plan behavior through the shipped composition', () => {
           } else {
             await ask('BASELINE');
             const baseline = state();
-            const permissionBefore = ctx.sessionProjections.snapshot(agent.session).values.permissions;
+            const permissionBefore = ctx.sessionProjections.getProjections(agent.session).values.permissions;
             const entered = await command('/plan');
             const idle = state();
             const badExit = await command('/plan off', [{ type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }]);
@@ -76,7 +76,7 @@ describe('Plan behavior through the shipped composition', () => {
             handles.push(fork);
             console.log('PLAN_PROBE ' + JSON.stringify({ baseline, idle, entered, badExit, afterBadExit, queuedExit, cancelledExit, settled,
               prompts, requestsBeforeFollowup, presentations: history, forkState: ctx.planMode.get(fork.agent), forkPresentations: present(fork.agent),
-              messages: agent.session.deriveMessages(), permissionBefore, permission: ctx.sessionProjections.snapshot(agent.session).values.permissions }));
+              messages: agent.session.deriveMessages(), permissionBefore, permission: ctx.sessionProjections.getProjections(agent.session).values.permissions }));
           }
         } finally { await off?.(); for (const handle of handles.reverse()) await handle.dispose(); await ctx.fiber.dispose() }
       `)

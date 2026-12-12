@@ -16,7 +16,7 @@ omdsh plugins extend the running Cordis plugin tree through published DeepSeek H
 | Settings & secrets | `settings`, `credentials` | Live schema fields auto-render under `/settings → Advanced`; secrets stay encrypted |
 | User prompts & notices | `tui` (`prompt`, `notice`, `commandOutput`) | Local terminal owns focus, cancellation, keyboard/mouse input, and composer return |
 | Session behavior | `agent` / `session` services and durable events | Scoped to your plugin’s Cordis lifecycle |
-| Personas & Skills | Agent presets and Skill registry | Chosen via `/agent` (blank sessions) or `/<skill-name>` |
+| Personas & Skills | Agent presets and Skill registry | Chosen via `/agent` (before a recorded turn) or `/<skill-name>` |
 
 Declare required services in `inject` and register resources via `ctx.effect(...)` inside `apply(ctx)` so unloading disposes cleanly. See the [TUI manifest](https://github.com/agi-fans/oh-my-dsh/blob/main/packages/tui/omdsh-tui/package.json) for published entry points.
 

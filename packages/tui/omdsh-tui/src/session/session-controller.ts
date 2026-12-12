@@ -55,7 +55,7 @@ import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type {} from '@deepseek-ai/dsh-tool-environment'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { SubagentDescendantListEntry, SubagentPromptRequestId } from '@deepseek-ai/dsh-subagent'
 import type { StreamDelta } from '../views/event-views.ts'
@@ -90,6 +90,7 @@ import { configureAgentContext } from '../runtime/agent-profile.ts'
 import { BTW_PRESET } from '../runtime/btw-policy.ts'
 import { reviewFileRecovery } from '../runtime/file-recovery-review.ts'
 import {
+  isAgentPresetSelectable,
   isBlankSession,
 } from './session-configuration.ts'
 import { submissionCommandText } from '../input/image-paste.ts'
@@ -186,7 +187,7 @@ export function sessionControls(projection?: TuiStatsProjection, livePlan?: { ac
 
 /** Active non-local execution environment selected for the session, if any. */
 export function sessionEnvironment(ctx: Context, session: Session): TuiSessionControls['environment'] {
-  const environments = ctx.get('toolEnvironments')
+  const environments = ctx.get('toolExecHosts')
   if (environments === undefined) return undefined
   const selected = environments.selectionOf(session)
   if (selected === undefined) return undefined
@@ -1068,7 +1069,7 @@ export class SessionRuntime {
     if (agent.status !== 'idle' || this.#pendingSends.has(agent)) throw new Error('Wait for the current work to finish before continuing or resending.')
     if (agent.inbox.nextTurn.length > 0 || agent.inbox.nextStep.some(message => message.source.kind === 'user')
       || (this.#tui.pendingInputs?.list().length ?? 0) > 0) throw new Error('Resolve pending input in /queue before continuing or resending.')
-    if (this.#descendantApprovals.size > 0 || this.#ctx.get('sessionProjections')?.snapshot(agent.session).values.userQuestions?.active.some(question => question.state !== 'continued')) {
+    if (this.#descendantApprovals.size > 0 || this.#ctx.get('sessionProjections')?.getProjections(agent.session).values.userQuestions?.active.some(question => question.state !== 'continued')) {
       throw new Error('Answer the pending question or approval before continuing or resending.')
     }
   }
@@ -1688,15 +1689,23 @@ export class SessionRuntime {
       || left.id.localeCompare(right.id))
   }
 
-  /** Recompose one blank session, including the preset's fixed tool exposure. */
+  /** Recompose a blank or unrecorded session, including the preset's fixed tool exposure. */
   async changeAgentPreset(agent: Agent, id: string): Promise<string> {
     this.assertActive(agent)
-    if (!isBlankSession(agent.session)) {
+    if (agent.status === 'running') {
+      throw new Error('Finish or interrupt the active turn before changing the Agent preset.')
+    }
+    if (!isAgentPresetSelectable(this.#ctx, agent.session)) {
       throw new Error('Agent is locked after the first prompt. Start /new, then choose the Agent before sending a message.')
     }
     const active = this.#requiredActive()
-    if (active.agentPreset === id) return active.agentPreset
-    const preset = await this.#ctx.agentPresets.recompose(agent.ctx, id)
+    const recorded = this.#ctx.agentPresets.presetForSession?.(agent.session)
+    if (active.agentPreset === id && (recorded === id || (recorded === undefined && isBlankSession(agent.session)))) {
+      return active.agentPreset
+    }
+    const preset = active.agentPreset === id
+      ? { id }
+      : await this.#ctx.agentPresets.recompose(agent.ctx, id)
     active.agentPreset = preset.id
     agent.session.append('agent-preset/selected', { agentPreset: preset.id })
     this.#pushTools()
@@ -2271,7 +2280,7 @@ export class SessionRuntime {
     const session = this.#lookupSession(id)
     const events = session?.ownEvents() ?? this.#inspectedEvents
     this.#inspectedEvents = events
-    const projection = session === undefined ? undefined : this.#ctx.get('sessionProjections')?.snapshot(session).values
+    const projection = session === undefined ? undefined : this.#ctx.get('sessionProjections')?.getProjections(session).values
     const child = this.#ctx.get('agents')?.get(SessionId(id))
     const selection = child?.model.current()
     // Whole-log totals include a seeded parent's history. Child activity
@@ -2489,7 +2498,7 @@ export class SessionRuntime {
 
   /** Read one client-visible snapshot. Host-only projection state is never consulted. */
   #projection(active: ActiveSession): TuiStatsProjection | undefined {
-    return this.#ctx.get('sessionProjections')?.snapshot(active.handle.agent.session).values
+    return this.#ctx.get('sessionProjections')?.getProjections(active.handle.agent.session).values
   }
 
   #stats(active: ActiveSession, projection: TuiStatsProjection | undefined = this.#projection(active)): TuiSessionStats {

@@ -235,16 +235,49 @@ interface ConfirmedRow {
  * of its own.
  */
 /**
+ * Lazy per-index view over `frame.lines` that sanitizes each line only when
+ * touched, avoiding O(N) re-sanitization and map allocation on frozen rows.
+ */
+class SanitizedLines {
+  readonly #raw: readonly string[]
+  readonly #cache = new Map<number, string>()
+  readonly length: number
+
+  constructor(raw: readonly string[]) {
+    this.#raw = raw
+    this.length = raw.length
+  }
+
+  at(index: number): string | undefined {
+    if (index < 0 || index >= this.length) return undefined
+    let value = this.#cache.get(index)
+    if (value === undefined) {
+      value = sanitizeDisplayLine(String(this.#raw[index]))
+      this.#cache.set(index, value)
+    }
+    return value
+  }
+
+  slice(start: number, end = this.length): string[] {
+    const from = Math.max(0, start)
+    const to = Math.min(this.length, end)
+    const out: string[] = []
+    for (let i = from; i < to; i += 1) out.push(this.at(i)!)
+    return out
+  }
+}
+
+/**
  * The credited rows on the stack, as ranges: entries that hold a document line and
  * whose text has been confirmed. This is the ledger — derived, not maintained
  * alongside.
  */
-function creditedRows(stack: readonly PushedRow[], next?: readonly string[]): { start: number; end: number }[] {
+function creditedRows(stack: readonly PushedRow[], next?: SanitizedLines): { start: number; end: number }[] {
   return mergeRanges(stack
     .filter(row => row.credited)
     .filter((row): row is PushedRow & { document: number; text: string } =>
       row.document !== undefined && row.text !== undefined)
-    .filter(row => next === undefined || (next[row.document] ?? '') === row.text)
+    .filter(row => next === undefined || (next.at(row.document) ?? '') === row.text)
     .map(row => ({ start: row.document, end: row.document + 1 })))
 }
 
@@ -272,7 +305,7 @@ function creditedRows(stack: readonly PushedRow[], next?: readonly string[]): { 
  */
 function frameTextIndex(
   frame: Frame | undefined,
-  next: readonly string[],
+  next: SanitizedLines,
   document: number,
 ): number | undefined {
   const range = frame?.documentRows
@@ -404,7 +437,7 @@ export class MainScreenRenderer {
   /** First logical row not frozen above the screen in the current epoch. */
   #physical = 0
   /** Last followed document, retained for mapping a reshape's frozen boundary. */
-  #followRows: readonly string[] = []
+  #followRows: SanitizedLines = new SanitizedLines([])
   /** End of transcript rows; changing live chrome must not break suffix matching. */
   #followEnd = 0
   #lastBodyRows: Array<{ row: number; text: string }> = []
@@ -831,7 +864,7 @@ export class MainScreenRenderer {
       || (graphic !== undefined && (this.#reanchor || !this.#altActive))
     const removeGraphic = this.#imageChanged && oldGraphic?.protocol === 'kitty' ? deleteImage(this.#imageId) : ''
     this.#image = graphic
-    const next = frame.lines.map(line => sanitizeDisplayLine(String(line)))
+    const next = new SanitizedLines(frame.lines)
     const liveStart = Math.max(0, Math.min(frame.liveStart ?? 0, next.length))
     const livePinned = frame.livePinned !== false
     const cursor = frame.cursor ?? { row: next.length, column: 0 }
@@ -1012,7 +1045,7 @@ export class MainScreenRenderer {
   }
 
   #paintTransient(
-    next: readonly string[],
+    next: SanitizedLines,
     cursor: { row: number; column: number },
     cursorVisible: boolean,
     surface: 'overlay' | 'scroll' | undefined,
@@ -1163,7 +1196,7 @@ export class MainScreenRenderer {
   }
 
   #paintFollow(
-    next: readonly string[],
+    next: SanitizedLines,
     liveStart: number,
     livePinned: boolean,
     cursor: { row: number; column: number },
@@ -1502,10 +1535,10 @@ export class MainScreenRenderer {
   }
 
   /** Map a frozen row index across a changed span, keeping its suffix aligned. */
-  #reshapedBoundary(next: readonly string[], end: number, transcript: Frame['transcript']): number {
+  #reshapedBoundary(next: SanitizedLines, end: number, transcript: Frame['transcript']): number {
     const before = this.#followRows
     let prefix = Math.min(this.#reflowFrom ?? 0, this.#followEnd, end)
-    while (prefix < this.#followEnd && prefix < end && before[prefix] === next[prefix]) prefix += 1
+    while (prefix < this.#followEnd && prefix < end && before.at(prefix) === next.at(prefix)) prefix += 1
     if (this.#physical <= prefix) return this.#physical
     // Block indices remain stable within a document, even if new turns arrive
     // during browsing. They keep appended content out of the reshaped span.
@@ -1524,7 +1557,7 @@ export class MainScreenRenderer {
     }
     let oldEnd = this.#followEnd
     let newEnd = end
-    while (oldEnd > prefix && newEnd > prefix && before[oldEnd - 1] === next[newEnd - 1]) {
+    while (oldEnd > prefix && newEnd > prefix && before.at(oldEnd - 1) === next.at(newEnd - 1)) {
       oldEnd -= 1
       newEnd -= 1
     }
@@ -1544,7 +1577,7 @@ export class MainScreenRenderer {
    * screen, so two passes would erase the first one's rows.
    */
   #paintFlushRanges(
-    next: readonly string[],
+    next: SanitizedLines,
     ranges: readonly (readonly [number, number])[],
     viewStart: number,
   ): string {
@@ -1566,7 +1599,7 @@ export class MainScreenRenderer {
   }
 
   #paintFlush(
-    next: readonly string[],
+    next: SanitizedLines,
     start: number,
     committedEnd: number,
     viewStart: number,
@@ -1630,7 +1663,7 @@ export class MainScreenRenderer {
     return out
   }
 
-  #target(next: readonly string[], start: number, anchor: 'top' | 'bottom'): ScreenTarget {
+  #target(next: SanitizedLines, start: number, anchor: 'top' | 'bottom'): ScreenTarget {
     const content = next.slice(start, start + this.#height).map(line => line ?? '')
     const offset = anchor === 'bottom' ? Math.max(0, this.#height - content.length) : 0
     const rows = this.#blankScreen()
@@ -1798,7 +1831,7 @@ export class MainScreenRenderer {
    * but they do occupy the **tail**, and a later grow pulls from exactly there. A
    * ledger that only knows about deductible rows would pop the wrong position.
    */
-  #activeCreditedRows(next?: readonly string[]): { start: number; end: number }[] {
+  #activeCreditedRows(next?: SanitizedLines): { start: number; end: number }[] {
     if (this.#credited.size === 0) return []
     return creditedRows([...this.#credited], next)
   }
@@ -1818,7 +1851,7 @@ export class MainScreenRenderer {
     this.#provenTail = Math.min(this.#provenTail, this.#pushed.length)
   }
 
-  #noteFlushed(next: readonly string[], documents: readonly number[]): void {
+  #noteFlushed(next: SanitizedLines, documents: readonly number[]): void {
     // A real flush appends positions in the order they were sent, so from here the newest
     // entries do describe the tail again; a pull may consume them.
     // A real flush appends its positions in the order they were sent, so the ordered suffix grows
@@ -1831,7 +1864,7 @@ export class MainScreenRenderer {
       this.#pushed.push({
         document,
         text: undefined,
-        shown: next[document] ?? '',
+        shown: next.at(document) ?? '',
         credited: false,
       })
     }
@@ -2213,7 +2246,7 @@ export class MainScreenRenderer {
    * dropped only when it is genuinely no longer tracked, and is skipped while its confirmation
    * is closed or already granted.
    */
-  #settleProtection(next: readonly string[], frame: Frame): void {
+  #settleProtection(next: SanitizedLines, frame: Frame): void {
     if (this.#unconfirmedProtection.length === 0) return
     const kept: PushedRow[] = []
     // While the tail's order is unknown, knowing a row's document does not say the instance is
@@ -2238,7 +2271,7 @@ export class MainScreenRenderer {
         continue
       }
       // A row whose text differs is settled: this comparison is over and grants no credit.
-      if ((next[at] ?? '') === copy.shown) {
+      if ((next.at(at) ?? '') === copy.shown) {
         copy.text = copy.shown
         copy.credited = true
         this.#credited.add(copy)
@@ -2248,7 +2281,7 @@ export class MainScreenRenderer {
   }
 
   #planProtection(
-    next: readonly string[],
+    next: SanitizedLines,
     frame: Frame | undefined,
   ): { lead: string; confirmed: { start: number; end: number }[] } {
     // The trigger is the **outstanding risk**, not the presence of identifiable rows: a
@@ -2272,7 +2305,7 @@ export class MainScreenRenderer {
       // A row rewritten since the move is new text and still owes its own commit; a row
       // the frame cannot locate is unknown, and unknown is not a deduction either.
       const at = frameTextIndex(frame, next, row.document)
-      const matches = at !== undefined && (next[at] ?? '') === row.shown
+      const matches = at !== undefined && (next.at(at) ?? '') === row.shown
       const copy: PushedRow = {
         ...row,
         text: matches ? row.shown : undefined,
@@ -2341,7 +2374,7 @@ export class MainScreenRenderer {
   }
 
   #creditAgainst(
-    next: readonly string[],
+    next: SanitizedLines,
     frame: Frame | undefined,
     record: ParkedMove,
   ): { confirmed: ConfirmedRow[]; remaining: 'unresolved' | undefined; pushed?: (number | undefined)[] } {
@@ -2397,14 +2430,14 @@ export class MainScreenRenderer {
       // credited. Replaced text: the old row entering history says nothing about
       // the new one, so this row is simply not credited — and that is a complete
       // answer, not an open question.
-      if (shown.replace(/\s+$/u, '') === (next[at2] ?? '').replace(/\s+$/u, '')) {
+      if (shown.replace(/\s+$/u, '') === (next.at(at2) ?? '').replace(/\s+$/u, '')) {
         // The text it matched is stored with the credit. A confirmation is
         // evidence about *that* document, and the document can still change before
         // the credit is spent: a row confirmed here and rewritten before the flush
         // arrives is new text, and subtracting the old credit for it would drop it
         // from history entirely. Re-checked at use time, the stale credit simply
         // stops applying.
-        confirmed.push({ start: document, end: document + 1, text: next[at2] ?? '' })
+        confirmed.push({ start: document, end: document + 1, text: next.at(at2) ?? '' })
       }
     }
     return { confirmed, remaining: undefined, pushed: order }

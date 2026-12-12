@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import type { EnvironmentConfirmation, EnvironmentContext, EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
+import type { ExecHostConfirmation, ExecHostContext, ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { WorktreeSessionError, type ToolEnvironmentHost, type ToolEnvironmentSelection } from '@deepseek-ai/dsh-tool-environment'
+import { WorktreeSessionError, type ToolExecHost, type ToolExecHostSelection } from '@deepseek-ai/dsh-tool-exec-host'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
 import { createStoredSession } from '../test-support/session.ts'
@@ -14,11 +14,11 @@ import * as commandEnv from './environment.ts'
 interface HarnessOptions {
   withToolEnv?: boolean
   interactive?: boolean
-  hosts?: readonly ToolEnvironmentHost[]
-  initialSelection?: ToolEnvironmentSelection
+  hosts?: readonly ToolExecHost[]
+  initialSelection?: ToolExecHostSelection
   promptAnswers?: (string | null | ((request: TuiPrompt) => string | null))[]
   tree?: Readonly<Record<string, { name: string; path: string; hidden: boolean }[]>>
-  confirmQuestion?: EnvironmentConfirmation
+  confirmQuestion?: ExecHostConfirmation
   worktreeLocked?: boolean
   defaultCwd?: string
   missingPaths?: readonly string[]
@@ -29,8 +29,8 @@ async function harness(options: HarnessOptions = {}) {
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
 
-  let selected: ToolEnvironmentSelection | undefined = options.initialSelection
-  const hosts: readonly ToolEnvironmentHost[] = options.hosts ?? [
+  let selected: ToolExecHostSelection | undefined = options.initialSelection
+  const hosts: readonly ToolExecHost[] = options.hosts ?? [
     { handle: 'local', displayName: 'Local machine', local: true, platform: process.platform },
     { handle: 'ssh-build', displayName: 'build', local: false },
   ]
@@ -51,7 +51,7 @@ async function harness(options: HarnessOptions = {}) {
     prefs: () => ({ uiLanguage: 'en' }),
   } as unknown as TuiService)
 
-  const set = vi.fn(async (_s: unknown, target: ToolEnvironmentSelection | undefined) => {
+  const set = vi.fn(async (_s: unknown, target: ToolExecHostSelection | undefined) => {
     if (options.worktreeLocked) throw new WorktreeSessionError()
     selected = target
     return target
@@ -59,24 +59,24 @@ async function harness(options: HarnessOptions = {}) {
 
   if (options.withToolEnv !== false) {
     let trusted = options.confirmQuestion === undefined
-    ctx.provide('toolEnvironments', {
+    ctx.provide('toolExecHosts', {
       hosts: () => hosts,
       selectionOf: () => selected,
       set,
     } as never)
 
-    const define = vi.fn((fn: (args: { base: string | null; path: string | null }, env: Pick<EnvironmentContext, 'fs' | 'path' | 'cwd'>) => Promise<unknown>) => {
-      return async (_handle: unknown, args: { base: string | null; path: string | null }, runOptions: { signal: AbortSignal; confirm?: (q: EnvironmentConfirmation) => Promise<boolean> }) => {
+    const define = vi.fn((fn: (args: { base: string | null; path: string | null }, env: Pick<ExecHostContext, 'fs' | 'path' | 'cwd'>) => Promise<unknown>) => {
+      return async (_handle: unknown, args: { base: string | null; path: string | null }, runOptions: { signal: AbortSignal; confirm?: (q: ExecHostConfirmation) => Promise<boolean> }) => {
         if (!trusted) {
           const accepted = await runOptions.confirm?.(options.confirmQuestion!)
-          if (!accepted) throw new Error('ENVIRONMENT_SSH_HOST_KEY_UNTRUSTED')
+          if (!accepted) throw new Error('EXEC_HOST_SSH_HOST_KEY_UNTRUSTED')
           trusted = true
         }
         const tree = options.tree ?? {
           '/srv': [{ name: 'app', path: '/srv/app', hidden: false }],
           '/srv/app': [{ name: 'packages', path: '/srv/app/packages', hidden: false }],
         }
-        const fakeEnv: Pick<EnvironmentContext, 'fs' | 'path' | 'cwd'> = {
+        const fakeEnv: Pick<ExecHostContext, 'fs' | 'path' | 'cwd'> = {
           cwd: options.defaultCwd ?? '/srv',
           path: {
             resolve: (base: string, target: string) => target.startsWith('/') ? target : `${base.replace(/\/$/u, '')}/${target}`,
@@ -99,7 +99,7 @@ async function harness(options: HarnessOptions = {}) {
         return fn(args, fakeEnv)
       }
     })
-    ctx.provide('environments', { handle: (id: string) => ({ id }), define } as unknown as EnvironmentRegistry)
+    ctx.provide('execHosts', { handle: (id: string) => ({ id }), define } as unknown as ExecHostRegistry)
   }
 
   await ctx.plugin(commandEnv)
@@ -108,7 +108,7 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('/env command', () => {
-  it('explains how to enable remote SSH environments when toolEnvironments is unmounted', async () => {
+  it('explains how to enable remote SSH environments when toolExecHosts is unmounted', async () => {
     const h = await harness({ withToolEnv: false })
     try {
       const result = await h.execute('/env')
@@ -136,7 +136,7 @@ describe('/env command', () => {
   })
 
   it('prompts for unknown SSH host keys before browsing and respects declined confirmation', async () => {
-    const question: EnvironmentConfirmation = {
+    const question: ExecHostConfirmation = {
       hostname: 'build.example.com',
       port: 2222,
       keys: [{ type: 'ED25519', fingerprint: 'SHA256:abc123fingerprint' }],
@@ -147,7 +147,7 @@ describe('/env command', () => {
       await declined.execute('/env')
       expect(declined.set).not.toHaveBeenCalled()
       expect(declined.prompt.mock.calls[1]![0].detail).toContain('SHA256:abc123fingerprint')
-      expect(declined.prompt.mock.calls[2]![0].detail).toContain('ENVIRONMENT_SSH_HOST_KEY_UNTRUSTED')
+      expect(declined.prompt.mock.calls[2]![0].detail).toContain('EXEC_HOST_SSH_HOST_KEY_UNTRUSTED')
     } finally { await declined.ctx.fiber.dispose() }
 
     const accepted = await harness({

@@ -129,17 +129,24 @@ export function fuzzyProjectPathScore(query: string, candidate: string): number 
   const target = candidate.toLowerCase().replaceAll('\\', '/').replace(/\/$/u, '')
   if (needle === '') return target.split('/').length * 10
   const basename = target.slice(target.lastIndexOf('/') + 1)
-  const depthPenalty = Math.max(0, target.split('/').length - 1) * 2
-  if (basename === needle) return depthPenalty
-  if (basename.startsWith(needle)) return 20 + basename.length - needle.length + depthPenalty
+  const depth = Math.max(0, target.split('/').length - 1)
+  const depthPenalty = depth * 2
+  const dot = basename.lastIndexOf('.')
+  const stem = dot > 0 ? basename.slice(0, dot) : basename
+  // Keep exact names, exact stems, and prefix matches in one shallow-first top
+  // tier so `@dev` ranks root `Development/` before a deep `DEV.md`.
+  if (basename.startsWith(needle)) {
+    const kindPenalty = basename === needle ? 0 : stem === needle ? 1 : 2 + Math.min(900, basename.length - needle.length)
+    return Math.min(depth, 50) * 1000 + kindPenalty
+  }
   const basenameContains = basename.indexOf(needle)
-  if (basenameContains >= 0) return 60 + basenameContains + depthPenalty
+  if (basenameContains >= 0) return 100_000 + basenameContains + depthPenalty
   const targetContains = target.indexOf(needle)
-  if (targetContains >= 0) return 100 + targetContains + depthPenalty
+  if (targetContains >= 0) return 200_000 + targetContains + depthPenalty
   const basenameFuzzy = subsequencePenalty(needle, basename)
-  if (basenameFuzzy !== undefined) return 160 + basenameFuzzy + depthPenalty
+  if (basenameFuzzy !== undefined) return 300_000 + basenameFuzzy + depthPenalty
   const pathFuzzy = subsequencePenalty(needle, target)
-  if (pathFuzzy !== undefined) return 260 + pathFuzzy + depthPenalty
+  if (pathFuzzy !== undefined) return 400_000 + pathFuzzy + depthPenalty
   return undefined
 }
 

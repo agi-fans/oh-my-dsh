@@ -1,16 +1,16 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.30.0` 加 Unreleased 改动，直接 DSH 依赖为 `0.2.3-alpha.4`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.31.0` 加 Unreleased 改动，直接 DSH 依赖为 `0.3.0-alpha.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
-| omdsh 根、CLI、TUI | `0.30.0`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.2.3-alpha.4`，锁文件中 204 个 DSH 包统一使用该版本 |
-| Cordis / Loader / Timer / Schemastery | `4.2.0-alpha.3` / `1.2.0-alpha.3` / `1.3.0-alpha.3` / `3.20.0-alpha.3`，Cosmokit 为 `1.10.0-alpha.3`，`node-addon-require-builtin` 为 `^0.1.10` |
+| omdsh 根、CLI、TUI | `0.31.0`，保持同步，后续行为变更记录在 Unreleased |
+| 直接 DSH 运行时依赖 | npm `0.3.0-alpha.1`，锁文件中 205 个 DSH 包统一使用该版本 |
+| Cordis / Loader / Timer / Schemastery | `4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit 为 `1.10.0`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
-| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.8.0` |
+| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.9.1` |
 
 事实来源是[CLI manifest](../../apps/omdsh/package.json)、[TUI manifest](../../packages/tui/omdsh-tui/package.json)、[lockfile](../../pnpm-lock.yaml)和[产品组合](../../apps/omdsh/config/cordis.yml)。`refs/` 仅用于研究，不参与解析、编译、测试或运行；`examples/hello` 是独立插件示例，不是 workspace 成员。
 
@@ -31,6 +31,8 @@
 2026-11-23 升级至 [`0.2.3-alpha.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.2)，同步 Cordis `4.2.0-alpha.1` 一族、`node-addon-require-builtin@^0.1.10` 与 Node.js `^24.22.3 || >=26.13.1` 引擎要求（`doctor` 按严格 SemVer 2.0.0 校验）。组合新增 `@deepseek-ai/dsh-deepseek-auth` 与 `@deepseek-ai/dsh-tool-cordis/host`（在 Host 侧注册 `Service`、`Event`、`Config`、`Runtime`、`Tool` 五个首方检查提供方），移除上游已删除的 `@deepseek-ai/dsh-tool-working-directory`；启动前自动将旧 Profile/Home 补丁中的 DeepSeek `imageMaxBytes` 迁移到 `imageTargetBytes`（保留显式新键，超过 32 MiB 时给出明确诊断）；实时会话目录改由 `workspace-root/change` 拥有（旧 worktree 会话恢复回原项目、含新事件的日志旧版拒读），历史工具卡路径回放同时兼容两种事件；Git Worktree 工具对齐 `enter_worktree` / `exit_worktree`；`ProfileContext.overlayPaths` 将启动时的运行期叠加补丁落盘为临时文件并在异常或释放时安全清理；`ptc-runtime` 跟随上游默认 `persistent-in-memory` scoped REPL 执行模式（跨调用保留内存状态且不接受顶层 `return`）；Creator 预设对齐合并后的 `cordis_inspect`；目录 `pi-ai` 模型开放 `reasoningEfforts` 编辑并在未改动模型成员与顺序时通过 `modelOverrides` 持久化；`/mcp` 为静态服务器明确标注连接状态未知，并为 `waiting-authorization` 托管服务器接入浏览器 OAuth 授权、取消与退出操作；子代理模型选择说明改为实时作用于所有会话的下一次委派。完整迁移与验证记录见[升级记录](../history/dsh-0.2.3-alpha.2-upgrade.md)。
 
 2026-12-06 升级至 [`0.2.3-alpha.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4)，同步 Cordis `4.2.0-alpha.3` 一族与 `@earendil-works/pi-ai@1.8.0`。上游将 `@deepseek-ai/dsh-session` 拆分为纯接口/校验库 `@deepseek-ai/dsh-session`、插件服务 `@deepseek-ai/dsh-session-store` 以及数据层 `@deepseek-ai/dsh-session-data` / `@deepseek-ai/dsh-session-data-persisted` 并移除 `Session.create` 等旧构造工厂：产品组合随即将 `session` 行改为 `@deepseek-ai/dsh-session-store` 并补挂 `@deepseek-ai/dsh-session-data-persisted`，插件记录读写迁移到 `@deepseek-ai/dsh-session-store`，`/btw` 种子构建改用 `ArraySessionData` + `Session.fromData`，同时在 `BtwService.consult` 增加禁止在 `origin: 'side'` 侧边会话内嵌套 `/btw` 的保护，并清理未使用的 `$OMDSH_HOME/omdsh/btw/` 私有目录与 `BtwService.list`/`read`/`topicId` 死代码。同时在 `skill-filesystem` 之后挂载 `@deepseek-ai/dsh-upstream-skills`（`upstream-skills`），按需解析依赖 GitHub 上游技能包的 CLI 插件入口；在 `/resume` 会话库活跃视图新增 `Alt+X` 批量归档工作区动作（确认后按当前确认列表逐条调用 `WorkspaceRegistry.archiveSession` 归档并清除置顶，同时保留未列出的隐藏/空会话并汇报活跃会话拒绝）；在转录渲染器为折叠态 PTC `run_code` 行补入子调用状态计数摘要（含 `running` 与 `failed` 提示）；在 `/settings → Models` 为 `pi-ai` 适配器接入基于 Schema 的服务商与单模型级 `Compatibility overrides`（`compat`）编辑器；并以默认关闭的实验性开关（`Remote SSH environments (experimental)`）组合 `@deepseek-ai/dsh-environment`、`@deepseek-ai/dsh-environment-ssh-config` 和 `@deepseek-ai/dsh-tool-environment`（`allowHostSwitch: false`），配合 `/env` 主机/目录选择器、SHA256 主机密钥确认、底部状态栏与 `/context` 显式展示，以及针对远端工具调用禁用本地文件打开的守卫。上游新增的实验性 `@deepseek-ai/dsh-session-auto-resume`（面向常驻 Web/Desktop 宿主的重启恢复卡片）维持不默认挂载。
+
+2026-12-12 升级至 [`0.3.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-alpha.1)，同步 Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1`。上游将实验性执行环境包整体重命名为 `@deepseek-ai/dsh-exec-host`、`@deepseek-ai/dsh-exec-host-ssh`、`@deepseek-ai/dsh-exec-host-ssh-config` 与 `@deepseek-ai/dsh-tool-exec-host`（对应 `execHosts` / `toolExecHosts` 服务、`workingDirectory.host` 与 `workspace-root/change` 的 `host` 字段，并将 SSH bootstrap 选项收归 `bootstrap` 与 `$DSH_HOME/state/exec-host-ssh/known_hosts`），产品组合、`/env` 命令、可选功能开关（`tool-exec-host`）及本地回退策略随之切换，同时在转录回放中保留对旧 `data.environment` 字段的兼容；将模型上下文中的当前工作目录声明与请求前目录校验从 `dsh-working-directory` 拆出为 `@deepseek-ai/dsh-working-directory-context`，产品在 `working-directory` 之后显式补挂该插件；移除 `dsh-agent-loop` 声明式 `agents` 配置支持，产品移除 `cordis.yml` 中的 `agents: []`；并将 `SessionProjectionRegistry`（`getProjections`）与 `ArraySessionData` 绑定到 `sessionData` 服务，`/btw` 种子与测试夹具同步传入对应的 `SessionDataService` 实例。
 
 ## 工作目录
 

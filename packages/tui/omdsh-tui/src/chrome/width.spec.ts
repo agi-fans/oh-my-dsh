@@ -287,3 +287,16 @@ it('wraps a massive unbroken word without overflowing the call stack', () => {
   const rows = wrapText('a'.repeat(1_200_000), 8)
   expect(rows).toHaveLength(150_000)
 })
+
+it('handles box drawing, braille, Greek, Cyrillic, and combining marks in standalone fast paths', () => {
+  expect(visibleWidth('╭─╮│⠋')).toBe(5)
+  expect(visibleWidth('αβγ Привет')).toBe(10)
+  expect(visibleWidth('б\u0483')).toBe(1)
+  expect(sliceCells('╭─Привет·中文─╮', 2, 8)).toBe('Привет· ')
+  expect(sliceCells('e\u0301x', 0, 1)).toBe('e\u0301')
+  const linked = '╭─\x1b]8;;https://example.test\x07Привет中文\x1b]8;;\x07─╮'
+  expect(hyperlinkAt(linked, 1)).toBeUndefined()
+  expect(hyperlinkAt(linked, 2)).toBe('https://example.test')
+  expect(hyperlinkAt(linked, 10)).toBe('https://example.test')
+  expect(hyperlinkAt(linked, 12)).toBeUndefined()
+})

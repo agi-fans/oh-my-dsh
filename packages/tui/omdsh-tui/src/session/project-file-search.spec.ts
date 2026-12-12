@@ -34,6 +34,40 @@ describe('project file search', () => {
     expect(rankProjectPaths(entries, 'histsr')[0]?.path).toBe('packages/history-search.ts')
   })
 
+  it('ranks shallow prefix matches with exact names at the top tier and breaks same-depth ties in favor of exact matches', () => {
+    const devEntries = [
+      { path: 'Development/pi/apps/p2/DEV.md', directory: false },
+      { path: 'Development/other/src/dev.js', directory: false },
+      { path: 'Development/', directory: true },
+      { path: 'Documents/notes.txt', directory: false },
+    ]
+    expect(rankProjectPaths(devEntries, 'Dev').map(entry => entry.path)).toEqual([
+      'Development/',
+      'Development/other/src/dev.js',
+      'Development/pi/apps/p2/DEV.md',
+    ])
+
+    const sameDepth = [
+      { path: 'src/indexer.ts', directory: false },
+      { path: 'src/index.ts', directory: false },
+      { path: 'src/zindex.ts', directory: false },
+    ]
+    expect(rankProjectPaths(sameDepth, 'index').map(entry => entry.path)).toEqual([
+      'src/index.ts',
+      'src/indexer.ts',
+      'src/zindex.ts',
+    ])
+
+    const rootPrefixVsDeepExact = [
+      { path: 'a/b/c/dev', directory: false },
+      { path: 'dev-tools/', directory: true },
+    ]
+    expect(rankProjectPaths(rootPrefixVsDeepExact, 'dev').map(entry => entry.path)).toEqual([
+      'dev-tools/',
+      'a/b/c/dev',
+    ])
+  })
+
   it('caches each project index and supports explicit invalidation', async () => {
     let loads = 0
     const search = new ProjectFileSearch(async () => {

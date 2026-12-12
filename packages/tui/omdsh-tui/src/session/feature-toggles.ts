@@ -71,8 +71,8 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     enabledByDefault: true,
   },
   {
-    id: 'tool-environment',
-    rowIds: ['environment', 'environment-ssh-config', 'tool-environment'],
+    id: 'tool-exec-host',
+    rowIds: ['exec-host', 'exec-host-ssh-config', 'tool-exec-host'],
     label: 'Remote SSH environments (experimental)',
     description: 'Discover SSH hosts from ~/.ssh/config and run file, search, shell and PTC tools remotely via /env. Off by default.',
     enabledByDefault: false,

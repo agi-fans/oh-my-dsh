@@ -409,6 +409,9 @@
   - id: working-directory
     name: '@deepseek-ai/dsh-working-directory'
 
+  - id: working-directory-context
+    name: '@deepseek-ai/dsh-working-directory-context'
+
   - id: tool-skill
     name: '@deepseek-ai/dsh-tool-skill'
 
@@ -436,8 +439,6 @@
 
   - id: agent-loop
     name: '@deepseek-ai/dsh-agent-loop'
-    config:
-      agents: []
 
   - id: ptc-runtime
     name: '@deepseek-ai/dsh-ptc-runtime-node'
@@ -723,16 +724,16 @@
   # Opt-in experimental SSH execution environments (`/settings → Plugins →
   # Optional features`). Disabled by default so `~/.ssh/config` is untouched
   # and model tool schemas stay unchanged until explicitly enabled.
-  - id: environment
-    name: '@deepseek-ai/dsh-environment'
+  - id: exec-host
+    name: '@deepseek-ai/dsh-exec-host'
     disabled: true
 
-  - id: environment-ssh-config
-    name: '@deepseek-ai/dsh-environment-ssh-config'
+  - id: exec-host-ssh-config
+    name: '@deepseek-ai/dsh-exec-host-ssh-config'
     disabled: true
 
-  - id: tool-environment
-    name: '@deepseek-ai/dsh-tool-environment'
+  - id: tool-exec-host
+    name: '@deepseek-ai/dsh-tool-exec-host'
     disabled: true
     config:
       style: switch

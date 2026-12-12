@@ -4,13 +4,14 @@ import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import GoalService from '@deepseek-ai/dsh-goal'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createStoredSession } from '../test-support/session.ts'
+import { createStoredSession, ensureSessionData } from '../test-support/session.ts'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 import { openGoalControls } from './goal-controls.ts'
 
 async function fixture() {
   const ctx = new Context()
+  ensureSessionData(ctx)
   await ctx.plugin(SessionStore); await ctx.plugin(SessionProjections); await ctx.plugin(AgentRegistry); await ctx.plugin(GoalService)
   const session = createStoredSession(ctx, SessionId('goal-controls'))
   const agent = { id: session.id, session, status: 'idle', steer: vi.fn(), inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent

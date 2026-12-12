@@ -55,7 +55,7 @@ The sections below follow the exact tab order in `/settings`.
 ## 3. Agent presets
 
 - **Default Agent preset:** Sets the default preset (`Standard`, `PTC`, `Minimal`, or `Creator`) for future sessions.
-- **Current session:** Switchable only before the first message on a blank session. On active sessions, use `/agent inspect` to inspect composition or `/agent creator` to open a plugin-authoring session. See [Tools and presets](tools.md).
+- **Current session:** Switchable on blank sessions before the first message, and on resumed sessions with no recorded preset until the next turn starts. Once locked, use `/agent inspect` to inspect composition or `/agent creator` to open a plugin-authoring session. See [Tools and presets](tools.md).
 
 ---
 

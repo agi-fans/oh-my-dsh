@@ -121,7 +121,7 @@ description: omdsh 快捷键与鼠标操作参考：最常用的 10 个快捷键
 }
 ```
 
-修饰键用 `+` 连接（支持 `ctrl`/`control`、`alt`/`option`、`shift`、`super`/`cmd`/`command`），支持功能键 `f1`–`f12` 与小写具名键（`escape`、`pageup`、`pagedown`、`left`、`right`、`up`、`down`）。下表列出全部 **37** 个合法 `action id`：
+修饰键用 `+` 连接（支持 `ctrl`/`control`、`alt`/`option`、`shift`、`super`/`cmd`/`command`），支持功能键 `f1`–`f12` 与小写具名键（`escape`、`pageup`、`pagedown`、`left`、`right`、`up`、`down`）。若已有的 `keybindings.json` 无法读取、JSON 语法无效或顶层不是 JSON 对象，omdsh 会在启动后弹出一条非阻塞错误提示并回退到默认快捷键。下表列出全部 **37** 个合法 `action id`：
 
 | Action id | 默认键 | 作用 |
 |---|---|---|

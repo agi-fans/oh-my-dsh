@@ -7,7 +7,7 @@ import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createTestSession } from '../test-support/session.ts'
+import { createTestSession, ensureSessionData } from '../test-support/session.ts'
 import { createToolResultMessage, ToolCallId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type { TuiPrompt, TuiService } from '../definition.ts'
@@ -220,11 +220,12 @@ describe('Harness plan review adapter', () => {
 
 async function questionContext(prompt: (request: TuiPrompt) => Promise<string | null>) {
   const ctx = new Context()
+  ensureSessionData(ctx)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(UserQuestionService)
   await ctx.plugin(CommandRuntime)
-  const session = createTestSession(SessionId('questions-test'))
+  const session = createTestSession(SessionId('questions-test'), { ctx })
   const nextStep: UserMessage[] = []
   const steer = vi.fn((message: UserMessage) => { nextStep.push(message) })
   const agent = { id: session.id, session, inbox: { nextTurn: [], nextStep }, steer } as unknown as Agent
@@ -379,14 +380,14 @@ describe('/questions', () => {
     expect(steer).toHaveBeenCalledOnce()
     const reply = steer.mock.calls[0]?.[0]
     expect(reply?.source).toMatchObject({ kind: 'user-question-reply', callId })
-    expect(ctx.sessionProjections.snapshot(agent.session).values.userQuestions?.active).toHaveLength(1)
+    expect(ctx.sessionProjections.getProjections(agent.session).values.userQuestions?.active).toHaveLength(1)
     // The same log can be projected after reconnect before the queued reply is admitted.
     await expect(ctx.commands.execute(agent, '/questions', [], new AbortController().signal))
       .resolves.toMatchObject({ result: { kind: 'error' } })
     expect(steer).toHaveBeenCalledOnce()
     if (reply !== undefined) agent.session.append('user/message', reply, { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.snapshot(agent.session).values.userQuestions?.active).toEqual([])
-    expect(ctx.sessionProjections.snapshot(agent.session).values.userQuestions?.settled).toMatchObject([
+    expect(ctx.sessionProjections.getProjections(agent.session).values.userQuestions?.active).toEqual([])
+    expect(ctx.sessionProjections.getProjections(agent.session).values.userQuestions?.settled).toMatchObject([
       { callId, answers: [{ id: 'scope', selected: ['Project'] }] },
     ])
   })
@@ -398,16 +399,16 @@ describe('/questions', () => {
     await expect(ctx.commands.execute(agent, '/questions', [], new AbortController().signal))
       .resolves.toMatchObject({ result: { kind: 'success' } })
     expect(steer).not.toHaveBeenCalled()
-    expect(ctx.sessionProjections.snapshot(agent.session).values.userQuestions?.active).toHaveLength(1)
+    expect(ctx.sessionProjections.getProjections(agent.session).values.userQuestions?.active).toHaveLength(1)
   })
 
   it('recovers unanswered questions from a restored canonical log', async () => {
     const prompt = vi.fn(async () => '1')
     const { ctx, agent, steer } = await questionContext(prompt)
     pendingCall(agent)
-    const restored = createTestSession(agent.session.id, { seed: JSON.parse(JSON.stringify(agent.session.snapshotEvents())), header: agent.session.header, mode: 'restore' })
+    const restored = createTestSession(agent.session.id, { ctx, seed: JSON.parse(JSON.stringify(agent.session.snapshotEvents())), header: agent.session.header, mode: 'restore' })
     Object.assign(agent, { session: restored })
-    expect(ctx.sessionProjections.snapshot(restored).values.userQuestions?.active).toMatchObject([
+    expect(ctx.sessionProjections.getProjections(restored).values.userQuestions?.active).toMatchObject([
       { callId, state: 'continued' },
     ])
     await expect(ctx.commands.execute(agent, '/questions', [], new AbortController().signal))
@@ -462,11 +463,12 @@ it('labels descendant approval and reads the child tool call instead of the visi
 describe('interaction ownership across session replacement', () => {
   it('cancels the visible and queued questions without presenting them in the next session', async () => {
     const ctx = new Context()
+    ensureSessionData(ctx)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(UserQuestionService)
-    const first = { id: SessionId('first'), session: createTestSession(SessionId('first')) } as Agent
-    const next = { id: SessionId('next'), session: createTestSession(SessionId('next')) } as Agent
+    const first = { id: SessionId('first'), session: createTestSession(SessionId('first'), { ctx }) } as Agent
+    const next = { id: SessionId('next'), session: createTestSession(SessionId('next'), { ctx }) } as Agent
     ctx.agents.enter(first, undefined); ctx.agents.enter(next, undefined)
     let active = first, scope = new AbortController()
     const prompt = vi.fn(awaitingPrompt)
@@ -488,10 +490,11 @@ describe('interaction ownership across session replacement', () => {
     'preserves the plain approval answer %s', async (answer, result) => {
       const { default: ApprovalService } = await import('@deepseek-ai/dsh-user-approval')
       const ctx = new Context()
+      ensureSessionData(ctx)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(ApprovalService, { policy: 'ask' })
       const id = SessionId('approval-pipe')
-      const agent = { id, session: createTestSession(id) } as unknown as Agent
+      const agent = { id, session: createTestSession(id, { ctx }) } as unknown as Agent
       agent.session.append('turn/start', { turn: 1 })
       const input = new PassThrough()
       const tui = new LocalTui({ input, output: { write() {} }, width: () => 80, height: () => 24 }, 'm', false)
@@ -506,8 +509,8 @@ describe('interaction ownership across session replacement', () => {
 
   it.each(['Allow once', 'reject-note', 'remember-allow'])('ignores a late %s answer after the presentation scope ends', async action => {
     const { default: ApprovalService } = await import('@deepseek-ai/dsh-user-approval')
-    const ctx = new Context(); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(ApprovalService, { policy: 'ask' })
-    const agent = { id: SessionId('approval-root'), session: createTestSession(SessionId('approval-root')), steer: vi.fn() } as unknown as Agent
+    const ctx = new Context(); ensureSessionData(ctx); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(ApprovalService, { policy: 'ask' })
+    const agent = { id: SessionId('approval-root'), session: createTestSession(SessionId('approval-root'), { ctx }), steer: vi.fn() } as unknown as Agent
     agent.session.append('turn/start', { turn: 1 })
     const scope = new AbortController(), remember = vi.fn()
     ctx.provide('omdshApprovalRules', { describe: () => ({ tool: 'probe', arguments: '{}', cwd: '/', workspace: '/', sandbox: 'workspace-write', reason: '' }), remember } as never)
@@ -526,8 +529,8 @@ describe('interaction ownership across session replacement', () => {
 
   it('serializes child approvals, cancels a waiting child, and retains the next child identity', async () => {
     const { default: ApprovalService } = await import('@deepseek-ai/dsh-user-approval')
-    const ctx = new Context(); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(ApprovalService, { policy: 'ask' })
-    const make = (id: string) => ({ id: SessionId(id), session: createTestSession(SessionId(id)) }) as Agent
+    const ctx = new Context(); ensureSessionData(ctx); await ctx.plugin(SessionProjectionRegistry); await ctx.plugin(ApprovalService, { policy: 'ask' })
+    const make = (id: string) => ({ id: SessionId(id), session: createTestSession(SessionId(id), { ctx }) }) as Agent
     const root = make('root'), children = [make('one'), make('two'), make('three')]
     for (const agent of children) agent.session.append('turn/start', { turn: 1 })
     const signals = children.map(() => new AbortController()), finished = vi.fn()

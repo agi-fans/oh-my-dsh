@@ -1,6 +1,9 @@
 /** Agent-preset configuration and composition guards for one session. */
 
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { KNOWN_SESSION_EVENT_TYPES, type Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-projection'
 
 /**
  * Releases v0.5.0 through v0.11.0 wrote this private event. Keep it readable
@@ -22,6 +25,13 @@ export function isBlankSession(session: Session): boolean {
     || event.type === 'assistant/attempt'
     || event.type === 'tool/call'
     || event.type === 'tool/result')
+}
+
+/** Whether the session can still pick or change its Agent preset before the next turn. */
+export function isAgentPresetSelectable(ctx: Context, session: Session): boolean {
+  const selectable = ctx.get('sessionProjections')?.getProjections(session).values.agentPresetSelectable
+  if (typeof selectable === 'boolean') return selectable
+  return isBlankSession(session)
 }
 
 export function formatAgentPreset(id: string): string {

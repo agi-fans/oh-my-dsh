@@ -6297,4 +6297,36 @@ describe('MainScreenRenderer epoch isolation and resize ledger recovery', () => 
     // Cursor is restored back to composer row (4, column 3 -> ANSI 5;4H) rather than left on the undecorated row.
     expect(written).toContain('\x1b[5;4H')
   })
+
+  it('skips frozen scrollback rows when sanitizing follow frames', () => {
+    const emu = new Emulator(6)
+    const renderer = new MainScreenRenderer(emu, { width: 40, height: 6, synchronized: false })
+    const initial = [...Array.from({ length: 1_000 }, (_, i) => `row-${i}`), 'composer', 'footer']
+    renderer.render({
+      lines: initial,
+      liveStart: 1_000,
+      cursor: { row: 1_000, column: 0 },
+      documentRows: { documentStart: 0, documentEnd: 1_000, frameStart: 0 },
+    })
+
+    const nextLines = [...Array.from({ length: 1_002 }, (_, i) => `row-${i}`), 'composer', 'footer']
+    const accessed = new Set<number>()
+    const tracked = new Proxy(nextLines, {
+      get(target, prop, receiver) {
+        if (typeof prop === 'string' && /^\d+$/u.test(prop)) accessed.add(Number(prop))
+        return Reflect.get(target, prop, receiver)
+      },
+    })
+
+    renderer.render({
+      lines: tracked,
+      liveStart: 1_002,
+      cursor: { row: 1_002, column: 0 },
+      documentRows: { documentStart: 0, documentEnd: 1_002, frameStart: 0 },
+    })
+
+    expect(Math.min(...accessed)).toBeGreaterThanOrEqual(996)
+    expect(emu.scrollback.length).toBe(998)
+    expect(emu.screen).toEqual(['row-998', 'row-999', 'row-1000', 'row-1001', 'composer', 'footer'])
+  })
 })

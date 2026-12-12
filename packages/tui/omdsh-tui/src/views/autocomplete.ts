@@ -394,6 +394,67 @@ export function autocompleteVisibleRange(
 }
 
 /**
+ * Contiguous UTF-16 ranges inside `text` matched by `query` (exact case-insensitive
+ * substring first, otherwise greedy subsequence). Returns `[]` when `query` is
+ * empty, does not match, or lowercase mapping shifts UTF-16 offsets.
+ */
+export function matchHighlightRanges(query: string, text: string): Array<readonly [number, number]> {
+  const lowerNeedle = query.trim().toLowerCase()
+  if (lowerNeedle === '' || text === '') return []
+  const lowerText = text.toLowerCase()
+  if (lowerText.length !== text.length) return []
+  const direct = lowerText.indexOf(lowerNeedle)
+  if (direct >= 0) {
+    const startCode = text.charCodeAt(direct)
+    const end = direct + lowerNeedle.length
+    const endCode = end < text.length ? text.charCodeAt(end) : 0
+    if ((startCode < 0xdc00 || startCode > 0xdfff) && (endCode < 0xdc00 || endCode > 0xdfff)) {
+      return [[direct, end]]
+    }
+  }
+  const needleChars = Array.from(lowerNeedle)
+  const ranges: Array<[number, number]> = []
+  let needleIndex = 0
+  for (let offset = 0; offset < text.length && needleIndex < needleChars.length;) {
+    const cp = text.codePointAt(offset) ?? 0
+    const ch = String.fromCodePoint(cp)
+    if (ch.toLowerCase() === needleChars[needleIndex]) {
+      const nextOffset = offset + ch.length
+      const prev = ranges[ranges.length - 1]
+      if (prev !== undefined && prev[1] === offset) prev[1] = nextOffset
+      else ranges.push([offset, nextOffset])
+      needleIndex += 1
+    }
+    offset += ch.length
+  }
+  return needleIndex === needleChars.length ? ranges : []
+}
+
+function paintHighlightedText(
+  text: string,
+  ranges: readonly (readonly [number, number])[],
+  paintMatch: (chunk: string) => string,
+  paintPlain?: (chunk: string) => string,
+): string {
+  if (ranges.length === 0) return paintPlain === undefined ? text : paintPlain(text)
+  let out = ''
+  let cursor = 0
+  for (const [start, end] of ranges) {
+    if (start > cursor) {
+      const plain = text.slice(cursor, start)
+      out += paintPlain === undefined ? plain : paintPlain(plain)
+    }
+    out += paintMatch(text.slice(start, end))
+    cursor = end
+  }
+  if (cursor < text.length) {
+    const tail = text.slice(cursor)
+    out += paintPlain === undefined ? tail : paintPlain(tail)
+  }
+  return out
+}
+
+/**
  * Popup rows: cursor + name + description, windowed around the selection.
  *
  * Drawn through the shared list row so the cursor cell, the description gap and
@@ -404,11 +465,13 @@ export function renderAutocomplete(
   selected: number,
   theme: Theme,
   width: number,
+  query?: string,
 ): string[] {
   if (items.length === 0 || width <= 0) return []
   const index = Math.max(0, Math.min(selected, items.length - 1))
   const { start, end } = autocompleteVisibleRange(items.length, index)
   const lines: string[] = []
+  const atQuery = query?.trim().replaceAll('\\', '/') ?? ''
   const primaryWidth = listPrimaryColumnWidth(
     items.flatMap(item => item.kind === 'heading' ? [] : [{ label: autocompleteLabel(item) }]),
     width,
@@ -421,14 +484,49 @@ export function renderAutocomplete(
       continue
     }
     const bare = item.kind === 'argument' || item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin'
-    const row: ListRow = {
-      label: autocompleteLabel(item),
-      ...(bare ? {} : { tone: 'accent' as const }),
-      ...(item.skill !== undefined
-        ? { description: theme.text(item.skill.userOnly ? 'User only' : 'Skill') + (item.description ? ' · ' + item.description : '') }
-        : item.description === undefined || item.description === '' ? {} : { description: bare ? item.description : theme.text(item.description) }),
+    const rawLabel = autocompleteLabel(item)
+    const isAtItem = item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin'
+    const slash = atQuery.lastIndexOf('/')
+    const labelNeedle = !isAtItem || atQuery === '' ? ''
+      : item.kind === 'path' && slash >= 0 ? atQuery.slice(slash + 1) : atQuery
+    const labelRanges = labelNeedle === '' ? [] : matchHighlightRanges(labelNeedle, rawLabel)
+    const isSelected = at === index
+    const label = labelRanges.length === 0
+      ? rawLabel
+      : paintHighlightedText(
+        rawLabel,
+        labelRanges,
+        chunk => isSelected ? theme.underline(chunk) : theme.bold(theme.fg('accent', chunk)),
+      )
+    let description: string | undefined
+    let dimDescription: boolean | undefined
+    if (item.skill !== undefined) {
+      description = theme.text(item.skill.userOnly ? 'User only' : 'Skill') + (item.description ? ' · ' + item.description : '')
+    } else if (item.description !== undefined && item.description !== '') {
+      if (bare && isAtItem && atQuery !== '') {
+        const base = item.description.length - rawLabel.length
+        const descRanges = item.kind === 'path' && slash < 0 && labelRanges.length > 0 && item.description.endsWith(rawLabel)
+          ? labelRanges.map(([s, e]) => [s + base, e + base] as const)
+          : matchHighlightRanges(atQuery, item.description)
+        if (descRanges.length > 0) {
+          description = paintHighlightedText(item.description, descRanges, chunk => theme.bold(chunk), chunk => theme.fg('muted', chunk))
+          dimDescription = false
+        } else {
+          description = item.description
+        }
+      } else {
+        description = bare ? item.description : theme.text(item.description)
+      }
     }
-    lines.push(renderListRowWithValue(row, theme, width, primaryWidth, { selected: at === index }))
+    const row: ListRow = {
+      label,
+      ...(bare ? {} : { tone: 'accent' as const }),
+      ...(description === undefined ? {} : { description }),
+    }
+    lines.push(renderListRowWithValue(row, theme, width, primaryWidth, {
+      selected: isSelected,
+      ...(dimDescription === undefined ? {} : { dimDescription }),
+    }))
   }
   const pathMode = items.some(item => item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin')
   if (pathMode) {

@@ -16,7 +16,7 @@ omdsh 插件通过已发布的 DeepSeek Harness（DSH）服务扩展运行中的
 | 设置与凭据 | `settings`、`credentials` | 声明的 live schema 字段自动出现在 `/settings → 高级`；密钥加密存储 |
 | 向用户提问或通知 | `tui`（`prompt`、`notice`、`commandOutput`） | 本地终端负责焦点、取消、键盘鼠标交互及返回输入框 |
 | 会话生命周期 | `agent` / `session` 服务与持久事件 | 在插件自身 Cordis 作用域内监听或扩展行为 |
-| Persona 与技能 | Agent 预设与 Skill 注册表 | `/agent` 选择预设，`/<skill-name>` 调用技能 |
+| Persona 与技能 | Agent 预设与 Skill 注册表 | `/agent`（在带已记录预设的回合开始前）选择预设，`/<skill-name>` 调用技能 |
 
 在插件的 `inject` 中声明依赖服务，并在 `apply(ctx)` 里使用 `ctx.effect(...)` 注册资源，确保插件卸载或重载时自动清理。已发布的导出入口见 [TUI manifest](https://github.com/agi-fans/oh-my-dsh/blob/main/packages/tui/omdsh-tui/package.json)。
 

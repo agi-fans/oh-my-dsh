@@ -3,8 +3,16 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { randomUUID } from 'node:crypto'
 import type { Agent, AgentHandle, ModelSelection } from '@deepseek-ai/dsh-agent'
-import { SessionId, SessionLogOffset, buildForkSeed, buildSessionHeader, checkSessionLog, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { SessionId, SessionLogOffset, buildForkSeed, buildSessionHeader, checkSessionLog, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import {
+  ArraySessionData,
+  SessionDataService,
+  type ReadonlySessionData,
+  type SessionData,
+  type SessionDataCreateOptions,
+  type SessionDataReadOptions,
+  type SessionDataWriteOptions,
+} from '@deepseek-ai/dsh-session-data'
 import { Session as SessionClass } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-title'
@@ -33,14 +41,36 @@ export interface Config {}
 
 declare module '@deepseek-ai/cordis' { interface Context { omdshBtw: BtwService } }
 
+class EphemeralSessionDataService extends SessionDataService {
+  protected override createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
+    return Promise.resolve(new ArraySessionData(
+      checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot'),
+      this,
+    ))
+  }
+
+  override open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
+  override open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
+  override open(): Promise<SessionData> {
+    return Promise.reject(new Error('Ephemeral session data does not persist sessions.'))
+  }
+}
+
+const detachedSessionData = new EphemeralSessionDataService(new Context())
+
 /** Preserve the exact source prefix, then select the child's independent world. */
-export function btwSeed(parent: Session, id: SessionId, cwd: string): readonly SessionEvent[] {
+export function btwSeed(
+  parent: Session,
+  id: SessionId,
+  cwd: string,
+  sessionData: SessionDataService = detachedSessionData,
+): readonly SessionEvent[] {
   const prefix = parent.snapshotEvents()
   const seed = prefix.length === 0 ? [] : buildForkSeed(prefix, prefix.at(-1)!.seq)
   const header = buildSessionHeader(id, {
     cwd, parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET,
   })
-  const data = new ArraySessionData(checkSessionLog(id, header, seed, SessionLogOffset(prefix.length), 'snapshot'))
+  const data = new ArraySessionData(checkSessionLog(id, header, seed, SessionLogOffset(prefix.length), 'snapshot'), sessionData)
   const snapshot = SessionClass.fromData(data, { mode: 'create' })
   snapshot.append('agent-preset/selected', { agentPreset: BTW_PRESET })
   return snapshot.snapshotEvents()
@@ -97,7 +127,7 @@ export class BtwService extends Service {
     try {
       signal.throwIfAborted()
       const cwd = currentWorkingDirectory(ctx, parent.session)
-      const seed = btwSeed(parent.session, id, cwd)
+      const seed = btwSeed(parent.session, id, cwd, ctx.get('sessionData'))
       handle = await ctx.get('agents')!.create({ sessionId: id, seed, inheritedEventCount: SessionLogOffset(prefixEvents),
         meta: { cwd, parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET }, agentOptions: { ...selection, maxTokens: 8192 }, signal, setup })
       const agent = handle.agent

@@ -55,7 +55,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 ## 3. Agent 预设（`Agent presets`）
 
 - **新会话默认预设**：选择之后新建会话默认使用的预设（`Standard`、`PTC`、`Minimal` 或 `Creator`）。
-- **当前会话预设**：仅在尚未发送首条消息的空白会话中可切换；已有对话的会话可用 `/agent inspect` 查看当前预设构成，或用 `/agent creator` 另起插件开发会话。各预设的工具差异见[内置工具与预设](tools.md)。
+- **当前会话预设**：可在尚未发送首条消息的空白会话中切换，也支持在尚未记录预设的恢复会话里于下一回合开始前选定；预设锁定后可用 `/agent inspect` 查看当前构成，或用 `/agent creator` 另起插件开发会话。各预设的工具差异见[内置工具与预设](tools.md)。
 
 ---
 

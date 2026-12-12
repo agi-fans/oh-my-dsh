@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
-import * as EnvironmentSshConfig from '@deepseek-ai/dsh-environment-ssh-config'
+import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
+import * as ExecHostSshConfig from '@deepseek-ai/dsh-exec-host-ssh-config'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import { SessionId, buildSessionHeader, checkSessionLog, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
@@ -15,14 +15,14 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
+import * as ToolExecHost from '@deepseek-ai/dsh-tool-exec-host'
 import * as ToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import ToolsService from '@deepseek-ai/dsh-tools'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import * as commandEnv from '../../packages/tui/omdsh-tui/src/commands/environment.ts'
 import * as toolPresentation from '../../packages/tui/omdsh-tui/src/runtime/tool-presentation.ts'
 import { attachLocalEnvironmentFallback } from './local-environment-fallback.ts'
-import { createStoredSession } from './test-support/session.ts'
+import { createStoredSession, ensureSessionData } from './test-support/session.ts'
 import type { Block } from '../../packages/tui/omdsh-tui/src/views/transcript-types.ts'
 import { blockFileAction } from '../../packages/tui/omdsh-tui/src/views/file-actions.ts'
 import type { TuiPrompt, TuiService } from '@agi-fans/dsh-tui'
@@ -106,7 +106,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     const remoteDir = join(root, 'remote', 'srv', 'app')
     const sshConfig = join(root, 'ssh_config')
     const userKnownHosts = join(root, 'user_known_hosts')
-    const knownHostsFile = join(root, 'state', 'environment-ssh', 'known_hosts')
+    const knownHostsFile = join(root, 'state', 'exec-host-ssh', 'known_hosts')
     const daemonPath = join(root, 'remote-daemon.js')
     const statePath = join(root, 'fake-ssh-state.json')
     const scriptPath = join(root, 'fake-openssh.mjs')
@@ -132,6 +132,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     chmodSync(fakeKeygen, 0o755)
 
     const ctx = new Context()
+    ensureSessionData(ctx)
     await ctx.plugin(FsLocal)
     await ctx.plugin(SubprocessLocal)
     await ctx.plugin(SessionStore)
@@ -141,8 +142,8 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     await ctx.plugin(ToolsService)
     await ctx.plugin(ToolRegistryNative)
     await ctx.plugin(CommandRuntime)
-    await ctx.plugin(EnvironmentRegistry)
-    await ctx.plugin(EnvironmentSshConfig, {
+    await ctx.plugin(ExecHostRegistry)
+    await ctx.plugin(ExecHostSshConfig, {
       file: sshConfig,
       ssh: {
         ssh: [fakeSsh],
@@ -150,13 +151,17 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
         node: process.execPath,
         daemonPath,
         knownHostsFile,
-        npmRegistry: 'http://127.0.0.1:1',
-        downloadTimeoutMs: 500,
-        downloadStallTimeoutMs: 500,
-        ripgrepInstallTimeoutMs: 1_000,
+        bootstrap: {
+          downloadStallTimeoutMs: 500,
+          ripgrep: {
+            sources: ['http://127.0.0.1:1'],
+            downloadTimeoutMs: 500,
+            setupTimeoutMs: 1_000,
+          },
+        },
       },
     })
-    await ctx.plugin(ToolEnvironment, { style: 'switch', allowHostSwitch: false })
+    await ctx.plugin(ToolExecHost, { style: 'switch', allowHostSwitch: false })
     await ctx.plugin(toolPresentation)
 
     const prompts: TuiPrompt[] = []
@@ -173,11 +178,11 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     await ctx.plugin(commandEnv)
 
     try {
-      expect(ctx.toolEnvironments.hosts()).toContainEqual({ handle: 'ssh-build', displayName: 'build', local: false })
+      expect(ctx.toolExecHosts.hosts()).toContainEqual({ handle: 'ssh-build', displayName: 'build', local: false })
 
       const id = SessionId('env-ssh-e2e')
       const header = buildSessionHeader(id, { cwd: localWorkspace, isSeeded: false })
-      const session = ctx.sessions.prepare(new ArraySessionData(checkSessionLog(id, header, [], undefined, 'snapshot')), { mode: 'create' })
+      const session = ctx.sessions.prepare(new ArraySessionData(checkSessionLog(id, header, [], undefined, 'snapshot'), ctx.sessionData), { mode: 'create' })
       ctx.effect(() => ctx.sessions.enter(session))
       ctx.sessions.announce(session)
       const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
@@ -189,7 +194,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       expect(existsSync(knownHostsFile)).toBe(true)
       expect(readFileSync(knownHostsFile, 'utf8')).toContain('build.internal')
       expect(ctx.workingDirectory.get(session)).toBe(localWorkspace)
-      expect(ctx.toolEnvironments.selectionOf(session)).toEqual({ host: 'ssh-build', cwd: realpathSync(remoteDir) })
+      expect(ctx.toolExecHosts.selectionOf(session)).toEqual({ host: 'ssh-build', cwd: realpathSync(remoteDir) })
 
       const remoteCallEvent = {
         type: 'tool/call',
@@ -219,7 +224,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       } as Block)).toBeUndefined()
 
       await ctx.commands.execute(agent, '/env local', [], new AbortController().signal)
-      expect(ctx.toolEnvironments.selectionOf(session)).toBeUndefined()
+      expect(ctx.toolExecHosts.selectionOf(session)).toBeUndefined()
       expect(ctx.workingDirectory.get(session)).toBe(localWorkspace)
     } finally {
       await ctx.fiber.dispose()
@@ -232,6 +237,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     mkdirSync(localWorkspace, { recursive: true })
 
     const ctx = new Context()
+    ensureSessionData(ctx)
     await ctx.plugin(FsLocal)
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
@@ -255,19 +261,19 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       const id = SessionId('env-ssh-disabled-replay')
       const header = buildSessionHeader(id, { cwd: localWorkspace, isSeeded: false })
       const priorEvents = [
-        { type: 'workspace-root/change', seq: 0, time: 1, data: { cwd: localWorkspace, environment: { id: 'ssh-build', cwd: '/srv/app' } } },
+        { type: 'workspace-root/change', seq: 0, time: 1, data: { cwd: localWorkspace, host: { id: 'ssh-build', cwd: '/srv/app' } } },
         { type: 'tool/call', seq: 1, time: 2, data: { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' } },
       ] as unknown as SessionEvent[]
-      const session = ctx.sessions.prepare(new ArraySessionData(checkSessionLog(id, header, priorEvents, undefined, 'snapshot')), { mode: 'resume' })
+      const session = ctx.sessions.prepare(new ArraySessionData(checkSessionLog(id, header, priorEvents, undefined, 'snapshot'), ctx.sessionData), { mode: 'resume' })
       ctx.effect(() => ctx.sessions.enter(session))
       ctx.sessions.announce(session)
       const agent = { ctx, id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
-      expect(ctx.workingDirectory.environment(session)).toEqual({ id: 'ssh-build', cwd: '/srv/app' })
+      expect(ctx.workingDirectory.host(session)).toEqual({ id: 'ssh-build', cwd: '/srv/app' })
       const beforeEnsure = session.snapshotEvents().length
 
       await ctx.workingDirectory.ensure(agent, new AbortController().signal)
-      expect(ctx.workingDirectory.environment(session)).toBeUndefined()
+      expect(ctx.workingDirectory.host(session)).toBeUndefined()
       expect(session.snapshotEvents()).toHaveLength(beforeEnsure + 1)
       expect(session.snapshotEvents().at(-1)).toMatchObject({ type: 'workspace-root/change', data: { cwd: localWorkspace } })
 
@@ -292,20 +298,20 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     }
   })
 
-  it('persists a local workspace-root/change once on turn execution when toolEnvironments is unmounted', async () => {
+  it('persists a local workspace-root/change once on turn execution when toolExecHosts is unmounted', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const session = createStoredSession(ctx, SessionId('env-local-fallback'))
-    session.append('workspace-root/change', { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } })
+    session.append('workspace-root/change', { cwd: '/local', host: { id: 'ssh-build', cwd: '/srv/app' } })
     const remoteCall = session.append('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{}' })
     const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
     ctx.provide('tools', { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) } as never)
     ctx.provide('workingDirectory', {
       get: () => '/local',
       defaultDirectory: '/local',
-      environment: (target: typeof session) => {
+      host: (target: typeof session) => {
         const change = target.snapshotEvents().findLast(event => event.type === 'workspace-root/change')
-        return change?.type === 'workspace-root/change' ? change.data.environment : undefined
+        return change?.type === 'workspace-root/change' ? change.data.host : undefined
       },
     } as never)
     const off = attachLocalEnvironmentFallback(ctx)

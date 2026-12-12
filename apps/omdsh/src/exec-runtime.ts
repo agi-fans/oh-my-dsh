@@ -161,7 +161,7 @@ export async function executeAgent(ctx: Context, request: ExecRequest, output: E
       if (!joined) break
     }
     await ctx.get('sessions')?.flush(agent.session)
-    const totals = ctx.get('sessionProjections')?.snapshot(agent.session).values
+    const totals = ctx.get('sessionProjections')?.getProjections(agent.session).values
     const sessionTotals = totals === undefined ? undefined : { stats: totals.sessionStats, tokens: totals.tokenUsage }
     const identity = { sessionId: String(agent.id), text, ...(sessionTotals === undefined ? {} : { sessionTotals }) }
     if (requiresInput) return { ...identity, outcome: 'requires_input', exitCode: 3, error: { code: 'REQUIRES_INPUT', message: 'Resume this session interactively to continue with a human decision.' } }

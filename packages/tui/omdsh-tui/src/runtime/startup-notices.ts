@@ -13,6 +13,7 @@ import type { TuiService } from '../definition.ts'
 import { changelogText, parseChangelog, resolveStartupChangelog } from '../session/release-notes.ts'
 import { APP_VERSION, PACKAGE_NAME } from '../session/package-metadata.ts'
 import { checkForUpdate, type UpdateCheckCache } from '../session/update-check.ts'
+import { loadKeybindingsWithDiagnostics } from '../input/keybindings-config.ts'
 
 export const name = 'omdsh-startup-notices'
 export const inject = ['commands', 'tui']
@@ -22,6 +23,7 @@ export interface Config {
   changelogPath?: string
   dshHome?: string
   packageName?: string
+  keybindingsPath?: string
 }
 
 interface ResolvedConfig {
@@ -29,6 +31,7 @@ interface ResolvedConfig {
   changelogPath: string
   dshHome: string
   packageName: string
+  keybindingsPath: string
 }
 
 export interface OmdshStartupService {
@@ -138,6 +141,12 @@ class StartupNotices implements OmdshStartupService {
         // Network and cache failures stay silent so startup remains dependable.
       }
     }
+    try {
+      const { warning } = loadKeybindingsWithDiagnostics(this.#config.keybindingsPath)
+      if (warning !== undefined) this.#tui.notice(warning, { level: 'error' })
+    } catch {
+      // Never block session startup on diagnostic formatting errors.
+    }
   }
 }
 
@@ -181,11 +190,13 @@ async function showChangelog(tui: TuiService, config: ResolvedConfig, invocation
 export function apply(ctx: Context, config: Config = {}): void {
   const tui = ctx.get('tui') as TuiService | undefined
   if (tui === undefined) throw new Error('omdsh-startup-notices: the tui provider must be mounted')
+  const dshHome = config.dshHome ?? process.env.OMDSH_HOME ?? process.env.DSH_HOME ?? join(homedir(), '.dsh')
   const resolved: ResolvedConfig = {
     currentVersion: config.currentVersion ?? APP_VERSION,
     changelogPath: config.changelogPath ?? fileURLToPath(new URL('../CHANGELOG.md', import.meta.url)),
-    dshHome: config.dshHome ?? process.env.OMDSH_HOME ?? process.env.DSH_HOME ?? join(homedir(), '.dsh'),
+    dshHome,
     packageName: config.packageName ?? PACKAGE_NAME,
+    keybindingsPath: config.keybindingsPath ?? join(dshHome, 'omdsh', 'keybindings.json'),
   }
   registerCommands(ctx, [{
     name: 'changelog',

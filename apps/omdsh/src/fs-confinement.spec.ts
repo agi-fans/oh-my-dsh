@@ -14,6 +14,7 @@ import SessionProjection from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-fs-sandbox'
 import { afterEach, describe, expect, it } from 'vitest'
 import { loadBootPatches } from './composition.ts'
+import { ensureSessionData } from './test-support/session.ts'
 
 const roots: string[] = []
 
@@ -57,6 +58,7 @@ describe('composed filesystem confinement', () => {
     expect(row?.name).toBeDefined()
     const backend = (await import(row?.name as string)) as { default: unknown }
     const ctx = new Context()
+    ensureSessionData(ctx)
     await ctx.plugin(SessionProjection)
     await ctx.plugin(SandboxPolicy, { mode, workspaceRoot: workspace })
     await ctx.plugin(backend.default as never)

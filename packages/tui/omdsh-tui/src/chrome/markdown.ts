@@ -61,8 +61,14 @@ const mathBlock: TokenizerAndRendererExtension = {
   name: 'mathBlock',
   level: 'block',
   start(src) {
-    const indexes = [src.indexOf('$$'), src.indexOf('\\[')].filter(index => index >= 0)
-    return indexes.length === 0 ? undefined : Math.min(...indexes)
+    // Paragraph blocks always stop at a blank line, so scanning beyond the
+    // first blank line only repeats work quadratically across long documents.
+    const blankLine = /\n[ \t]*\n/u.exec(src)
+    const scope = blankLine === null ? src : src.slice(0, blankLine.index)
+    const dollar = scope.indexOf('$$')
+    const bracket = scope.indexOf('\\[')
+    if (dollar === -1) return bracket === -1 ? undefined : bracket
+    return bracket === -1 ? dollar : Math.min(dollar, bracket)
   },
   tokenizer(src) {
     const match = /^ {0,3}(?:\$\$[ \t]*\n?([\s\S]*?)\n?\$\$|\\\[[ \t]*\n?([\s\S]*?)\n?\\\])[ \t]*(?:\n+|$)/u.exec(src)
@@ -697,22 +703,96 @@ const MAX_BLOCK_LAYOUTS = 4096
 const MAX_BLOCK_LAYOUT_CHARS = 2 * 1024 * 1024
 let blockLayoutChars = 0
 
-interface StreamingPrefixEntry {
-  readonly lastSource: string
-  readonly prefixRaw: string
-  readonly prefixLines: readonly string[]
+// Per-token cache avoids calling `JSON.stringify(token)` on every streaming
+// frame when two-pass lexing reuses unchanged block tokens directly.
+const tokenLayouts = new WeakMap<Token, Map<string, readonly string[]>>()
+
+interface LexerInternals {
+  inlineQueue?: Array<{ src: string; tokens: Token[] }>
+  state?: { inLink?: boolean; inRawBlock?: boolean }
 }
 
-// Memoize the frozen top-level prefix of a growing streaming response so appends
-// only preprocess, lex, and render the mutable tail when Marked collects zero
-// reference-link definitions (`tokens.links`, including definitions nested inside
-// blockquotes or lists) in either the prefix or the tail.
-const streamingPrefixCache = new Map<string, StreamingPrefixEntry>()
-const MAX_STREAMING_PREFIXES = 4
+interface StreamingLexEntry {
+  readonly hasMath: boolean
+  readonly reusable: Map<string, Token>
+}
+
+const streamingLexCache = new Map<string, StreamingLexEntry>()
+const MAX_STREAMING_LEXES = 4
 
 function hasLinkDefinitions(tokens: ReturnType<Marked['lexer']>): boolean {
   for (const _ in tokens.links) return true
   return false
+}
+
+function collectTokenArrays(token: Token, into: Set<Token[]>): void {
+  const add = (tokens: Token[] | undefined): void => {
+    if (tokens === undefined) return
+    into.add(tokens)
+    for (const child of tokens) collectTokenArrays(child, into)
+  }
+  switch (token.type) {
+    case 'list':
+      for (const item of (token as Tokens.List).items) add(item.tokens)
+      break
+    case 'table': {
+      const table = token as Tokens.Table
+      for (const cell of table.header) add(cell.tokens)
+      for (const row of table.rows) for (const cell of row) add(cell.tokens)
+      break
+    }
+    case 'blockquote':
+    case 'heading':
+    case 'paragraph':
+    case 'text':
+      add('tokens' in token ? token.tokens : undefined)
+      break
+  }
+}
+
+/**
+ * Run Marked's full block pass over `source` so boundaries always match a full
+ * lex, then skip the inline pass for non-final blocks whose `raw` text and
+ * clear inline/link context match the previous frame.
+ */
+function lexReusingInline(
+  source: string,
+  instance: Marked,
+  previous: ReadonlyMap<string, Token> | undefined,
+): { tokens: ReturnType<Marked['lexer']>; reusable: Map<string, Token> | undefined } {
+  const lexer = new Lexer(instance.defaults)
+  const internals = lexer as unknown as LexerInternals
+  if (!Array.isArray(internals.inlineQueue) || internals.state === undefined) {
+    return { tokens: instance.lexer(source), reusable: undefined }
+  }
+  const tokens = lexer.tokens
+  lexer.blockTokens(source, tokens)
+  const reusable = hasLinkDefinitions(tokens) ? undefined : new Map<string, Token>()
+  const queue = internals.inlineQueue
+  const state = internals.state
+  const inlineStateClear = (): boolean => state.inLink !== true && state.inRawBlock !== true
+  let next = 0
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!
+    const arrays = new Set<Token[]>()
+    collectTokenArrays(token, arrays)
+    let end = next
+    while (end < queue.length && arrays.has(queue[end]!.tokens)) end += 1
+    const isLast = i === tokens.length - 1
+    const clearBefore = inlineStateClear()
+    const cached = reusable !== undefined && clearBefore && !isLast ? previous?.get(token.raw) : undefined
+    if (cached !== undefined) {
+      tokens[i] = cached
+    } else {
+      for (let q = next; q < end; q += 1) lexer.inlineTokens(queue[q]!.src, queue[q]!.tokens)
+    }
+    next = end
+    if (reusable !== undefined && clearBefore && !isLast && inlineStateClear()) {
+      reusable.set(tokens[i]!.raw, tokens[i]!)
+    }
+  }
+  for (; next < queue.length; next += 1) lexer.inlineTokens(queue[next]!.src, queue[next]!.tokens)
+  return { tokens, reusable }
 }
 
 function trimBlankEdges(lines: string[]): string[] {
@@ -725,16 +805,6 @@ function trimBlankEdges(lines: string[]): string[] {
 
 function appendStrings(target: string[], source: readonly string[]): void {
   for (let i = 0; i < source.length; i += 1) target.push(source[i]!)
-}
-
-/** Find a safe prefix cut ending on a `space` token at least 2 tokens before the end. */
-function stablePrefixTokenCount(tokens: readonly Token[]): number {
-  if (tokens.length < 4) return 0
-  for (let i = tokens.length - 3; i >= 1; i -= 1) {
-    const token = tokens[i]
-    if (token?.type === 'space' && token.raw.includes('\n\n')) return i + 1
-  }
-  return 0
 }
 
 function renderTokenList(
@@ -750,35 +820,46 @@ function renderTokenList(
       appendStrings(target, renderTokens([token], theme, width, 0, style))
       continue
     }
+    const byContext = tokenLayouts.get(token)
+    const fastHit = byContext?.get(context)
+    if (fastHit !== undefined) {
+      appendStrings(target, fastHit)
+      continue
+    }
     const key = context + JSON.stringify(token)
     const cached = blockLayouts.get(key)
+    let lines: readonly string[]
     if (cached !== undefined) {
       blockLayouts.delete(key)
       blockLayouts.set(key, cached)
-      appendStrings(target, cached.lines)
-      continue
-    }
-    const rendered = renderTokens([token], theme, width, 0, style)
-    const size = key.length + rendered.reduce((sum, row) => sum + row.length, 0)
-    if (size <= MAX_BLOCK_LAYOUT_CHARS) {
-      while (blockLayouts.size >= MAX_BLOCK_LAYOUTS || blockLayoutChars + size > MAX_BLOCK_LAYOUT_CHARS) {
-        const first = blockLayouts.keys().next().value!
-        blockLayoutChars -= blockLayouts.get(first)!.size
-        blockLayouts.delete(first)
+      lines = cached.lines
+    } else {
+      const rendered = renderTokens([token], theme, width, 0, style)
+      lines = rendered
+      const size = key.length + rendered.reduce((sum, row) => sum + row.length, 0)
+      if (size <= MAX_BLOCK_LAYOUT_CHARS) {
+        while (blockLayouts.size >= MAX_BLOCK_LAYOUTS || blockLayoutChars + size > MAX_BLOCK_LAYOUT_CHARS) {
+          const first = blockLayouts.keys().next().value!
+          blockLayoutChars -= blockLayouts.get(first)!.size
+          blockLayouts.delete(first)
+        }
+        blockLayouts.set(key, { lines: rendered, size })
+        blockLayoutChars += size
       }
-      blockLayouts.set(key, { lines: rendered, size })
-      blockLayoutChars += size
     }
-    appendStrings(target, rendered)
+    if (byContext !== undefined) byContext.set(context, lines)
+    else tokenLayouts.set(token, new Map([[context, lines]]))
+    appendStrings(target, lines)
   }
 }
 
-function setStreamingPrefix(context: string, entry: StreamingPrefixEntry): void {
-  streamingPrefixCache.delete(context)
-  while (streamingPrefixCache.size >= MAX_STREAMING_PREFIXES) {
-    streamingPrefixCache.delete(streamingPrefixCache.keys().next().value!)
+function setStreamingLex(context: string, entry: StreamingLexEntry | undefined): void {
+  streamingLexCache.delete(context)
+  if (entry === undefined) return
+  while (streamingLexCache.size >= MAX_STREAMING_LEXES) {
+    streamingLexCache.delete(streamingLexCache.keys().next().value!)
   }
-  streamingPrefixCache.set(context, entry)
+  streamingLexCache.set(context, entry)
 }
 
 /** Render a complete document without retaining a second copy of its blocks. */
@@ -793,72 +874,23 @@ export function renderStreamingMarkdown(source: string, theme: Theme, width: num
 
 function renderDocument(source: string, theme: Theme, width: number, style: MarkdownStyle | undefined, streaming: boolean): string[] {
   const normalized = source.includes('\r') ? source.replaceAll('\r\n', '\n').replaceAll('\r', '\n') : source
+  const prepared = clampNesting(normalized)
+  // Extension start hooks scan the remaining source at each block. Most prose
+  // has no math delimiters at all and can use the identical base grammar.
+  const hasMath = prepared.includes('$') || prepared.includes('\\(') || prepared.includes('\\[')
+  const instance = hasMath ? parser : proseParser
   if (!streaming) {
-    const prepared = clampNesting(normalized)
-    const lexer = prepared.includes('$') || prepared.includes('\\(') || prepared.includes('\\[') ? parser : proseParser
-    const tokens = lexer.lexer(prepared)
+    const tokens = instance.lexer(prepared)
     const lines: string[] = []
     renderTokenList(tokens, theme, width, style, undefined, lines)
     return trimBlankEdges(lines)
   }
   const context = JSON.stringify([theme.key, width, style])
-  const cachedPrefix = streamingPrefixCache.get(context)
-  if (
-    cachedPrefix !== undefined
-    && normalized.length >= cachedPrefix.lastSource.length
-    && normalized.startsWith(cachedPrefix.lastSource)
-  ) {
-    const tail = normalized.slice(cachedPrefix.prefixRaw.length)
-    const preparedTail = clampNesting(tail)
-    const tailLexer = preparedTail.includes('$') || preparedTail.includes('\\(') || preparedTail.includes('\\[') ? parser : proseParser
-    const tailTokens = tailLexer.lexer(preparedTail)
-    if (!hasLinkDefinitions(tailTokens)) {
-      const cut = preparedTail === tail ? stablePrefixTokenCount(tailTokens) : 0
-      if (cut > 0) {
-        const promotedRaw = tailTokens.slice(0, cut).map(token => token.raw).join('')
-        const promotedLines: string[] = []
-        renderTokenList(tailTokens.slice(0, cut), theme, width, style, context, promotedLines)
-        const nextPrefixLines: string[] = []
-        appendStrings(nextPrefixLines, cachedPrefix.prefixLines)
-        appendStrings(nextPrefixLines, promotedLines)
-        const nextEntry: StreamingPrefixEntry = {
-          lastSource: normalized,
-          prefixRaw: cachedPrefix.prefixRaw + promotedRaw,
-          prefixLines: nextPrefixLines,
-        }
-        setStreamingPrefix(context, nextEntry)
-        const lines: string[] = []
-        appendStrings(lines, nextPrefixLines)
-        renderTokenList(tailTokens.slice(cut), theme, width, style, context, lines)
-        return trimBlankEdges(lines)
-      }
-      setStreamingPrefix(context, {
-        lastSource: normalized,
-        prefixRaw: cachedPrefix.prefixRaw,
-        prefixLines: cachedPrefix.prefixLines,
-      })
-      const lines: string[] = []
-      appendStrings(lines, cachedPrefix.prefixLines)
-      renderTokenList(tailTokens, theme, width, style, context, lines)
-      return trimBlankEdges(lines)
-    }
-  }
-  const prepared = clampNesting(normalized)
-  // Extension start hooks scan the remaining source at each block. Most prose
-  // has no math delimiters at all and can use the identical base grammar.
-  const lexer = prepared.includes('$') || prepared.includes('\\(') || prepared.includes('\\[') ? parser : proseParser
-  const tokens = lexer.lexer(prepared)
+  const cached = streamingLexCache.get(context)
+  const previous = cached !== undefined && cached.hasMath === hasMath ? cached.reusable : undefined
+  const lexed = lexReusingInline(prepared, instance, previous)
+  setStreamingLex(context, lexed.reusable === undefined ? undefined : { hasMath, reusable: lexed.reusable })
   const lines: string[] = []
-  const cut = !hasLinkDefinitions(tokens) && prepared === normalized ? stablePrefixTokenCount(tokens) : 0
-  if (cut > 0) {
-    const prefixRaw = tokens.slice(0, cut).map(token => token.raw).join('')
-    const prefixLines: string[] = []
-    renderTokenList(tokens.slice(0, cut), theme, width, style, context, prefixLines)
-    setStreamingPrefix(context, { lastSource: normalized, prefixRaw, prefixLines })
-    appendStrings(lines, prefixLines)
-    renderTokenList(tokens.slice(cut), theme, width, style, context, lines)
-  } else {
-    renderTokenList(tokens, theme, width, style, context, lines)
-  }
+  renderTokenList(lexed.tokens, theme, width, style, context, lines)
   return trimBlankEdges(lines)
 }

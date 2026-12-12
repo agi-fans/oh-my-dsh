@@ -222,7 +222,7 @@ describe('ToolPresentationBridge', () => {
   })
 
   it('records remoteHost during remote execution and replay while clearing it back on local switches', () => {
-    const switchRemote = { type: 'workspace-root/change', seq: 1, data: { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } } } as unknown as SessionEvent
+    const switchRemote = { type: 'workspace-root/change', seq: 1, data: { cwd: '/local', host: { id: 'ssh-build', cwd: '/srv/app' } } } as unknown as SessionEvent
     const remoteCall = { type: 'tool/call', seq: 2, data: { callId: 'c1', name: 'owned', arguments: '{}' } } as unknown as SessionEvent
     const remoteResult = { type: 'tool/result', seq: 3, data: { message: { source: { callId: 'c1' }, content: [] } } } as unknown as SessionEvent
     const switchLocal = { type: 'workspace-root/change', seq: 4, data: { cwd: '/local' } } as unknown as SessionEvent
@@ -232,10 +232,10 @@ describe('ToolPresentationBridge', () => {
     let selection: { host: string; cwd: string } | undefined = { host: 'ssh-build', cwd: '/srv/app' }
     const bridge = createToolPresentationBridge({
       tools: { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) },
-      get: (key: string) => key === 'toolEnvironments'
+      get: (key: string) => key === 'toolExecHosts'
         ? { selectionOf: () => selection }
         : key === 'workingDirectory'
-          ? { get: () => '/local', defaultDirectory: '/local', environment: () => undefined }
+          ? { get: () => '/local', defaultDirectory: '/local', host: () => undefined }
           : undefined,
     } as unknown as Context)
 
@@ -250,10 +250,14 @@ describe('ToolPresentationBridge', () => {
     expect(replay.get(5)?.remoteHost).toBeUndefined()
     expect(replay.get(5)?.cwd).toBe('/local')
     expect(bridge.session(agent, events.slice(1, 3)).get(3)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
+
+    const legacyRemote = { type: 'workspace-root/change', seq: 1, data: { cwd: '/local', environment: { id: 'ssh-legacy', cwd: '/legacy/app' } } } as unknown as SessionEvent
+    const legacyReplay = bridge.session(agent, [legacyRemote, remoteCall])
+    expect(legacyReplay.get(2)).toMatchObject({ cwd: '/legacy/app', remoteHost: 'ssh-legacy' })
   })
 
-  it('keeps live calls local when toolEnvironments is unmounted despite workingDirectory.environment history', () => {
-    const switchRemote = { type: 'workspace-root/change', seq: 1, data: { cwd: '/local', environment: { id: 'ssh-build', cwd: '/srv/app' } } } as unknown as SessionEvent
+  it('keeps live calls local when toolExecHosts is unmounted despite workingDirectory.host history', () => {
+    const switchRemote = { type: 'workspace-root/change', seq: 1, data: { cwd: '/local', host: { id: 'ssh-build', cwd: '/srv/app' } } } as unknown as SessionEvent
     const priorCall = { type: 'tool/call', seq: 2, data: { callId: 'c1', name: 'owned', arguments: '{}' } } as unknown as SessionEvent
     const liveCall = { type: 'tool/call', seq: 3, data: { callId: 'c2', name: 'owned', arguments: '{}' } } as unknown as SessionEvent
     const liveResult = { type: 'tool/result', seq: 4, data: { message: { source: { callId: 'c2' }, content: [] } } } as unknown as SessionEvent
@@ -262,7 +266,7 @@ describe('ToolPresentationBridge', () => {
     const bridge = createToolPresentationBridge({
       tools: { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) },
       get: (key: string) => key === 'workingDirectory'
-        ? { get: () => '/local', defaultDirectory: '/local', environment: () => ({ id: 'ssh-build', cwd: '/srv/app' }) }
+        ? { get: () => '/local', defaultDirectory: '/local', host: () => ({ id: 'ssh-build', cwd: '/srv/app' }) }
         : undefined,
     } as unknown as Context)
 

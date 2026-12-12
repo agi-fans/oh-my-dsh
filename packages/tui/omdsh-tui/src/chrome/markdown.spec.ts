@@ -589,6 +589,19 @@ describe('streaming markdown prefix reuse', () => {
     expect(renderStreamingMarkdown(second, theme, 60)).toEqual(renderMarkdown(second, theme, 60))
   })
 
+  it('matches renderMarkdown character-by-character across tricky block boundaries, open HTML links, and late display math', () => {
+    const theme = createTheme(true, 'truecolor', 'dark')
+    const boundary = 'See issue\n#12959 for details.\n\nNext paragraph.'
+    const openLink = 'Open <a href="https://example.test">start\n\nSecond [nested](https://a.test)</a>\n\nThird paragraph.'
+    const lateMath = Array.from({ length: 12 }, (_, i) => `Paragraph ${i} with **bold** prose.`).join('\n\n') + '\n\n$$\nx^2 + y^2 = z^2\n$$\n\nAfter.'
+    for (const doc of [boundary, openLink, lateMath]) {
+      for (let end = 1; end <= doc.length; end += 1) {
+        const prefix = doc.slice(0, end)
+        expect(renderStreamingMarkdown(prefix, theme, 60)).toEqual(renderMarkdown(prefix, theme, 60))
+      }
+    }
+  })
+
   it('keeps prose formatting after unclosed currency amounts with later underscores', () => {
     const rendered = renderMarkdown('Revenue rose +$50 million in _Q3_ (see foo_bar) and **bold**.', color, 120).join('\n')
     expect(stripAnsi(rendered)).toBe('Revenue rose +$50 million in Q3 (see foo_bar) and bold.')

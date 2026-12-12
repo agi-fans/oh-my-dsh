@@ -410,6 +410,15 @@ function firstReshapedRow(before: readonly FoldMark[], after: readonly FoldMark[
   return Number.isFinite(row) ? row : 0
 }
 
+/** Scan only lines that can actually sit inside the live viewport when checking OSC 8 links. */
+function hasVisibleHyperlink(frame: Frame, height: number): boolean {
+  const start = (frame.liveStart ?? 0) > 0 ? Math.max(0, frame.lines.length - height) : 0
+  for (let i = start; i < frame.lines.length; i += 1) {
+    if (frame.lines[i]!.includes('\x1b]8;')) return true
+  }
+  return false
+}
+
 interface MouseActionTarget { row: number; column: number; width: number; key: string; action: 'tool' | 'copy' | 'quote'; block?: number }
 
 export class LocalTui implements TuiService {
@@ -2678,7 +2687,7 @@ export class LocalTui implements TuiService {
     this.#fileActionFrame = frame.transcript === undefined || frame.transientSurface === 'overlay' ? undefined : frame
     this.#inputFrame = frame.inputRows === undefined ? undefined : frame
     this.#setMouseTracking(this.#inputFrame !== undefined || this.#fileBrowser !== null || this.#trajectory !== null || this.#settings !== null || this.#search !== null || this.#documentMouseEnabled() || frame.promptDocument?.preview !== undefined || this.#promptChoices.length > 0 || this.#promptActions.length > 0 || (frame.transcript !== undefined && frame.transientSurface !== 'overlay'
-      && (this.#inspecting || this.#maxStart > 0 || (frame.transcript.fileRegions?.length ?? 0) > 0 || (frame.transcript.disclosures?.length ?? 0) > 0 || frame.lines.some(line => line.includes('\x1b]8;')))))
+      && (this.#inspecting || this.#maxStart > 0 || (frame.transcript.fileRegions?.length ?? 0) > 0 || (frame.transcript.disclosures?.length ?? 0) > 0 || hasVisibleHyperlink(frame, this.#term.height()))))
     // A run opening or folding reshapes rows above the screen in place; the
     // renderer's frozen boundary is a row index and has to be told, or a fold
     // blanks the screen and a large one replays the transcript into history.

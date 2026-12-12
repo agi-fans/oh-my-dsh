@@ -10,7 +10,7 @@ import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import { createTestSession } from '../test-support/session.ts'
+import { createTestSession, ensureSessionData } from '../test-support/session.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -21,6 +21,7 @@ import type { TuiService } from '../definition.ts'
 async function harness(directory?: string) {
   const root = directory ?? mkdtempSync(join(tmpdir(), 'omdsh-approval-rules-'))
   const ctx = new Context()
+  ensureSessionData(ctx)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(ToolRegistryNative)
@@ -29,7 +30,7 @@ async function harness(directory?: string) {
   await ctx.plugin(ApprovalService, { policy: 'ask' })
   await ctx.plugin(ApprovalRules, { stateDir: join(root, 'rules') })
   const makeAgent = (id = 'primary', cwd = root): Agent => {
-    const session = createTestSession(SessionId(id), { seed: [], header: { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt: 1, cwd, isSeeded: false } })
+    const session = createTestSession(SessionId(id), { ctx, seed: [], header: { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt: 1, cwd, isSeeded: false } })
     session.append('turn/start', { turn: 1 })
     return { id: session.id, session } as Agent
   }

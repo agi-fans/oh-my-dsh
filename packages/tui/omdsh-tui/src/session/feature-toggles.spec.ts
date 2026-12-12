@@ -114,16 +114,16 @@ describe('feature block round trip', () => {
     expect(featureStatesFromPatch(text)['workspace-changes']).toBe(false)
   })
 
-  it('toggles every composition row owned by tool-environment together and requires all rows to be enabled', () => {
-    const enabled = { ...defaultFeatureStates(), 'tool-environment': true }
+  it('toggles every composition row owned by tool-exec-host together and requires all rows to be enabled', () => {
+    const enabled = { ...defaultFeatureStates(), 'tool-exec-host': true }
     const patch = replaceFeatureBlock(HAND_WRITTEN, renderFeatureBlock(enabled))
-    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'tool-environment')!)
-    expect(rows).toEqual(['environment', 'environment-ssh-config', 'tool-environment'])
+    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'tool-exec-host')!)
+    expect(rows).toEqual(['exec-host', 'exec-host-ssh-config', 'tool-exec-host'])
     for (const id of rows) expect(patch).toContain(`- id: ${id}\n  disabled: false`)
     expect(featureStatesFromPatch(patch)).toEqual(enabled)
 
-    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: tool-environment\n  disabled: false\n${FEATURE_BLOCK_END}\n`
-    expect(featureStatesFromPatch(partial)['tool-environment']).toBe(false)
+    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: tool-exec-host\n  disabled: false\n${FEATURE_BLOCK_END}\n`
+    expect(featureStatesFromPatch(partial)['tool-exec-host']).toBe(false)
 
     const restored = replaceFeatureBlock(patch, renderFeatureBlock(defaultFeatureStates()))
     for (const id of rows) expect(restored).not.toContain(id)

@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type {} from '../runtime/session-runtime.ts'
-import { isBlankSession, formatAgentPreset } from '../session/session-configuration.ts'
+import { isAgentPresetSelectable, isBlankSession, formatAgentPreset } from '../session/session-configuration.ts'
 import { registerCommands } from './registration.ts'
 import type { AgentPresetRegistry } from '@deepseek-ai/dsh-agent-preset-registry'
 import { readReference } from '../runtime/reference-reader.ts'
@@ -45,7 +45,10 @@ async function selectAgent(ctx: Context, invocation: CommandInvocation): Promise
     return inspect(args[1])
   }
   if (invocation.rawInput.trim() !== '') return { kind: 'error', text: 'Usage: /agent [creator|inspect [preset-id]]' }
-  if (!isBlankSession(invocation.agent.session)) {
+  if (invocation.agent.status === 'running') {
+    return { kind: 'error', text: 'Finish or interrupt the active turn before changing the Agent preset.' }
+  }
+  if (!isAgentPresetSelectable(ctx, invocation.agent.session)) {
     const lockedMessage = 'The Agent preset is fixed for this conversation. Start /new to choose a different preset before sending a message. Use /agent inspect to view its composition.'
     if (ctx.tui.interactive !== true) {
       return { kind: 'success', text: lockedMessage }
@@ -74,10 +77,11 @@ async function selectAgent(ctx: Context, invocation: CommandInvocation): Promise
   const controls = ctx.omdshSession.controls(invocation.agent)
   const presets = await ctx.omdshSession.agentPresets()
   if (presets.length === 0) return { kind: 'error', text: 'No Agent presets are configured.' }
+  const blank = isBlankSession(invocation.agent.session)
   const selected = await ctx.tui.prompt({ localize: ['title', 'question', 'actions', 'detail'],
     title: 'Agent',
-    question: 'Choose the Agent composition for this blank session',
-    detail: 'Locked after the first prompt · /agent inspect shows composition diagnostics',
+    question: blank ? 'Choose the Agent composition for this blank session' : 'Choose the Agent composition before the next turn',
+    detail: blank ? 'Locked after the first prompt · /agent inspect shows composition diagnostics' : 'No preset is recorded for this session yet · locked once the next turn starts',
     options: presets.map(preset => ({
       label: preset.name ?? formatAgentPreset(preset.id),
       value: preset.id,
@@ -93,7 +97,7 @@ async function selectAgent(ctx: Context, invocation: CommandInvocation): Promise
   if (selected === null) return { kind: 'success' }
   const broken = presets.find(preset => preset.id === selected)?.broken
   if (broken !== undefined) return { kind: 'error', text: broken }
-  if (selected === controls.agentPreset) return { kind: 'success' }
+  if (selected === controls.agentPreset && ctx.agentPresets.presetForSession?.(invocation.agent.session) !== null) return { kind: 'success' }
   try {
     const agentPreset = await ctx.omdshSession.changeAgentPreset(invocation.agent, selected)
     return { kind: 'success', text: `Agent: ${formatAgentPreset(agentPreset)}` }

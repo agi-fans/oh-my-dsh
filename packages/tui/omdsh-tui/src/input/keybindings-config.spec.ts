@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { keysForAction } from '../views/hotkeys.ts'
 import { reportBindingConflicts, TUI_ACTION_CATALOG } from './actions.ts'
-import { loadKeybindings, saveKeybindings } from './keybindings-config.ts'
+import { loadKeybindings, loadKeybindingsWithDiagnostics, saveKeybindings } from './keybindings-config.ts'
 
 describe('loadKeybindings', () => {
   it('assigns each shipped chord to exactly one action', () => {
@@ -107,5 +107,30 @@ describe('loadKeybindings', () => {
     expect(reloaded['ctrl+s']).toBeUndefined()
     expect(reloaded['alt+d']).toBe('stash-draft')
     expect(keysForAction(reloaded, 'stash-draft')).toBe('Alt+D')
+  })
+
+  it('reports unreadable, malformed, or non-object keybindings.json while keeping defaults silent when absent or valid', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'omdsh-keys-diag-'))
+    const missing = join(dir, 'missing.json')
+    expect(loadKeybindingsWithDiagnostics(missing).warning).toBeUndefined()
+    expect(loadKeybindingsWithDiagnostics(undefined).warning).toBeUndefined()
+
+    const badJson = join(dir, 'bad-json.json')
+    writeFileSync(badJson, '{ broken')
+    const jsonResult = loadKeybindingsWithDiagnostics(badJson)
+    expect(jsonResult.warning).toContain('Invalid keybindings file')
+    expect(jsonResult.bindings['ctrl+o']).toBe('toggle-tools')
+
+    const arrayJson = join(dir, 'array.json')
+    writeFileSync(arrayJson, '["ctrl+o"]')
+    const arrayResult = loadKeybindingsWithDiagnostics(arrayJson)
+    expect(arrayResult.warning).toContain('expected a JSON object')
+    expect(arrayResult.bindings['ctrl+o']).toBe('toggle-tools')
+
+    const validJson = join(dir, 'valid.json')
+    writeFileSync(validJson, JSON.stringify({ 'alt+z': 'retry' }))
+    const validResult = loadKeybindingsWithDiagnostics(validJson)
+    expect(validResult.warning).toBeUndefined()
+    expect(validResult.bindings['alt+z']).toBe('retry')
   })
 })

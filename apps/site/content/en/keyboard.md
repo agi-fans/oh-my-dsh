@@ -121,7 +121,7 @@ Rebind interactively in `/settings` → **`Terminal` → `Input` → `Keybinding
 }
 ```
 
-Join modifiers with `+` (`ctrl`/`control`, `alt`/`option`, `shift`, `super`/`cmd`/`command`), plus `f1`–`f12` and lowercase named keys (`escape`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`). All **37** valid action IDs:
+Join modifiers with `+` (`ctrl`/`control`, `alt`/`option`, `shift`, `super`/`cmd`/`command`), plus `f1`–`f12` and lowercase named keys (`escape`, `pageup`, `pagedown`, `left`, `right`, `up`, `down`). If an existing `keybindings.json` cannot be read, contains invalid JSON, or is not a JSON object, omdsh emits a non-blocking startup notice and falls back to the default shortcuts. All **37** valid action IDs:
 
 | Action ID | Default key | Action |
 |---|---|---|

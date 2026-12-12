@@ -18,7 +18,7 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0-alpha.3",
-    "@deepseek-ai/dsh-commands": "0.2.3-alpha.4"
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-commands": "0.3.0-alpha.1"
   }
 }

@@ -105,6 +105,52 @@ describe('session configuration commands', () => {
     await fiber.dispose()
     await ctx.fiber.dispose()
   })
+
+  it('opens /agent selection on a non-blank unrecorded session when agentPresetSelectable is true and locks when false', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(CommandRuntime)
+    const session = createStoredSession(ctx, SessionId('unrecorded-non-blank'))
+    session.append('user/message', { content: [{ type: 'text', text: 'Imported message' }], source: { kind: 'user' } }, { surfaceOp: 'append' })
+    const agent = {
+      id: session.id,
+      session,
+      status: 'idle',
+      inbox: { nextTurn: [], nextStep: [] },
+    } as unknown as Agent
+    let selectable = true
+    ctx.provide('sessionProjections', {
+      getProjections: () => ({ values: { agentPresetSelectable: selectable } }),
+    } as never)
+    const prompt = vi.fn().mockResolvedValueOnce('standard')
+    const changeAgentPreset = vi.fn(async () => 'standard')
+    ctx.provide('tui', { prompt } as unknown as TuiService)
+    ctx.provide('agentPresets', { presetForSession: () => null } as never)
+    ctx.provide('omdshSession', {
+      controls: () => ({ agentPreset: 'standard', plan: { active: false, pending: false } }),
+      agentPresets: async () => [
+        { id: 'standard', name: 'Standard', trust: 'system', path: '/standard', order: 1 },
+        { id: 'code', name: 'PTC', trust: 'system', path: '/code', order: 2 },
+      ],
+      changeAgentPreset,
+    } as unknown as SessionRuntime)
+
+    await ctx.plugin(commandSessionConfiguration)
+    try {
+      expect((await ctx.commands.execute(agent, '/agent', [], new AbortController().signal))?.result)
+        .toEqual({ kind: 'success', text: 'Agent: Standard' })
+      // Confirming the fallback default on an unrecorded session still records it via changeAgentPreset.
+      expect(changeAgentPreset).toHaveBeenCalledWith(agent, 'standard')
+
+      selectable = false
+      prompt.mockClear()
+      expect((await ctx.commands.execute(agent, '/agent', [], new AbortController().signal))?.result)
+        .toMatchObject({ kind: 'success', text: expect.stringContaining('fixed for this conversation') })
+      expect(prompt).not.toHaveBeenCalled()
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
 })
 
 it.each(['/agent', '/agent inspect'])('reads composition in place and returns to its owning page (%s)', async command => {

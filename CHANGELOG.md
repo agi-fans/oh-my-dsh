@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Added matched-character highlighting in `@` completion popups and ranked shallow prefix matches in the fallback project file search alongside exact names before deeper hits.
+- Added a non-blocking startup warning notice when `keybindings.json` cannot be read, contains invalid JSON, or is not a JSON object while keeping default keybindings active.
+
+### Changed
+
+- Upgraded the pinned DeepSeek Harness cohort to `0.3.0-alpha.1` (Cordis `4.2.0`, Loader `1.2.0`, Timer `1.3.0`, Schemastery `3.20.0`, `pi-ai` `1.9.1`), migrating opt-in SSH execution environments to `@deepseek-ai/dsh-exec-host`, `@deepseek-ai/dsh-exec-host-ssh`, `@deepseek-ai/dsh-exec-host-ssh-config`, and `@deepseek-ai/dsh-tool-exec-host` while preserving legacy `workspace-root/change` replay compatibility for earlier remote sessions, mounting `@deepseek-ai/dsh-working-directory-context`, removing the retired `agents` key from `dsh-agent-loop`, and binding `ArraySessionData` instances and `SessionProjectionRegistry` reads (`getProjections`) to `ctx.sessionData`.
+- Allowed `/agent` preset selection before the next turn on resumed sessions that have no recorded preset yet via the Harness `agentPresetSelectable` projection.
+- Improved TUI rendering responsiveness by lazily sanitizing and skipping frozen scrollback rows during follow paints and OSC 8 link checks, extending non-ASCII fast paths in terminal cell width/slice/link helpers, bounding block-math scanning per paragraph, and reusing unchanged blocks' inline Markdown lexes across streaming updates.
+
 ## [0.31.0] - 2026-12-07
 
 ### Added

@@ -27,20 +27,59 @@ export {
   type TuiActionScope,
 } from './actions.ts'
 
+/** Resolved user keybindings together with a non-fatal load diagnostic. */
+export interface KeybindingsLoadResult {
+  readonly bindings: Record<string, TuiAction>
+  readonly warning?: string
+}
+
+/**
+ * Load `{ "key-id": "action" }` with diagnostics for unreadable or malformed
+ * files. Missing files stay silent; unknown action names stay ignored for
+ * compatibility across releases.
+ */
+export function loadKeybindingsWithDiagnostics(path: string | undefined): KeybindingsLoadResult {
+  const bindings: Record<string, TuiAction> = { ...DEFAULT_KEYBINDINGS }
+  if (path === undefined) return { bindings }
+  let raw: string
+  try {
+    raw = readFileSync(path, 'utf8')
+  } catch (error: unknown) {
+    const code = typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : undefined
+    if (code === 'ENOENT') return { bindings }
+    return {
+      bindings,
+      warning: `Could not read keybindings from ${path}: ${error instanceof Error ? error.message : String(error)}. Using default shortcuts.`,
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (error: unknown) {
+    return {
+      bindings,
+      warning: `Invalid keybindings file ${path}: ${error instanceof Error ? error.message : String(error)}. Using default shortcuts.`,
+    }
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return {
+      bindings,
+      warning: `Invalid keybindings file ${path}: expected a JSON object. Using default shortcuts.`,
+    }
+  }
+  for (const [key, action] of Object.entries(parsed)) {
+    const normalized = normalizeKeyId(key)
+    if (action === null) delete bindings[normalized]
+    else if (typeof action === 'string' && TUI_ACTIONS.includes(action as TuiAction)) bindings[normalized] = action as TuiAction
+  }
+  return { bindings }
+}
+
 /** Load `{ "key-id": "action" }`; invalid rows are ignored independently, and `null` unbinds a default key. */
 export function loadKeybindings(path: string | undefined): Record<string, TuiAction> {
-  const result: Record<string, TuiAction> = { ...DEFAULT_KEYBINDINGS }
-  if (path === undefined) return result
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'))
-    if (typeof parsed !== 'object' || parsed === null) return result
-    for (const [key, action] of Object.entries(parsed)) {
-      const normalized = normalizeKeyId(key)
-      if (action === null) delete result[normalized]
-      else if (typeof action === 'string' && TUI_ACTIONS.includes(action as TuiAction)) result[normalized] = action as TuiAction
-    }
-  } catch { /* missing/malformed user config falls back to shipped bindings */ }
-  return result
+  return loadKeybindingsWithDiagnostics(path).bindings
 }
 
 /** Persist user keybinding overrides relative to {@link DEFAULT_KEYBINDINGS}. */

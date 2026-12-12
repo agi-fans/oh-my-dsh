@@ -1,6 +1,6 @@
 # Harness 交互对齐契约
 
-omdsh 以已发布 Harness 的产品语义为基线，以终端的输入、布局和原生历史契约决定呈现方式。当前依赖基线为 npm `0.2.3-alpha.4`，参考子模块对齐到标签 `dsh-v0.2.3-alpha.4` 的 `da0d984253`，供源码比对。
+omdsh 以已发布 Harness 的产品语义为基线，以终端的输入、布局和原生历史契约决定呈现方式。当前依赖基线为 npm `0.3.0-alpha.1`，参考子模块对齐到标签 `dsh-v0.3.0-alpha.1` 的 `741a7ae1a5`，供源码比对。
 
 ## 已落实的对应关系
 
@@ -8,7 +8,7 @@ omdsh 以已发布 Harness 的产品语义为基线，以终端的输入、布�
 | --- | --- | --- |
 | 选择模型 | [Model selection](../../refs/deepseek-harness/packages/client/ui-model-selection/README.md)：`/model` 使用所选模型默认 effort；Host 同时保存默认模型 | `/model` 和 Settings → Models 共用选择器；列表和参数查询均使用模型的默认 effort。`/model reasoning` 明确修改强度。 |
 | 设置未来权限 | [Permission presets](../../refs/deepseek-harness/packages/client/ui-permission-presets/README.md)：设置改未来默认，composer 改当前会话 | General → Default access 修改 `permission.defaultPreset`；Current session access 和 `/permission` 修改当前会话。默认选择器只列出 `catalog.defaultOptions`，不混入仅当前会话可用的 Auto。 |
-| 设置未来 Agent | [Agent preset](../../refs/deepseek-harness/packages/client/ui-agent-preset/README.md)：默认值与会话的已选模式分别存储 | Agent presets → Default Agent preset 修改 `agent-preset-registry.selectedDefault`，保留当前会话；Current session preset 只允许修改空白会话。 |
+| 设置未来 Agent | [Agent preset](../../refs/deepseek-harness/packages/client/ui-agent-preset/README.md)：默认值与会话的已选模式分别存储 | Agent presets → Default Agent preset 修改 `agent-preset-registry.selectedDefault`，保留当前会话；Current session preset 通过 `agentPresetSelectable` 允许修改空白会话，以及尚未记录 preset 的非空恢复会话（直到下一回合开始）。 |
 | 创作插件 | 官方 Plugins 页面可以进入 Creator，保留草稿且不提交消息 | `/plugins` 的 Let the agent create a plugin 与 `/agent creator` 使用同一入口。空白会话切换为 `cordis`；已有对话时创建指定 preset 的新会话；不改变默认值。不可用或失败时保留当前会话。 |
 | 配置插件 | [Plugin settings](../../refs/deepseek-harness/packages/client/ui-settings-plugins/README.md)：插件配置由其所有者提供 | Settings → Plugins 与 `/plugins` → Configure plugins 打开同一套 schema 表单，继续使用原 namespace、revision 和 credentials 服务。 |
 | 设置终端 | 终端呈现属于 omdsh | 外观、输入、通知、启动偏好和状态栏集中在 Terminal；搜索覆盖所有分类，空分类隐藏。 |
@@ -118,7 +118,7 @@ Shell 和 Tool parallelism 共用单 namespace 的字段草稿表单；分别绑
 - Settings 中明确标注的 Current session 操作是便捷入口；默认设置与当前状态分别呈现。
 - `/model --session` 和选择器的 This session only 是 omdsh 的附加能力；收藏保留明确保存的 effort。
 - Settings 把常用插件配置放在 Plugins 分类，Advanced 保留尚未收编的字段；`/plugins` 的 Plugin entries 提供安装条目与状态，不照搬 Web 的独立侧栏。
-- 默认 Agent 的修改只作用于之后创建的会话，不自动重组已存在的空白会话；当前空白会话可以显式选择 preset。
+- 默认 Agent 的修改只作用于之后创建的会话，不自动重组已存在的空白会话；当前空白会话以及尚未记录 preset 的恢复会话（在下一回合开始前）可以显式选择 preset。
 - 原生 scrollback、底部 composer、Ctrl-C 和键盘选择遵守仓库终端契约。
 
 ## 后续对齐范围

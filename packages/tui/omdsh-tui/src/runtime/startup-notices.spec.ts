@@ -138,4 +138,28 @@ describe('startup notices plugin', () => {
     expect(commandOutput).toHaveBeenCalledWith('What\'s New', expect.stringContaining('## [0.3.0]'))
     await ctx.fiber.dispose()
   })
+
+  it('emits a non-blocking warning notice when keybindings.json cannot be parsed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'omdsh-keybindings-warning-'))
+    roots.push(root)
+    const changelogPath = join(root, 'CHANGELOG.md')
+    writeFileSync(changelogPath, '# Changelog\n')
+    const keyDir = join(root, 'omdsh')
+    mkdirSync(keyDir, { recursive: true })
+    writeFileSync(join(keyDir, 'keybindings.json'), '{ invalid json')
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(CommandRuntime)
+    const notice = vi.fn()
+    ctx.provide('tui', {
+      notice,
+      prefs: () => ({ theme: 'dark', colors: true, expandTools: false, checkUpdates: false, startupChangelog: 'off' }),
+    } as unknown as TuiService)
+    await ctx.plugin(startupNotices, { currentVersion: '0.3.0', changelogPath, dshHome: root })
+
+    await ctx.omdshStartup.afterSessionStart()
+
+    expect(notice).toHaveBeenCalledWith(expect.stringContaining('Invalid keybindings file'), { level: 'error' })
+    await ctx.fiber.dispose()
+  })
 })

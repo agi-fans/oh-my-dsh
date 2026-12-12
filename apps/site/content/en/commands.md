@@ -27,7 +27,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/logout` | Sign out of the shared DeepSeek account or remove locally stored API keys (environment variables stay untouched). |
 | `/settings` (alias `/set`) | Open the bottom-docked settings panel directly above the live status footer. |
 | `/permission` | Switch session access (`Read only` / `Workspace write` / `Full access` / `Auto review`) or manage remembered approval rules. |
-| `/agent` | Pick an Agent preset on a blank session (`Standard`, `PTC`, `Minimal`, `Creator`); `/agent inspect [preset-id]` inspects composition; `/agent creator` launches Creator without changing your default preset. |
+| `/agent` | Pick an Agent preset on a blank session or a resumed session with no recorded preset yet (`Standard`, `PTC`, `Minimal`, `Creator`); `/agent inspect [preset-id]` inspects composition; `/agent creator` launches Creator without changing your default preset. |
 | `/env [host [path]\|local\|status]` | Opt-in (after enabling **Remote SSH environments** in `/settings`): pick a discovered SSH host and remote directory with SHA256 host-key confirmation so model tools run remotely while `@` mentions, `/diff`, and `!` stay local. |
 
 ### `/model` forms
