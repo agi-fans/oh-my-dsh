@@ -6408,7 +6408,7 @@ describe('keyboard protocol ownership', () => {
     const tui = new LocalTui(term, 'm', false)
     // The query only asks; nothing is pushed before the terminal answers.
     expect(term.captured).toContain('\x1b[?u')
-    expect(term.captured).toContain('\x1b[?2031$p\x1b[c')
+    expect(term.captured).toContain('\x1b[?2031$p\x1b[?2027$p\x1b[c')
     expect(term.captured).not.toMatch(/\x1b\[>\d*u/u)
     press(term, '\x1b[?0u\x1b[?62;22c')
     // A late or repeated report never pushes a second entry.

@@ -47,6 +47,7 @@ describe('TerminalSession', () => {
     session.start()
     expect(state.writes).toHaveLength(1)
     expect(state.writes[0]).toBe(CAPABILITY_QUERY)
+    expect(CAPABILITY_QUERY).toContain('\x1b[?2031$p\x1b[?2027$p\x1b[c')
     expect(CAPABILITY_QUERY.startsWith('\x1b[?u')).toBe(true)
     expect(CAPABILITY_QUERY.endsWith('\x1b[c')).toBe(true)
     session.start()
@@ -134,6 +135,45 @@ describe('TerminalSession', () => {
     const written = state.writes.length
     session.handle({ type: 'mode-report', mode: 2031, state: 0 })
     session.handle({ type: 'mode-report', mode: 2004, state: 1 })
+    expect(state.writes).toHaveLength(written)
+  })
+
+  it('enables DEC 2027 grapheme cluster width when DECRQM reports reset and restores it across handOff, takeBack, and release', () => {
+    const state = fakeHost()
+    const session = new TerminalSession(state.host)
+    session.start()
+    session.handle({ type: 'mode-report', mode: 2027, state: 2 })
+    expect(session.graphemeClusterMode).toBe(true)
+    expect(out(state)).toContain('\x1b[?2027h')
+    session.handOff()
+    expect(out(state).endsWith('\x1b[?2027l')).toBe(true)
+    session.takeBack()
+    expect(out(state).endsWith('\x1b[?2027h')).toBe(true)
+    session.release()
+    expect(out(state).endsWith('\x1b[?2027l')).toBe(true)
+  })
+
+  it.each([1, 3])('records DEC 2027 as active when DECRQM reports host-owned state=%i without toggling it', (reportedState) => {
+    const state = fakeHost()
+    const session = new TerminalSession(state.host)
+    session.start()
+    const written = state.writes.length
+    session.handle({ type: 'mode-report', mode: 2027, state: reportedState })
+    expect(session.graphemeClusterMode).toBe(true)
+    expect(state.writes).toHaveLength(written)
+    session.release()
+    expect(state.writes).toHaveLength(written)
+    expect(out(state)).not.toContain('\x1b[?2027h')
+    expect(out(state)).not.toContain('\x1b[?2027l')
+  })
+
+  it.each([0, 4])('leaves DEC 2027 inactive when DECRQM reports unsupported/disabled state=%i', (reportedState) => {
+    const state = fakeHost()
+    const session = new TerminalSession(state.host)
+    session.start()
+    const written = state.writes.length
+    session.handle({ type: 'mode-report', mode: 2027, state: reportedState })
+    expect(session.graphemeClusterMode).toBe(false)
     expect(state.writes).toHaveLength(written)
   })
 

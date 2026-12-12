@@ -2,7 +2,7 @@
  * Owns the terminal's capability probe and the modes the session turns on.
  *
  * One query asks for the keyboard protocol, the reported colors and scheme,
- * and DEC mode 2031 support; a trailing device-attributes request is the
+ * and DEC modes 2031 and 2027 support; a trailing device-attributes request is the
  * sentinel every terminal answers, so the probe settles on its reply instead
  * of a timeout. Replies that arrive after settlement — late palette entries,
  * color-scheme pushes — are adopted and coalesced into one `colorsChanged`
@@ -20,10 +20,12 @@ import { KEYBOARD_PROTOCOL_QUERY, negotiateKeyboard, type KeyboardProtocol } fro
  * terminals answer in order, so its reply marks the end of every reply the
  * earlier queries produced.
  */
-export const CAPABILITY_QUERY = KEYBOARD_PROTOCOL_QUERY + COLOR_QUERY + COLOR_SCHEME_QUERY + '\x1b[?2031$p' + '\x1b[c'
+export const CAPABILITY_QUERY = KEYBOARD_PROTOCOL_QUERY + COLOR_QUERY + COLOR_SCHEME_QUERY + '\x1b[?2031$p' + '\x1b[?2027$p' + '\x1b[c'
 
 /** DEC mode 2031 enable/disable, armed only after DECRQM reports support. */
 const COLOR_SCHEME_NOTIFY: TerminalMode = { enable: '\x1b[?2031h', disable: '\x1b[?2031l' }
+/** DEC mode 2027 (grapheme cluster width) enable/disable, armed only when DECRQM reports reset (supported and off). */
+const GRAPHEME_CLUSTERS: TerminalMode = { enable: '\x1b[?2027h', disable: '\x1b[?2027l' }
 
 /** How long the startup probe may wait for the DA1 sentinel. */
 const DEFAULT_PROBE_TIMEOUT_MS = 200
@@ -50,6 +52,7 @@ export class TerminalSession {
   readonly #modes: TerminalModes
   #colors: TerminalColors = {}
   #keyboardProtocol: KeyboardProtocol | undefined
+  #graphemeClusterMode = false
   #querySent = false
   #settled = false
   #settleNotified = false
@@ -66,6 +69,7 @@ export class TerminalSession {
 
   get colors(): TerminalColors { return this.#colors }
   get keyboardProtocol(): KeyboardProtocol | undefined { return this.#keyboardProtocol }
+  get graphemeClusterMode(): boolean { return this.#graphemeClusterMode }
   get settled(): boolean { return this.#settled }
   get handedOff(): boolean { return this.#modes.handedOff }
 
@@ -137,6 +141,13 @@ export class TerminalSession {
     if (event.type === 'mode-report') {
       if (event.mode === 2031 && (event.state === 1 || event.state === 2)) {
         this.#modes.enable('color-scheme-notify', COLOR_SCHEME_NOTIFY)
+      } else if (event.mode === 2027) {
+        if (event.state === 2) {
+          this.#graphemeClusterMode = true
+          this.#modes.enable('grapheme-clusters', GRAPHEME_CLUSTERS)
+        } else if (event.state === 1 || event.state === 3) {
+          this.#graphemeClusterMode = true
+        }
       }
       return true
     }

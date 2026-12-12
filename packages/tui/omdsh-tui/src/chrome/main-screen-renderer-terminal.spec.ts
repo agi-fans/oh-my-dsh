@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/headless'
 import { describe, expect, it } from 'vitest'
 import { MainScreenRenderer } from './main-screen-renderer.ts'
 import type { Frame } from './renderer.ts'
+import { stripAnsi } from './width.ts'
 
 describe('MainScreenRenderer with terminal buffers', () => {
   it('keeps selection repaints in the owning buffer and restores the untouched transcript', async () => {
@@ -94,6 +95,175 @@ describe('MainScreenRenderer with terminal buffers', () => {
           // An alternate-buffer restore is not proof that cached rows still match.
           expect(writes.slice(restore).join('')).toContain('COMPOSER')
         }
+      } finally { terminal.dispose() }
+    },
+  )
+
+  it.each([1, 2, 3])(
+    'preserves viewport fidelity, buffer ownership, and scrollback immutability across random transitions (seed=%i)',
+    async (seed) => {
+      const mulberry32 = (initial: number): (() => number) => {
+        let state = initial >>> 0
+        return () => {
+          state = (state + 0x6D2B79F5) >>> 0
+          let t = Math.imul(state ^ (state >>> 15), 1 | state)
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+        }
+      }
+      const rand = mulberry32(seed)
+      const pickInt = (min: number, max: number): number => min + Math.floor(rand() * (max - min + 1))
+
+      let cols = 60
+      let rows = 16
+      const terminal = new Terminal({ cols, rows, scrollback: 2000, allowProposedApi: true })
+      const writes: string[] = []
+      let pending = Promise.resolve()
+      const renderer = new MainScreenRenderer({ write: chunk => {
+        writes.push(chunk)
+        pending = pending.then(() => new Promise<void>(resolve => { terminal.write(chunk, resolve) }))
+      } }, { width: cols, height: rows, alternateScreenOverlays: true })
+
+      const visible = async (): Promise<string[]> => {
+        await pending
+        const buffer = terminal.buffer.active
+        return Array.from({ length: terminal.rows }, (_, row) => buffer.getLine(buffer.baseY + row)?.translateToString(true).trimEnd() ?? '')
+      }
+      const normalScrollback = async (): Promise<string[]> => {
+        await pending
+        const normal = terminal.buffer.normal
+        return Array.from({ length: normal.baseY }, (_, row) => normal.getLine(row)?.translateToString(true).trimEnd() ?? '')
+      }
+      const fitLine = (text: string, width: number): string => text.slice(0, Math.max(1, width - 1))
+
+      let epoch = 0
+      let nextRowId = 0
+      let foldExpanded = false
+      const composer = ['COMPOSER', 'draft', 'status']
+      const makeLines = (count: number, tag: string): string[] =>
+        Array.from({ length: count }, () => fitLine(`e${epoch}-${tag}-${nextRowId++}`, 72))
+
+      let body = makeLines(20, 'init')
+      let inOverlay = false
+
+      const buildMainFrame = (): Frame => {
+        const lines = [...body, ...composer].map(line => fitLine(line, cols))
+        return {
+          lines,
+          liveStart: Math.max(1, body.length - 2),
+          cursor: { row: body.length + 1, column: 2 },
+          documentRows: { documentStart: 0, documentEnd: body.length, frameStart: 0 },
+        }
+      }
+      const buildOverlayFrame = (): Frame => ({
+        lines: Array.from({ length: rows }, (_, row) => fitLine(`overlay-e${epoch}-r${row}`, cols)),
+        liveStart: 0,
+        transientSurface: 'overlay',
+        documentRows: null,
+      })
+      const assertMainTailSuffix = (vis: readonly string[], frame: Frame): void => {
+        const fitted = frame.lines.map(line => line.trimEnd())
+        expect(vis).toHaveLength(rows)
+        const firstContent = vis.findIndex(line => line !== '')
+        expect(firstContent).toBeGreaterThanOrEqual(0)
+        const shownCount = rows - firstContent
+        const shown = vis.slice(firstContent)
+        expect(shown).toEqual(fitted.slice(fitted.length - shownCount))
+        // Frozen rows may stay hidden in scrollback, but live rows must fit cleanly above the footer.
+        const liveRows = fitted.length - (frame.liveStart ?? 0)
+        if (rows >= liveRows) expect(shownCount).toBeGreaterThanOrEqual(liveRows)
+      }
+
+      try {
+        let activeFrame = buildMainFrame()
+        renderer.render(activeFrame)
+        {
+          const vis = await visible()
+          expect(vis).toEqual(renderer.viewport().map(line => stripAnsi(line).trimEnd()))
+          assertMainTailSuffix(vis, activeFrame)
+        }
+        let prevScrollback = await normalScrollback()
+
+        for (let step = 0; step < 45; step += 1) {
+          const action = rand()
+          let resized = false
+
+          if (action < 0.3) {
+            // Stream append (returns to main screen if in overlay).
+            body = [...body, ...makeLines(pickInt(1, 4), 'append')]
+            inOverlay = false
+            activeFrame = buildMainFrame()
+            renderer.render(activeFrame)
+          } else if (action < 0.5 && !inOverlay && body.length >= 8) {
+            // Toggle an in-place fold inside frozen/older content and notify reflow().
+            const foldAt = Math.min(4, body.length - 5)
+            const nextBody = [...body]
+            if (!foldExpanded) {
+              nextBody.splice(foldAt, 0, ...makeLines(pickInt(2, 4), 'fold'))
+              foldExpanded = true
+            } else {
+              nextBody.splice(foldAt, Math.min(3, nextBody.length - foldAt - 3))
+              foldExpanded = false
+            }
+            body = nextBody
+            activeFrame = buildMainFrame()
+            renderer.reflow(foldAt)
+            renderer.render(activeFrame)
+          } else if (action < 0.7) {
+            // Enter, repaint, or exit alternate-screen overlay.
+            inOverlay = !inOverlay
+            if (inOverlay) {
+              activeFrame = buildOverlayFrame()
+              const highlight = pickInt(0, rows - 1)
+              renderer.render(activeFrame, rowsArg =>
+                rowsArg.map((row, idx) => (idx === highlight ? `\x1b[7m${row}\x1b[27m` : row)))
+            } else {
+              activeFrame = buildMainFrame()
+              renderer.render(activeFrame)
+            }
+          } else if (action < 0.82) {
+            // Replace transcript with a new epoch while keeping native scrollback.
+            renderer.startEpoch({ preserveVisible: rand() < 0.5 })
+            inOverlay = false
+            foldExpanded = false
+            epoch += 1
+            body = makeLines(pickInt(2, 10), 'epoch')
+            activeFrame = buildMainFrame()
+            renderer.render(activeFrame)
+          } else {
+            // Resize terminal and renderer (both on main screen and inside overlays).
+            resized = true
+            cols = pickInt(36, 72)
+            rows = pickInt(10, 22)
+            terminal.resize(cols, rows)
+            renderer.resize(cols, rows)
+            activeFrame = inOverlay ? buildOverlayFrame() : buildMainFrame()
+            renderer.render(activeFrame)
+          }
+
+          await pending
+          expect(writes.join('')).not.toContain('\x1b[3J')
+          expect(terminal.buffer.active.type).toBe(inOverlay ? 'alternate' : 'normal')
+          const vis = await visible()
+          expect(vis).toEqual(renderer.viewport().map(line => stripAnsi(line).trimEnd()))
+          if (inOverlay) {
+            expect(vis).toEqual(activeFrame.lines.map(line => line.trimEnd()).slice(0, rows))
+          } else {
+            assertMainTailSuffix(vis, activeFrame)
+          }
+
+          const currentScrollback = await normalScrollback()
+          if (!resized) {
+            expect(currentScrollback.length).toBeGreaterThanOrEqual(prevScrollback.length)
+            expect(currentScrollback.slice(0, prevScrollback.length)).toEqual(prevScrollback)
+          }
+          prevScrollback = currentScrollback
+        }
+
+        renderer.finish()
+        await pending
+        expect(terminal.buffer.active.type).toBe('normal')
+        expect(writes.join('')).not.toContain('\x1b[3J')
       } finally { terminal.dispose() }
     },
   )

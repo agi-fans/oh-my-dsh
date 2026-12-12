@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - Added matched-character highlighting in `@` completion popups and ranked shallow prefix matches in the fallback project file search alongside exact names before deeper hits.
 - Added a non-blocking startup warning notice when `keybindings.json` cannot be read, contains invalid JSON, or is not a JSON object while keeping default keybindings active.
+- Added DEC Mode 2027 (`?2027`) grapheme cluster width negotiation in `TerminalSession` so supporting terminals enable Mode 2027 when reset and restore it cleanly on handoff and exit while leaving already host-enabled modes untouched.
 
 ### Changed
 
