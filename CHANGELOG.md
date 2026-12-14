@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-15
+
+### Added
+
+- Added opt-in built-in desktop Computer Use (`@deepseek-ai/dsh-cua`, `@deepseek-ai/dsh-computer-use`, and platform-optional `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows` on macOS and Windows with `agentPreset: code`), disabled by default and toggled live under `/settings → Plugins → Tools → Computer use` with automatic post-enable permission setup guidance, OS permission inspection and requests, system mouse and keyboard policy controls, saved application permission management, and formatted `cua` / `cua_run_code` tool cards.
+
+### Changed
+
+- Upgraded the pinned DeepSeek Harness cohort to `0.3.0-rc.2` (keeping Cordis `4.2.0`, Loader `1.2.0`, Timer `1.3.0`, Schemastery `3.20.0`, and `@earendil-works/pi-ai@1.9.1` aligned across all 209 resolved DSH packages), bringing in upstream `dsh-llm-pi-ai` default `2000px` request image dimension caps, reduced DeepSeek model-listing log noise, and `dsh-agent` test-registration separation.
+
 ## [0.32.0] - 2026-12-12
 
 ### Added
@@ -1255,7 +1265,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.29.4...v0.30.0

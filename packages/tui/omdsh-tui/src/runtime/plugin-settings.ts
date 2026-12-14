@@ -13,6 +13,7 @@ import type { PluginSettingsEntry } from '../views/settings-list.ts'
 import { editSettingsDraft } from './settings-draft.ts'
 import { BTW_PRESET } from './btw-policy.ts'
 import { accountSettingsEntry, openAccountSettings } from './account-settings.ts'
+import { CUA_SETTINGS_FIELDS, CUA_SETTINGS_ID, cuaSettingsEntry, openCuaSettings } from './cua-settings.ts'
 import { MCP_MANAGER_NS, MCP_SETTINGS_ID, mcpSettingsEntry, openMcpSettings } from './mcp-settings.ts'
 import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
 import { SUBAGENT_SETTINGS_FIELDS, openSubagentSettings, subagentSettingsEntry } from './subagent-settings.ts'
@@ -249,17 +250,18 @@ function parseProductValue(field: ConfigField, text: string): unknown {
 }
 
 export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInfo[]): PluginSettingsEntry[] {
+  const cuaEntries = cuaSettingsEntry(ctx)
   const webEntries = webSettingsEntry(ctx)
   const subagentEntries = subagentSettingsEntry(ctx)
   const entries: PluginSettingsEntry[] = ctx.settings.describe({ redactSecrets: true }).flatMap(section => {
     const fields = configFields(new z(section.schema as Partial<z>))
-    const ns = String(section.ns), webOwned = webEntries.length > 0 && Object.hasOwn(WEB_SETTINGS_FIELDS, ns)
+    const ns = String(section.ns), cuaOwned = cuaEntries.length > 0 && Object.hasOwn(CUA_SETTINGS_FIELDS, ns), webOwned = webEntries.length > 0 && Object.hasOwn(WEB_SETTINGS_FIELDS, ns)
     const subagentOwned = subagentEntries.length > 0 && Object.hasOwn(SUBAGENT_SETTINGS_FIELDS, ns)
-    const form = !subagentOwned && !webOwned && Object.hasOwn(PRODUCT_FORMS, ns) ? PRODUCT_FORMS[ns] : undefined
+    const form = !cuaOwned && !subagentOwned && !webOwned && Object.hasOwn(PRODUCT_FORMS, ns) ? PRODUCT_FORMS[ns] : undefined
     const paths = fields.map(field => field.path.join('.'))
-    const claimed = [...(Object.hasOwn(DEDICATED_FIELDS, ns) ? DEDICATED_FIELDS[ns] ?? [] : []), ...Object.keys(form?.fields ?? {}), ...(webOwned ? WEB_SETTINGS_FIELDS[ns] ?? [] : []), ...(subagentOwned ? SUBAGENT_SETTINGS_FIELDS[ns] ?? [] : [])]
+    const claimed = [...(Object.hasOwn(DEDICATED_FIELDS, ns) ? DEDICATED_FIELDS[ns] ?? [] : []), ...Object.keys(form?.fields ?? {}), ...(cuaOwned ? CUA_SETTINGS_FIELDS[ns] ?? [] : []), ...(webOwned ? WEB_SETTINGS_FIELDS[ns] ?? [] : []), ...(subagentOwned ? SUBAGENT_SETTINGS_FIELDS[ns] ?? [] : [])]
     const owned = paths.filter(path => Object.hasOwn(form?.fields ?? {}, path))
-    const advanced = section.autoGenerate === false && !webOwned && !subagentOwned ? [] : paths.filter(path => !claimed.some(claim => path === claim || path.startsWith(`${claim}.`)))
+    const advanced = section.autoGenerate === false && !cuaOwned && !webOwned && !subagentOwned ? [] : paths.filter(path => !claimed.some(claim => path === claim || path.startsWith(`${claim}.`)))
     const writable = ctx.settings.writable ? 'Edits apply live to this profile.' : 'This profile is read-only.'
     const formEffect = ctx.settings.writable && form?.staged ? 'Edit the draft, then Apply to save.' : writable
     const defaultPreset = ctx.get('agentPresets')?.defaultId
@@ -292,7 +294,7 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
       summary: bundles === undefined ? 'Details' : bundle === undefined || bundle.availability === 'missing' ? 'Unavailable' : bundle.error !== undefined ? 'Load error' : bundle.enabled ? 'Enabled' : 'Disabled',
       description: 'Provider model, permissions and profile enablement. Native login has not been checked; Installation status reports registration.' }
   }))
-  return [...entries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries]
+  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries]
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */
@@ -312,6 +314,7 @@ export async function setSettingsEntry(ctx: Context, entry: PluginSettingsEntry,
 
 /** Route a product row to its original owner; installation remains in /plugins. */
 export async function editSettingsEntry(ctx: Context, id: string, signal: AbortSignal, resetOnly = false): Promise<void> {
+  if (id === CUA_SETTINGS_ID) { await openCuaSettings(ctx, signal); return }
   if (id === 'subagents:settings') { await openSubagentSettings(ctx, signal, resetOnly); return }
   if (id === 'web:settings') { await openWebSettings(ctx, signal); return }
   if (id === MCP_SETTINGS_ID) { await openMcpSettings(ctx, signal, resetOnly); return }

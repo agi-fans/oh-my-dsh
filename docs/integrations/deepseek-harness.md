@@ -1,13 +1,13 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.31.0` 加 Unreleased 改动，直接 DSH 依赖为 `0.3.0-alpha.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.33.0`，直接 DSH 依赖为 `0.3.0-rc.2`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
-| omdsh 根、CLI、TUI | `0.31.0`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.3.0-alpha.1`，锁文件中 205 个 DSH 包统一使用该版本 |
+| omdsh 根、CLI、TUI | `0.33.0`，保持同步，后续行为变更记录在 Unreleased |
+| 直接 DSH 运行时依赖 | npm `0.3.0-rc.2`，锁文件中 209 个 DSH 包统一使用该版本 |
 | Cordis / Loader / Timer / Schemastery | `4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit 为 `1.10.0`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
 | pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.9.1` |
@@ -33,6 +33,8 @@
 2026-12-06 升级至 [`0.2.3-alpha.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.3-alpha.4)，同步 Cordis `4.2.0-alpha.3` 一族与 `@earendil-works/pi-ai@1.8.0`。上游将 `@deepseek-ai/dsh-session` 拆分为纯接口/校验库 `@deepseek-ai/dsh-session`、插件服务 `@deepseek-ai/dsh-session-store` 以及数据层 `@deepseek-ai/dsh-session-data` / `@deepseek-ai/dsh-session-data-persisted` 并移除 `Session.create` 等旧构造工厂：产品组合随即将 `session` 行改为 `@deepseek-ai/dsh-session-store` 并补挂 `@deepseek-ai/dsh-session-data-persisted`，插件记录读写迁移到 `@deepseek-ai/dsh-session-store`，`/btw` 种子构建改用 `ArraySessionData` + `Session.fromData`，同时在 `BtwService.consult` 增加禁止在 `origin: 'side'` 侧边会话内嵌套 `/btw` 的保护，并清理未使用的 `$OMDSH_HOME/omdsh/btw/` 私有目录与 `BtwService.list`/`read`/`topicId` 死代码。同时在 `skill-filesystem` 之后挂载 `@deepseek-ai/dsh-upstream-skills`（`upstream-skills`），按需解析依赖 GitHub 上游技能包的 CLI 插件入口；在 `/resume` 会话库活跃视图新增 `Alt+X` 批量归档工作区动作（确认后按当前确认列表逐条调用 `WorkspaceRegistry.archiveSession` 归档并清除置顶，同时保留未列出的隐藏/空会话并汇报活跃会话拒绝）；在转录渲染器为折叠态 PTC `run_code` 行补入子调用状态计数摘要（含 `running` 与 `failed` 提示）；在 `/settings → Models` 为 `pi-ai` 适配器接入基于 Schema 的服务商与单模型级 `Compatibility overrides`（`compat`）编辑器；并以默认关闭的实验性开关（`Remote SSH environments (experimental)`）组合 `@deepseek-ai/dsh-environment`、`@deepseek-ai/dsh-environment-ssh-config` 和 `@deepseek-ai/dsh-tool-environment`（`allowHostSwitch: false`），配合 `/env` 主机/目录选择器、SHA256 主机密钥确认、底部状态栏与 `/context` 显式展示，以及针对远端工具调用禁用本地文件打开的守卫。上游新增的实验性 `@deepseek-ai/dsh-session-auto-resume`（面向常驻 Web/Desktop 宿主的重启恢复卡片）维持不默认挂载。
 
 2026-12-12 升级至 [`0.3.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-alpha.1)，同步 Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1`。上游将实验性执行环境包整体重命名为 `@deepseek-ai/dsh-exec-host`、`@deepseek-ai/dsh-exec-host-ssh`、`@deepseek-ai/dsh-exec-host-ssh-config` 与 `@deepseek-ai/dsh-tool-exec-host`（对应 `execHosts` / `toolExecHosts` 服务、`workingDirectory.host` 与 `workspace-root/change` 的 `host` 字段，并将 SSH bootstrap 选项收归 `bootstrap` 与 `$DSH_HOME/state/exec-host-ssh/known_hosts`），产品组合、`/env` 命令、可选功能开关（`tool-exec-host`）及本地回退策略随之切换，同时在转录回放中保留对旧 `data.environment` 字段的兼容；将模型上下文中的当前工作目录声明与请求前目录校验从 `dsh-working-directory` 拆出为 `@deepseek-ai/dsh-working-directory-context`，产品在 `working-directory` 之后显式补挂该插件；移除 `dsh-agent-loop` 声明式 `agents` 配置支持，产品移除 `cordis.yml` 中的 `agents: []`；并将 `SessionProjectionRegistry`（`getProjections`）与 `ArraySessionData` 绑定到 `sessionData` 服务，`/btw` 种子与测试夹具同步传入对应的 `SessionDataService` 实例。
+
+2026-12-14 升级至 [`0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)，锁文件中 209 个 DSH 包统一对齐该版本，Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1` 保持不变。上游从 `@deepseek-ai/dsh-agent` 移除仅面向测试的 `ctx.agents.register` 并迁入 `@deepseek-ai/dsh-agent-loop-testkit`（omdsh 全仓未调用 `agents.register`，无破坏性影响），`@deepseek-ai/dsh-llm-pi-ai` 为模型目录未声明图片宽高上限的提供方引入默认 `2000px` 限制（可通过 `requestImageMaxDimension` 覆盖），DeepSeek 模型列表缓存仅在列表变化时记录加载日志，`dsh-agent-loop` 恢复对旧 Profile 中 `agents` 配置字段的兼容，同时移除实验包 `@deepseek-ai/dsh-client-ui-rewind`（omdsh 未挂载）。随后接入上游内置桌面 Computer Use 能力：在组合中按平台挂载 `ui-cua`（`@deepseek-ai/dsh-cua`）与 `cua-runtime`（`@deepseek-ai/dsh-cua/runtime-group`，含 `@deepseek-ai/dsh-computer-use` 以及作为 `optionalDependencies` 安装的 `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`，Linux 两行均禁用，`agentPreset: code` 对齐 omdsh 的 PTC 预设 ID），默认 `ui-cua.enabled: false`；在 `/settings → Plugins → Tools → Computer use` 提供免重启实时开关、开启后自动权限引导、系统键鼠输入策略、macOS 辅助功能/屏幕录制权限检查与申请（含屏幕录制重启提示）、Windows 桌面/截图/提权状态查看以及已保存应用授权管理，并在工具卡渲染器支持 `cua` 与 `cua_run_code` 呈现（应用与系统输入运行时确认复用现有 Harness User Questions 适配；桌面端专用的 `dsh-cua-animations` 与 `dsh-app-cast` 不挂载）。同步更新版本与组合回归测试及参考子模块。
 
 ## 工作目录
 

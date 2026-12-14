@@ -69,6 +69,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 - **工具并行度（`Tool parallelism`）**：限制单步内允许并行执行的只读/安全工具数（不影响子智能体并发上限）。
 - **文件恢复快照（`File recovery snapshots`）**：默认关闭。开启后为新回合捕获文件快照，改乱代码时可在会话树按 `Alt+R` 逐文件比对恢复，详见[会话与恢复](sessions.md#三按回合恢复文件文件恢复快照)。
 - **Tmux 位置上下文（`Tmux location context`）**：默认开启。仅在真实 POSIX `tmux` 窗格（`$TMUX_PANE`）内自动生效，向模型同步 session/window/pane 与布局变化（可调最短刷新间隔，默认 `0`）；非 tmux 环境零开销。
+- **电脑操作（`Computer use`）**：仅在 macOS 与 Windows 显示，默认关闭。免重启实时开关内置桌面自动化能力（`PTC` 预设下在 `run_code` 中直接提供 `cua`，其他预设提供 `cua_run_code`）；开启时自动检查并引导补齐缺失的 macOS 辅助功能/屏幕录制权限或 Windows 桌面状态（macOS 开启屏幕录制后需点**退出并重新打开**或在此关开一次重启助手），支持控制全局系统键鼠输入策略，并可清除已保存的应用允许/拒绝记录。
 - **归档时保留 worktree**：当内置 Git Worktrees 扩展启用时显示，默认开启（`true`），在 `/resume` 归档会话时保留该会话创建的 Git worktree；关闭后归档时会一并清理。
 
 ### 子代理（`Agents` / `Subagents`）

@@ -47,6 +47,7 @@ description: 了解 omdsh 内置工具与 4 种 Agent 预设（Standard、PTC、
 ## 按需开关可选工具
 
 绝大多数常用开关不需要手改配置文件，直接去 `/settings` → **`插件`** 即可：
+- macOS 与 Windows 可在 `/settings` → **`插件` → `工具`** 中实时开关 **电脑操作（`Computer use`）**（默认关闭，开启后免重启在 `PTC` 预设中直接挂载 `cua`、在其他预设挂载 `cua_run_code`，并自动引导操作系统与应用权限配置）；
 - 可选功能区可直接开关 **记录文件变更**、**会话历史工具**、**Ralph 循环**、**重复工具提醒** 与 **远端 SSH 执行环境（实验性）**（默认关闭，开启后可通过 `/env` 切到远端执行模型工具）；
 - 仅在需要对底层插件做更细粒度覆写时（例如关闭 `tool-web` 的搜索但保留抓取，或启用默认关闭的 `interrupt_agent`），才需要编辑 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`。
 

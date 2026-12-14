@@ -405,8 +405,18 @@ describe('dsh spine expansion', () => {
 
   it('resolves every shipped DeepSeek plugin to an existing published entry', () => {
     const require = createRequire(import.meta.url)
+    const manifest = JSON.parse(readFileSync(join(appRoot, 'package.json'), 'utf8')) as {
+      optionalDependencies?: Record<string, string>
+    }
+    const optionalPackages = new Set(Object.keys(manifest.optionalDependencies ?? {}))
     const rows = [...productRows(), ...['minimal', 'standard', 'code', 'cordis'].flatMap(presetPlugins)]
     const names = new Set(pluginTree(rows as PresetPluginRow[])
+      .filter((row) => {
+        if (row.name === undefined) return false
+        const pkg = row.name.split('/').slice(0, 2).join('/')
+        // Platform-scoped optional native providers are omitted by npm/pnpm on other OSes.
+        return !(optionalPackages.has(pkg) && !active(row))
+      })
       .map(row => row.name)
       .filter((name): name is string => name?.startsWith('@deepseek-ai/') === true))
     expect(names.size).toBeGreaterThan(0)
@@ -773,5 +783,39 @@ describe('upstream capability adaptation rows', () => {
     expect(index('subprocess')).toBeLessThan(index('exec-host'))
     expect(index('exec-host')).toBeLessThan(index('exec-host-ssh-config'))
     expect(index('exec-host')).toBeLessThan(index('tool-exec-host'))
+  })
+
+  it('mounts opt-in Computer Use rows gated by platform and cuaEnabled', () => {
+    const rows = productRows()
+    const row = (id: string) => rows.find(entry => entry.id === id)
+    const uiCua = row('ui-cua')
+    const runtime = row('cua-runtime')
+    expect(uiCua?.name).toBe('@deepseek-ai/dsh-cua')
+    expect(runtime).toMatchObject({
+      name: '@deepseek-ai/dsh-cua/runtime-group',
+      group: true,
+    })
+    const children = Array.isArray(runtime?.config) ? runtime.config : []
+    const child = (id: string) => children.find(entry => entry.id === id) as (PresetPluginRow & { inject?: string[] }) | undefined
+    expect(child('cua-provider-registry')).toMatchObject({
+      name: '@deepseek-ai/dsh-computer-use',
+      inject: ['cuaEnabled'],
+    })
+    expect(child('cua-macos')).toMatchObject({
+      name: '@deepseek-ai/dsh-cua-macos',
+      inject: ['cuaEnabled'],
+      config: { agentPreset: 'code' },
+    })
+    expect(child('cua-windows')).toMatchObject({
+      name: '@deepseek-ai/dsh-cua-windows',
+      inject: ['cuaEnabled'],
+      config: { agentPreset: 'code' },
+    })
+
+    const supported = process.platform === 'darwin' || process.platform === 'win32'
+    expect(active(uiCua)).toBe(supported)
+    expect(active(runtime)).toBe(supported)
+    expect(active(child('cua-macos'))).toBe(process.platform === 'darwin')
+    expect(active(child('cua-windows'))).toBe(process.platform === 'win32')
   })
 })

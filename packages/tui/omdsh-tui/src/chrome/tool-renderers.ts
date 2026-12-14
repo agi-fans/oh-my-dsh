@@ -634,12 +634,75 @@ function resultPresentation(view: ToolResultView | undefined): PartialToolPresen
   }
 }
 
+const CUA_RUN_CODE_NAME = 'cua_run_code'
+
+function singleLineQuoted(raw: string, maxChars = 80): string {
+  const first = raw.split(/\r?\n/u, 1)[0] ?? ''
+  return first.length > maxChars ? `"${first.slice(0, maxChars - 1)}…"` : `"${first}"`
+}
+
+function cuaFallback(name: string, rawArgs: string): PartialToolPresentation | undefined {
+  if (name === CUA_RUN_CODE_NAME) {
+    const args = parsedObject(rawArgs)
+    const description = args === undefined ? '' : stringField(args, 'description').trim()
+    return {
+      title: 'Computer use',
+      ...(description === '' ? {} : { summary: description }),
+    }
+  }
+  if (name !== 'cua') return undefined
+  const args = parsedObject(rawArgs)
+  if (args === undefined) return { title: 'Computer use' }
+  const method = stringField(args, 'method').trim()
+  if (method === '') return { title: 'Computer use' }
+  const params = typeof args.params === 'object' && args.params !== null && !Array.isArray(args.params)
+    ? args.params as Record<string, unknown>
+    : undefined
+  const labels: Record<string, string> = {
+    getCapabilities: 'Check capabilities',
+    listApps: 'List apps',
+    launchApp: 'Launch app',
+    activate: 'Activate app',
+    show: 'Show window',
+    listWindows: 'List windows',
+    getWindows: 'List windows',
+    screenshot: 'Take screenshot',
+    click: 'Click',
+    drag: 'Drag',
+    mouseMove: 'Move pointer',
+    toggleMouse: 'Toggle mouse button',
+    scroll: 'Scroll',
+    paste: 'Paste text',
+    invoke: 'Perform action',
+    performAction: 'Perform action',
+  }
+  let summary = labels[method] ?? method
+  if (method === 'findApps') {
+    const query = params === undefined ? '' : stringField(params, 'query').trim()
+    summary = query === '' ? 'List all apps' : `Find apps · ${singleLineQuoted(query)}`
+  } else if (method === 'getApp') {
+    const selector = params === undefined ? '' : stringField(params, 'selector').trim()
+    summary = selector === '' ? 'Select app' : `Select app · ${selector}`
+  } else if (method === 'getState' || method === 'getAccessibilityTree') {
+    summary = params?.showDiff === true ? 'Read window changes' : 'Read app content'
+  } else if (method === 'typeText') {
+    const typed = params === undefined ? '' : stringField(params, 'text')
+    summary = typed === '' ? 'Type text' : `Type · ${singleLineQuoted(typed)}`
+  } else if (method === 'pressKey' || method === 'sendKeyEvent') {
+    const key = params === undefined ? '' : stringField(params, 'key').trim()
+    const base = method === 'pressKey' ? 'Press key' : 'Key event'
+    summary = key === '' ? base : `${base} · ${key}`
+  }
+  return { title: 'Computer use', summary }
+}
+
 /** Render a Harness presentation intent, falling back to durable raw arguments/result text. */
 export function renderTool(input: ToolRenderInput): ToolPresentation {
   const fallback = input.presentation === undefined
     ? presentFallback(input.name, input.arguments, input.output)
       ?? subagentFallback(input.name, input.arguments, input.output)
       ?? teamFallback(input.name, input.arguments, input.output)
+      ?? cuaFallback(input.name, input.arguments)
       ?? mcpFallback(input.name, input.arguments, input.output)
     : undefined
   const call = callPresentation(input.presentation?.call, input.name)
@@ -653,7 +716,7 @@ export function renderTool(input: ToolRenderInput): ToolPresentation {
   const partialLines = input.partial === true ? partialArgumentLines(input.arguments) : undefined
   // The executor's reserved transport is outside the tool registry, so its
   // durable arguments are the source for this card on both live and replay.
-  const code = input.name !== RUN_CODE_NAME ? undefined
+  const code = input.name !== RUN_CODE_NAME && input.name !== CUA_RUN_CODE_NAME ? undefined
     : input.partial === true ? extractedStringField(input.arguments, 'code') : parsedObject(input.arguments)?.code
   const program = typeof code === 'string' ? code.split('\n') : undefined
   /**

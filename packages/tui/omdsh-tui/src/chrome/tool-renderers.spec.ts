@@ -485,4 +485,67 @@ describe('Agent Teams task-board fallback presentation', () => {
       output: [],
     })
   })
+
+  it('renders Computer use cua and cua_run_code calls with concise summaries and code input', () => {
+    const program = renderTool({
+      name: 'cua_run_code',
+      arguments: JSON.stringify({ description: 'Inspect Calculator window', code: 'const app = await cua.getApp("Calculator")\ninspect(await app.getWindows())' }),
+      output: '[{"windowId":"w1"}]',
+      status: 'ok',
+      expanded: false,
+    })
+    expect(program).toMatchObject({
+      title: 'Computer use',
+      summary: 'Inspect Calculator window',
+      inputKind: 'code',
+      input: ['const app = await cua.getApp("Calculator")', 'inspect(await app.getWindows())'],
+      output: ['[{"windowId":"w1"}]'],
+    })
+
+    const streamingProgram = renderTool({
+      name: 'cua_run_code',
+      arguments: '{"description":"Open Safari","code":"await cua.getApp(\\"Safari\\")',
+      output: '',
+      status: 'running',
+      expanded: false,
+      partial: true,
+    })
+    expect(streamingProgram).toMatchObject({
+      title: 'Computer use',
+      inputKind: 'code',
+      input: ['await cua.getApp("Safari")'],
+    })
+
+    expect(renderTool({
+      name: 'cua',
+      arguments: JSON.stringify({ method: 'getApp', params: { selector: 'Safari' } }),
+      output: '{}',
+      status: 'ok',
+      expanded: false,
+    })).toMatchObject({ title: 'Computer use', summary: 'Select app · Safari', input: [] })
+
+    expect(renderTool({
+      name: 'cua',
+      arguments: JSON.stringify({ method: 'screenshot', params: { appHandle: 'a1', windowId: 'w1' } }),
+      output: '{"width":1200,"height":800}',
+      status: 'ok',
+      expanded: false,
+    })).toMatchObject({ title: 'Computer use', summary: 'Take screenshot', input: [] })
+
+    expect(renderTool({
+      name: 'cua',
+      arguments: JSON.stringify({ method: 'getState', params: { appHandle: 'a1', showDiff: true } }),
+      output: '',
+      status: 'ok',
+      expanded: false,
+    })).toMatchObject({ title: 'Computer use', summary: 'Read window changes', input: [] })
+
+    expect(renderTool({
+      name: 'cua',
+      arguments: JSON.stringify({ method: 'typeText', params: { appHandle: 'a1', text: 'hello world\nsecond line' } }),
+      output: '{"dispatched":true}',
+      status: 'ok',
+      expanded: false,
+    })).toMatchObject({ title: 'Computer use', summary: 'Type · "hello world"', input: [] })
+  })
 })
