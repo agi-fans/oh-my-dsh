@@ -52,4 +52,20 @@ describe('Session Tree projection', () => {
     const emptyCut = { ...child, inheritedEventCount: 0, events: turn(1, 'Restart') }
     expect(buildSessionTree([root, emptyCut], 'fork').find(node => node.id === 'session:fork')?.parentId).toBe('session:root')
   })
+
+  it('localizes fixed tree chrome while preserving conversation content', () => {
+    const nodes = buildSessionTree([root, child], 'fork', 'zh-CN')
+    const branch = nodes.find(node => node.id === 'session:fork')!
+    expect(branch.label).toMatch(/^(?:分支|对话) · /u)
+    expect(branch.description).toBe('当前分支')
+    expect(branch.preview).toContain('### 分支')
+    expect(branch.preview).toContain('此分支处于活动状态。')
+    expect(branch.preview).toContain('个对话回合')
+    const turnNode = nodes.find(node => node.id === 'turn:root:5')!
+    expect(turnNode.label).toMatch(/^回合 2 · Original$/u)
+    expect(turnNode.description).toBe('已完成')
+    expect(turnNode.preview).toContain('## 回合 2 · 已完成')
+    expect(turnNode.preview).toContain('### 用户\n\nOriginal')
+    expect(turnNode.preview).toContain('### 助手\n\nAnswer to Original')
+  })
 })

@@ -69,7 +69,7 @@
 ### 9. Smart-Constructor Intent Protocol / Make Illegal States Unrepresentable（窄构造器意图协议）
 
 - **含义**：将膨胀的可选布尔与字段集合在调用入口收窄为互斥的意图构造器（Smart Constructor），把非法字段组合拦截在入口；目前底层 `TuiPrompt` 尚未改造成编译期可辨识联合（Discriminated Union），正通过窄构造器逐批收敛调用面。
-- **代码对应**：[`prompt-intents.ts`](../../packages/tui/omdsh-tui/src/prompt-intents.ts) 为 46 个可选字段的 `TuiPrompt` 提供了 `askPrompt`、`choosePrompt`、`confirmPrompt`、`readPrompt` 四种窄构造器；当前非测试调用点中已有 57 处使用这些意图构造器，另有约 113 处仍直接构造裸 `TuiPrompt` 对象（涵盖多字段复合交互与尚未迁移的既有列表/确认弹窗），底层 `TuiService.prompt` 作为逃生口保留。
+- **代码对应**：[`prompt-intents.ts`](../../packages/tui/omdsh-tui/src/prompt-intents.ts) 为字段众多的 `TuiPrompt` 提供了 `askPrompt`、`choosePrompt`、`confirmPrompt`、`readPrompt` 四种窄构造器；非测试调用点中已有一批使用这些意图构造器，另有相当数量的调用仍直接构造裸 `TuiPrompt` 对象（涵盖多字段复合交互与尚未迁移的既有列表/确认弹窗），底层 `TuiService.prompt` 作为逃生口保留。
 - **参考资料**：Alexis King [*Parse, don’t validate*](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/)。
 - **设计约束**：新增交互入口优先使用 `prompt-intents.ts` 的既有窄构造器或拆为多步交互，旧文件修改时顺手将纯列表与二选一弹窗迁移过来；避免继续往共享 `TuiPrompt` 追加仅服务单一调用方的互斥开关。
 

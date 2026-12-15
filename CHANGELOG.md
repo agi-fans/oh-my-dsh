@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Fixed
+
+- Localized the remaining Simplified Chinese Session Tree labels and actions, status-line visibility labels, and restored-setting confirmation details.
+
 ## [0.33.0] - 2026-12-15
 
 ### Added

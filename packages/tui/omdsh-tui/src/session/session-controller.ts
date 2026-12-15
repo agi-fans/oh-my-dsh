@@ -1453,6 +1453,8 @@ export class SessionRuntime {
   async openSessionTree(signal: AbortSignal): Promise<void> {
     const agent = this.#requiredAgent()
     if (agent.status !== 'idle') return
+    const language = resolveUiLanguage(this.#tui.prefs?.().uiLanguage)
+    const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
     const persistence = this.#ctx.get('sessionPersistence')
     const snapshots = persistence === undefined ? [] : await persistence.list({ signal })
     const candidates = snapshots.filter(item => item.header.origin === undefined
@@ -1483,9 +1485,9 @@ export class SessionRuntime {
     }
     this.assertActive(agent)
     if (agent.status !== 'idle') return
-    const nodes = buildSessionTree(branches, current.id)
+    const nodes = buildSessionTree(branches, current.id, language)
     if (!nodes.some(node => node.kind === 'turn')) {
-      this.#tui.notice('No conversation turns are available in the Session Tree.')
+      this.#tui.notice(t('No conversation turns are available in the Session Tree.'))
       return
     }
     const target = nodes.findLast(node => node.sessionId === current.id && node.kind === 'turn')
@@ -1497,24 +1499,24 @@ export class SessionRuntime {
       const library = readSessionLibrary(this.#libraryPath)
       const visible = markedOnly ? markedSessionTree(nodes, library.labels) : nodes
       answer = await this.#tui.prompt({
-        title: markedOnly ? 'Session Tree · Marked' : 'Session Tree', question: '', notify: false,
-        emptyText: 'No marked nodes. Alt+B shows the full tree.',
+        title: markedOnly ? t('Session Tree · Marked') : t('Session Tree'), question: '', notify: false,
+        emptyText: t('No marked nodes. Alt+B shows the full tree.'),
         options: visible.map(node => {
           const label = library.labels[node.id]
           return {
             label: label === undefined ? node.label : `◆ ${label} · ${node.label}`,
             value: node.id, ...(node.parentId === undefined ? {} : { parentValue: node.parentId }),
             preview: node.preview, previewFormat: node.previewFormat, description: node.description,
-            submitLabel: node.kind === 'turn' ? 'edit from here' : 'continue branch',
-            ...(node.current ? { badge: { label: 'Current', tone: 'success' as const } } : {}),
+            submitLabel: node.kind === 'turn' ? t('edit from here') : t('continue branch'),
+            ...(node.current ? { badge: { label: t('Current'), tone: 'success' as const } } : {}),
           }
         }),
         actions: [
-          { key: 'Alt+Enter', label: 'continue branch', valuePrefix: 'continue:' },
-          { key: 'Alt+L', label: 'label', valuePrefix: 'label:' },
-          { key: 'Alt+U', label: 'clear label', valuePrefix: 'unlabel:' },
-          { key: 'Alt+B', label: markedOnly ? 'full tree' : 'marked nodes', valuePrefix: 'marked:', scope: 'list' },
-          ...(this.#ctx.get('omdshFileRecovery') === undefined ? [] : [{ key: 'Alt+R', label: 'restore Turn files', valuePrefix: 'restore:' }]),
+          { key: 'Alt+Enter', label: t('continue branch'), valuePrefix: 'continue:' },
+          { key: 'Alt+L', label: t('label'), valuePrefix: 'label:' },
+          { key: 'Alt+U', label: t('clear label'), valuePrefix: 'unlabel:' },
+          { key: 'Alt+B', label: markedOnly ? t('full tree') : t('marked nodes'), valuePrefix: 'marked:', scope: 'list' },
+          ...(this.#ctx.get('omdshFileRecovery') === undefined ? [] : [{ key: 'Alt+R', label: t('restore Turn files'), valuePrefix: 'restore:' }]),
         ],
         ...(selectedId === undefined ? {} : { initialValue: selectedId }), presentation: 'tree', filterable: true, allowCustom: false, signal,
       })
@@ -1526,7 +1528,7 @@ export class SessionRuntime {
       if (answer.startsWith('restore:')) {
         const restoreId = answer.slice('restore:'.length)
         const node = visible.find(item => item.id === restoreId)
-        if (node?.kind !== 'turn' || node.turn === undefined) { this.#tui.notice('Select a Turn to restore its files.'); continue }
+        if (node?.kind !== 'turn' || node.turn === undefined) { this.#tui.notice(t('Select a Turn to restore its files.')); continue }
         selectedId = node.id
         await reviewFileRecovery(this.#ctx, agent, node.sessionId, node.turn, signal, () => this.assertActive(agent))
         continue
@@ -1545,8 +1547,8 @@ export class SessionRuntime {
         let error: string | undefined
         while (true) {
           const label = await this.#tui.prompt({
-            title: 'Label Conversation Node', question: `Label for ${node.label}`,
-            initialInput: draft, detail: error ?? 'Up to 120 characters. Alt+U in the tree clears a label.',
+            title: t('Label Conversation Node'), question: t('Label for {label}', { label: node.label }),
+            initialInput: draft, detail: error ?? t('Up to 120 characters. Alt+U in the tree clears a label.'),
             signal,
           })
           if (label === null) break
@@ -1566,9 +1568,9 @@ export class SessionRuntime {
     const node = nodes.find(item => item.id === (continuing ? answer.slice('continue:'.length) : answer))
     if (node === undefined) throw new Error('The selected conversation node is no longer available.')
     if (continuing || node.kind === 'branch') {
-      if (node.sessionId === current.id) { this.#tui.notice('This branch is already active.'); return }
+      if (node.sessionId === current.id) { this.#tui.notice(t('This branch is already active.')); return }
       await this.resumeSession(agent, node.sessionId, signal)
-      this.#tui.notice('Continued the selected conversation branch.')
+      this.#tui.notice(t('Continued the selected conversation branch.'))
       return
     }
     // Draft preparation forks the selected branch; browsing itself never activates it.
@@ -1647,7 +1649,7 @@ export class SessionRuntime {
     }
     const files = message.data.content.filter((block): block is Extract<(typeof message.data.content)[number], { type: 'file' }> => block.type === 'file').map(block => block.attachment)
     this.#tui.restoreInput({ text, images, ...(files.length === 0 ? {} : { files }) })
-    this.#tui.notice(`Editing from before turn ${selected.turn}. The original branch remains available in the Session Tree.`)
+    this.#tui.notice(t('Editing from before turn {turn}. The original branch remains available in the Session Tree.', { turn: selected.turn }))
     await this.#disposeRetired()
     await this.refreshRecent()
   }

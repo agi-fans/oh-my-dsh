@@ -129,6 +129,8 @@ export async function bootTuiTurn(options: {
       ...inheritedEnv,
       OMDSH_HOME: options.home,
       NO_COLOR: '1',
+      LC_ALL: 'C',
+      LANG: 'C',
       DEEPSEEK_BASE_URL: baseURL + '/v1',
       DEEPSEEK_API_KEY: 'sk-mock',
       ...options.extraEnv,

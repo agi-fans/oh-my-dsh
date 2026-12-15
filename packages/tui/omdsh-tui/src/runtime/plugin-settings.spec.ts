@@ -29,7 +29,7 @@ describe('plugin configuration', () => {
     expect(config.parseConfigValue(fields[1]!, '"fast"')).toBe('fast')
   })
 
-  async function harness(answers: readonly (string | null)[]) {
+  async function harness(answers: readonly (string | null)[], uiLanguage: 'en' | 'zh-CN' = 'en') {
     const ctx = new Context()
     const prompt = vi.fn<TuiService['prompt']>(async () => null)
     for (const answer of answers) prompt.mockResolvedValueOnce(answer)
@@ -43,7 +43,7 @@ describe('plugin configuration', () => {
     ctx.provide('settings', { describe, writable: true, mutate } as never)
     ctx.provide('credentials', { set, unset } as never)
     const commandOutput = vi.fn()
-    ctx.provide('tui', { prompt, notice, commandOutput, prefs: () => ({ uiLanguage: 'en' }) } as unknown as TuiService)
+    ctx.provide('tui', { prompt, notice, commandOutput, prefs: () => ({ uiLanguage }) } as unknown as TuiService)
     return { ctx, prompt, notice, commandOutput, mutate, set, unset, section, describe }
   }
 
@@ -198,6 +198,24 @@ describe('plugin configuration', () => {
         { op: 'set', path: ['statusBar', 'hidden'], value: ['effort'] },
         { op: 'set', path: ['statusBar', 'shown'], value: ['speed', 'context'] },
       ], 7)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('localizes inherited-setting summaries in Simplified Chinese', async () => {
+    const h = await harness(['restore'], 'zh-CN')
+    h.describe.mockReturnValue([{ ...h.section, ns: 'tui',
+      base: { timeout: 10, statusBar: { shown: ['context'] } },
+      user: { timeout: 12, statusBar: { hidden: ['context'] } },
+    } as typeof h.section])
+    try {
+      await config.resetSettingsControl(h.ctx, 'statusItem:context', undefined, new AbortController().signal, 'Context')
+      expect(h.prompt.mock.calls[0]![0].detail).toBe('显示\n仅移除这些配置档案覆盖项。')
+      await config.resetSettingsControl(h.ctx, 'statusReset', undefined, new AbortController().signal, 'Readable label')
+      const reset = h.prompt.mock.calls[1]![0]
+      expect(reset.detail).toContain('上下文：')
+      expect(reset.detail).toContain('遥测：')
+      expect(reset.detail).toContain('标题栏：')
+      expect(reset.detail).toContain('仅移除这些配置档案覆盖项。')
     } finally { await h.ctx.fiber.dispose() }
   })
 

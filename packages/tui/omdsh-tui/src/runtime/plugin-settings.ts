@@ -390,16 +390,22 @@ export async function resetSettingsControl(ctx: Context, id: string, entry: Plug
   const fields = configFields(new z(section.schema as Partial<z>))
   const status = resolveStatusBarConfig(configValue(section.base, ['statusBar']) as never, configValue(section.base, ['statusPreset']) as never)
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
-  const inherited = isStatusItemId(item) ? uiText(language, statusItemVisible(status, item) ? 'Shown' : 'Hidden')
-    : id === 'statusReset' ? `Context: ${status.contextStyle}\nTelemetry: ${status.groups.length} items\nHeader: ${status.meta.length} items` : paths!.map(path => {
+  const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
+  const inherited = isStatusItemId(item) ? t(statusItemVisible(status, item) ? 'Shown' : 'Hidden')
+    : id === 'statusReset' ? [
+      t('Context: {value}', { value: status.contextStyle }),
+      t('Telemetry: {count} items', { count: status.groups.length }),
+      t('Header: {count} items', { count: status.meta.length }),
+    ].join('\n') : paths!.map(path => {
     let value = configValue(section.base, path)
     if (path[0] === 'statusBar') value = configValue(status, path.slice(1))
     const field = fields.find(field => field.path.join('.') === path.join('.'))
     if (value === undefined) value = field?.schema.meta.default
-    return `${path[0] === 'statusBar' && path.length === 1 ? 'Layout' : label}: ${display(value)}`
+    return `${path[0] === 'statusBar' && path.length === 1 ? t('Layout') : t(label)}: ${display(value)}`
   }).join('\n')
+  const detail = `${inherited}\n${t('Only these Profile overrides will be removed.')}`
   const choice = await ctx.tui.prompt({ localize: true, title: 'Restore inherited setting', question: label,
-    detail: `${inherited}\nOnly these Profile overrides will be removed.`, options: [{ label: 'Restore inherited value', value: 'restore' }], allowCustom: false, notify: false, signal })
+    detail, options: [{ label: 'Restore inherited value', value: 'restore' }], allowCustom: false, notify: false, signal })
   if (choice !== 'restore' || signal.aborted) return
   if (entry?.inline !== undefined) {
     const field = configFields(new z(section.schema as Partial<z>)).find(field => field.path.join('.') === entry.inline!.path.join('.'))

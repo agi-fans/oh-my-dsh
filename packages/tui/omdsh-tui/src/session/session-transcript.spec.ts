@@ -647,6 +647,52 @@ describe('session transcript boundaries', () => {
   })
 
 
+  it('localizes Session Tree chrome while preserving user labels and previews', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'omdsh-tree-zh-'))
+    const f = await fixture(false, root)
+    try {
+      await f.runtime.start()
+      vi.spyOn(f.tui, 'prefs').mockReturnValue({ uiLanguage: 'zh-CN', theme: 'dark', colors: false })
+      const original = f.runtime.agent!
+      original.session.append('turn/start', { turn: 1 })
+      original.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Important request' }] }), { surfaceOp: 'append' })
+      original.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      const prompt = vi.spyOn(f.tui, 'prompt')
+      let first = true
+      prompt.mockImplementation(async request => {
+        if (!first) return null
+        first = false
+        const turn = request.options?.find(option => option.submitLabel === '从此处编辑')
+        return `label:${turn?.value}`
+      })
+      await f.runtime.openSessionTree(new AbortController().signal)
+      const tree = prompt.mock.calls[0]![0]
+      expect(tree.title).toBe('会话树')
+      expect(tree.emptyText).toBe('没有已标记的节点。Alt+B 显示完整树。')
+      expect(tree.options?.map(option => option.label).join('\n')).toContain('Important request')
+      const turnOption = tree.options?.find(option => option.submitLabel === '从此处编辑')
+      expect(turnOption).toBeDefined()
+      expect(turnOption?.label).toMatch(/^回合 1 · /u)
+      expect(turnOption?.description).toBe('已完成')
+      expect(turnOption?.preview).toContain('### 用户')
+      expect(turnOption?.preview).toContain('### 助手')
+      const currentBranch = tree.options?.find(option => option.badge !== undefined)
+      expect(currentBranch?.badge?.label).toBe('当前')
+      expect(currentBranch?.label).toContain('对话 · ')
+      expect(currentBranch?.description).toBe('当前分支')
+      expect(currentBranch?.preview).toContain('此分支处于活动状态。')
+      expect(tree.actions?.map(action => action.label)).toEqual(expect.arrayContaining(['继续此分支', '设置标签', '清除标签', '已标记节点']))
+      const label = prompt.mock.calls[1]![0]
+      expect(label.title).toBe('标记对话节点')
+      expect(label.question).toContain('Important request')
+      expect(label.detail).toBe('最多 120 个字符。在会话树中按 Alt+U 可清除标签。')
+      expect(original.session.snapshotEvents()).toHaveLength(3)
+    } finally {
+      await f.dispose()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('keeps recent chrome and resume completion in the active directory even when a model catalog fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'omdsh-session-directory-'))
     const f = await fixture(false, root, true)

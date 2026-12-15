@@ -65,9 +65,8 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-settings-web-search` | `/settings → Plugins`（含 Search/Fetch `billing` 模式切换） |
 | `ui-settings-agent-loop` | `/settings → Plugins → Tool parallelism` |
 | `ui-settings-subagent` | `/settings → Plugins` |
-| `ui-plugin-manager` | `/plugins`（含 bundle `Details`、`Update` 版本选择／Git 更新与回滚展示） |
+| `ui-plugin-manager` | `/plugins` 与 `/settings → Plugins`（含 bundle `Details`、`Update` 版本选择／Git 更新与回滚展示，以及插件 `settings.section` 条目） |
 | `ui-plugin-market` | `/plugins → Discover`（`dsh-plugin-market` Host 服务呈现安装／可更新／内置状态，可更新项走 `updateBundle`） |
-| `ui-settings-plugins` `ui-settings-plugin-inventory` | `/plugins` 与 `/settings → Plugins` |
 
 ## 四、缺口
 
