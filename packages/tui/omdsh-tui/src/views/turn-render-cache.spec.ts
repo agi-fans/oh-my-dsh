@@ -132,6 +132,57 @@ describe('the render cache and a turn that is still running', () => {
   })
 })
 
+describe('trailing streaming frames reuse the stable prefix', () => {
+  const options = { width: 80, height: 32, model: 'm', input: '', inputCursor: 0, colors: false } as const
+  const comparable = (state: TranscriptState) => {
+    const frame = renderView(state, options)
+    return { lines: frame.lines, transcript: frame.transcript, stickyHeaders: frame.stickyHeaders }
+  }
+  const verify = (states: readonly TranscriptState[]) => {
+    // Prime and collect an incremental sequence first, then force a full
+    // render of every state with fresh block objects so no prefix cache can
+    // satisfy any of those comparisons.
+    const incremental = states.map(state => comparable(state))
+    states.forEach((state, index) => {
+      const fresh = comparable({ ...state, blocks: state.blocks.map(block => ({ ...block })) })
+      expect(incremental[index]).toEqual(fresh)
+    })
+  }
+
+  it('keeps reasoning and text appends identical to a full render', () => {
+    const base = transcript()
+    const streaming: TranscriptState[] = []
+    const withUser = { ...base, status: 'running' as const, turn: 2, blocks: [...base.blocks, { kind: 'user' as const, text: 'next' }] }
+    for (let index = 1; index <= 8; index += 1) {
+      const live = { kind: 'assistant' as const, turn: 2, step: 1, text: 'stream '.repeat(index), reasoning: index > 2 ? 'thinking '.repeat(index) : '', streaming: true }
+      streaming.push({ ...withUser, blocks: [...withUser.blocks, live] })
+    }
+    streaming.push(withUser)
+    verify(streaming)
+  })
+
+  it('keeps appended live blocks and updated tools identical to a full render', () => {
+    const base = transcript()
+    const running = { ...base, status: 'running' as const, turn: 2 }
+    const appends: TranscriptState[] = []
+    for (let index = 0; index < 6; index += 1) {
+      const live = { kind: 'assistant' as const, turn: 2, step: 1, text: `frame ${index}`, reasoning: '', streaming: true }
+      appends.push({ ...running, blocks: [...running.blocks, live] })
+    }
+    verify(appends)
+    const withUser = { ...running, blocks: [...running.blocks, { kind: 'user' as const, text: 'run a command' }] }
+    const tools: TranscriptState[] = []
+    for (let index = 0; index < 5; index += 1) {
+      const tool = {
+        kind: 'tool' as const, turn: 2, callId: 'live-tool', name: 'bash', args: '{"command":"echo hi"}',
+        status: index >= 4 ? 'ok' as const : 'running' as const, output: `line ${index}\n`, partial: index < 4,
+      }
+      tools.push({ ...withUser, blocks: [...withUser.blocks, tool] })
+    }
+    verify(tools)
+  })
+})
+
 describe('the render cache and a turn that finished while the blocks stayed', () => {
   // A run's header says how long its turn took, and that number lives in
   // `turnSpans` — outside the block array the cache is keyed on. Settling a

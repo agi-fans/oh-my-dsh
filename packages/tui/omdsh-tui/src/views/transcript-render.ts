@@ -1283,7 +1283,22 @@ interface StickyHeaderTemplate {
   readonly text: string
 }
 
+interface TranscriptBodyCheckpoint {
+  startBlock: number
+  lines: number
+  disclosures: number
+  fileRegions: number
+  foldMarks: number
+  previousBlock: Block | undefined
+  liveFrom: number | undefined
+}
+
 interface TranscriptBodyCache {
+  /** Block snapshot and state this entry was built from, for trailing-stream reuse. */
+  blocks: readonly Block[]
+  state: TranscriptState
+  /** Prefix state before the last rendered unit. */
+  checkpoint: TranscriptBodyCheckpoint | undefined
   disclosures: readonly TranscriptDisclosure[]
   fileRegions: readonly TranscriptFileRegion[]
   mathMode: import('../chrome/math.ts').MathMode | undefined
@@ -1347,6 +1362,7 @@ interface TranscriptBodyCache {
  * session again. Spinner frames matter only while a visible tool block runs.
  */
 const transcriptBodyCache = new WeakMap<readonly Block[], TranscriptBodyCache>()
+let lastTranscriptBody: TranscriptBodyCache | undefined
 
 interface BlockLinesCache {
   mathMode: import('../chrome/math.ts').MathMode | undefined
@@ -1755,45 +1771,95 @@ function renderTranscriptBody(
   const occurrences = search === undefined || search.query.trim() === ''
     ? []
     : searchMatches(renderedBlocks(state, options), search.query)
+  const cacheMatches = (entry: TranscriptBodyCache): boolean =>
+    entry.width === options.width
+    && entry.colors === options.colors
+    && entry.depth === depth
+    && entry.themeName === themeName
+    && entry.terminalKey === terminalKey(options)
+    && entry.spinnerFrame === animatedSpinnerFrame
+    && entry.mathMode === options.mathMode
+    && entry.mermaidMode === options.mermaidMode
+    && entry.toolsExpanded === toolsExpanded
+    && entry.expandedTools === expandedTools
+    && entry.rawTools === rawTools
+    && entry.expandedReasoning === expandedReasoning
+    && entry.hideThinking === hideThinking
+    && entry.showFileChanges === showFileChanges
+    && entry.openedGroups === openedGroups
+    && entry.expandedOutputs === expandedOutputs
+    && entry.toolDetailsKey === options.toolDetailsKey
+    && entry.turnSpans === state.turnSpans
+    && entry.turnDetailsKey === options.turnDetailsKey
+    && entry.searchKey === searchKey
+    && entry.status === state.status
+    && entry.focusBlock === options.focusBlock
+    && entry.selectedProcess === options.selectedProcess
+  const fromCache = (entry: TranscriptBodyCache): TranscriptBody => ({
+    lines: entry.lines,
+    disclosures: entry.disclosures,
+    fileRegions: entry.fileRegions,
+    blockStarts: entry.blockStarts,
+    blockDrawStarts: entry.blockDrawStarts,
+    foldShape: entry.foldShape,
+    foldMarks: entry.foldMarks,
+    liveFrom: entry.liveFrom,
+    searchRow: entry.searchRow,
+    // Recomputed on a cache hit from the same input, so the hint's count is
+    // never a stale number left over from an earlier query.
+    occurrences,
+    resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
+  })
   const cached = transcriptBodyCache.get(state.blocks)
-  if (cached !== undefined
-    && cached.width === options.width
-    && cached.colors === options.colors
-    && cached.depth === depth
-    && cached.themeName === themeName
-    && cached.terminalKey === terminalKey(options)
-    && cached.spinnerFrame === animatedSpinnerFrame
-    && cached.mathMode === options.mathMode
-    && cached.mermaidMode === options.mermaidMode
-    && cached.toolsExpanded === toolsExpanded
-    && cached.expandedTools === expandedTools
-    && cached.rawTools === rawTools
-    && cached.expandedReasoning === expandedReasoning
-    && cached.hideThinking === hideThinking
-    && cached.showFileChanges === showFileChanges
-    && cached.openedGroups === openedGroups
-    && cached.expandedOutputs === expandedOutputs
-    && cached.toolDetailsKey === options.toolDetailsKey
-    && cached.turnSpans === state.turnSpans
-    && cached.turnDetailsKey === options.turnDetailsKey
-    && cached.searchKey === searchKey
-    && cached.status === state.status
-    && cached.focusBlock === options.focusBlock
-    && cached.selectedProcess === options.selectedProcess) {
-    return {
-      lines: cached.lines,
-      disclosures: cached.disclosures,
-      fileRegions: cached.fileRegions,
-      blockStarts: cached.blockStarts,
-      blockDrawStarts: cached.blockDrawStarts,
-      foldShape: cached.foldShape,
-      foldMarks: cached.foldMarks,
-      liveFrom: cached.liveFrom,
-      searchRow: cached.searchRow,
-      // Recomputed on a cache hit from the same input, so the hint's count is
-      // never a stale number left over from an earlier query.
-      occurrences,
-      resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(cached, offset, bodyLength),
+  if (cached !== undefined && cacheMatches(cached)) {
+    lastTranscriptBody = cached
+    return fromCache(cached)
+  }
+  /*
+   * Streaming appends or replaces the trailing live block by copying the block
+   * array. That new identity misses the full-body cache above, so without a
+   * continuation the whole document would be regrouped and every stable row
+   * copied again on every frame. Reuse the prefix before the last rendered
+   * unit when only a trailing suffix changed; the suffix is re-rendered.
+   */
+  const simpleOptions = search === undefined
+    && options.focusBlock === undefined
+    && options.selectedProcess === undefined
+    && !toolsExpanded
+    && (options.expandedTools?.size ?? 0) === 0
+    && (options.rawTools?.size ?? 0) === 0
+    && (options.expandedReasoning?.size ?? 0) === 0
+    && (options.openedGroups?.size ?? 0) === 0
+    && (options.expandedOutputs?.size ?? 0) === 0
+  let resume: { entry: TranscriptBodyCache; checkpoint: TranscriptBodyCheckpoint } | undefined
+  const prior = lastTranscriptBody
+  const sameStoppedTurns = prior !== undefined && (prior.state.stoppedTurns === state.stoppedTurns
+    || (prior.state.stoppedTurns !== undefined && state.stoppedTurns !== undefined
+      && prior.state.stoppedTurns.length === state.stoppedTurns.length
+      && prior.state.stoppedTurns.every((turn, index) => turn === state.stoppedTurns![index])))
+  if (simpleOptions && prior !== undefined && prior.checkpoint !== undefined && prior.blocks !== state.blocks
+    && cacheMatches(prior) && prior.state.status === state.status && prior.state.turn === state.turn
+    && prior.state.turnSpans === state.turnSpans && sameStoppedTurns) {
+    const shared = Math.min(prior.blocks.length, state.blocks.length)
+    let changedAt = 0
+    while (changedAt < shared && prior.blocks[changedAt] === state.blocks[changedAt]) changedAt += 1
+    if (changedAt === shared && prior.blocks.length === state.blocks.length) {
+      lastTranscriptBody = prior
+      return fromCache(prior)
+    }
+    const checkpoint = prior.checkpoint
+    if (changedAt >= checkpoint.startBlock && state.blocks.length >= checkpoint.startBlock) {
+      const suffix = state.blocks.slice(checkpoint.startBlock)
+      const callIds = new Set<string>()
+      let hasParentLink = false
+      for (const block of suffix) {
+        if (block.kind !== 'tool') continue
+        callIds.add(block.callId)
+        if (block.parentCallId !== undefined) hasParentLink = true
+      }
+      const safeLinks = !hasParentLink || suffix.every(block =>
+        block.kind !== 'tool' || block.parentCallId === undefined || callIds.has(block.parentCallId))
+      if (safeLinks) resume = { entry: prior, checkpoint }
     }
   }
 
@@ -1810,9 +1876,9 @@ function renderTranscriptBody(
     }
     list.push(match)
   }
-  const lines: string[] = []
-  const fileRegions: TranscriptFileRegion[] = []
-  const disclosures: TranscriptDisclosure[] = []
+  let lines: string[] = []
+  let fileRegions: TranscriptFileRegion[] = []
+  let disclosures: TranscriptDisclosure[] = []
   const disclosureByBlock = new Map<number, TranscriptDisclosure>()
   const disclosureAt = (index: number, row: number): void => {
     const block = state.blocks[index]!
@@ -1835,12 +1901,21 @@ function renderTranscriptBody(
       for (let file = 0; file < visible; file += 1) fileRegions.push({ block: index, start: start + file + 1, end: start + file + 2, file })
     } else fileRegions.push({ block: index, start, end: start + length })
   }
-  const blockStarts: number[] = []
+  let blockStarts: number[] = []
   // Where each block is drawn, apart from the offsets above: a search can aim a
   // block's offset at the thought it also carries, but its drawn span does not
   // move, and the boundary mapper needs the drawn one.
-  const blockDrawStarts: number[] = []
+  let blockDrawStarts: number[] = []
   let previous: Block | undefined
+  if (resume !== undefined) {
+    const { entry, checkpoint } = resume
+    lines = entry.lines.slice(0, checkpoint.lines)
+    fileRegions = entry.fileRegions.slice(0, checkpoint.fileRegions)
+    disclosures = entry.disclosures.slice(0, checkpoint.disclosures)
+    blockStarts = entry.blockStarts.slice(0, checkpoint.startBlock)
+    blockDrawStarts = entry.blockDrawStarts.slice(0, checkpoint.startBlock)
+    previous = checkpoint.previousBlock
+  }
   // A group is a rendering decision, so a block keeps its own identity and row
   // offset whether or not the group around it is open. A collapsed group
   // therefore owns the rows of its first block and nothing after it, which is
@@ -1886,13 +1961,15 @@ function renderTranscriptBody(
   })
   // Every surface that is open, keyed and placed, so the host can tell where a
   // change of shape starts. Global switches reshape from the top.
-  const foldMarks: FoldMark[] = []
-  if (toolsExpanded) foldMarks.push({ key: 'all', row: 0 })
-  // Collapsing or revealing every thought reshapes from the top, like the
-  // global tool switch above, so it reports the same kind of mark.
-  if (hideThinking) foldMarks.push({ key: 'thinking', row: 0 })
-  if (!showFileChanges) foldMarks.push({ key: 'hide-file-changes', row: 0 })
-  let liveFrom: number | undefined
+  const foldMarks: FoldMark[] = resume === undefined ? [] : resume.entry.foldMarks.slice(0, resume.checkpoint.foldMarks)
+  if (resume === undefined) {
+    if (toolsExpanded) foldMarks.push({ key: 'all', row: 0 })
+    // Collapsing or revealing every thought reshapes from the top, like the
+    // global tool switch above, so it reports the same kind of mark.
+    if (hideThinking) foldMarks.push({ key: 'thinking', row: 0 })
+    if (!showFileChanges) foldMarks.push({ key: 'hide-file-changes', row: 0 })
+  }
+  let liveFrom: number | undefined = resume?.checkpoint.liveFrom
   const ptcSummaries = ptcSubcallSummary(state.blocks)
   const context: GroupRenderContext = {
     blocks: state.blocks, theme, themeName, depth, width: options.width,
@@ -1909,7 +1986,17 @@ function renderTranscriptBody(
     const span = state.turnSpans?.[group.turn]
     return span?.end === undefined ? undefined : formatElapsed(span.end - span.start)
   }
-  for (let index = 0; index < state.blocks.length; index += 1) {
+  let lastCheckpoint: TranscriptBodyCheckpoint | undefined
+  for (let index = resume?.checkpoint.startBlock ?? 0; index < state.blocks.length; index += 1) {
+    lastCheckpoint = {
+      startBlock: index,
+      lines: lines.length,
+      disclosures: disclosures.length,
+      fileRegions: fileRegions.length,
+      foldMarks: foldMarks.length,
+      previousBlock: previous,
+      liveFrom,
+    }
     const block = state.blocks[index]!
     if (block.kind === 'workspace' && !showFileChanges) {
       blockStarts[index] = lines.length
@@ -2125,6 +2212,9 @@ function renderTranscriptBody(
   const stickyTemplates = buildStickyHeaderTemplates(state.blocks, blockStarts, lines, disclosures, theme, options.width)
   const foldShape = foldMarks.map(mark => mark.key).join('\u0001')
   const entry: TranscriptBodyCache = {
+    blocks: state.blocks,
+    state,
+    checkpoint: lastCheckpoint,
     fileRegions,
     disclosures,
     mathMode: options.mathMode,
@@ -2160,11 +2250,14 @@ function renderTranscriptBody(
     stickyTemplates,
   }
   transcriptBodyCache.set(state.blocks, entry)
+  lastTranscriptBody = entry
   return {
     lines, blockStarts, blockDrawStarts, fileRegions, disclosures, foldShape, foldMarks, liveFrom, occurrences, searchRow,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
   }
 }
+
+const stickyLabelCache = new WeakMap<Block, { key: string; text: string }>()
 
 function buildStickyHeaderTemplates(
   blocks: readonly Block[],
@@ -2178,6 +2271,7 @@ function buildStickyHeaderTemplates(
   const padding = width > 4 ? 2 : 0
   const padStr = ' '.repeat(padding)
   const labelBudget = Math.max(1, width - padding * 2)
+  const labelKey = `${width}\u0000${theme.key}`
   for (let at = 0; at < blocks.length; at += 1) {
     const block = blocks[at]!
     if (block.kind !== 'user') continue
@@ -2185,11 +2279,17 @@ function buildStickyHeaderTemplates(
     if (previous !== undefined) {
       templates[templates.length - 1] = { ...previous, end: blockStarts[at]! }
     }
-    const label = truncateToWidth(promptSummary(block), labelBudget)
+    const cachedLabel = stickyLabelCache.get(block)
+    let labelText = cachedLabel?.text
+    if (cachedLabel?.key !== labelKey) {
+      const label = truncateToWidth(promptSummary(block), labelBudget)
+      labelText = paintSurface(theme, 'userMessageBg', 'userMessageText', padToWidth(padStr + label, width))
+      stickyLabelCache.set(block, { key: labelKey, text: labelText })
+    }
     templates.push({
       start: blockStarts[at + 1] ?? lines.length,
       end: undefined,
-      text: paintSurface(theme, 'userMessageBg', 'userMessageText', padToWidth(padStr + label, width)),
+      text: labelText!,
     })
   }
   // Tool context takes precedence in the existing single pinned row. Only

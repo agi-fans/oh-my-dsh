@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Changed
+
+- Improved streaming responsiveness in long sessions by reusing the rendered transcript prefix before the active tail and caching painted sticky prompt labels.
+
 ### Fixed
 
 - Improved Simplified Chinese localization for Session Tree labels, actions, and outcomes, status-line visibility labels, and restored-setting summaries and notices.
