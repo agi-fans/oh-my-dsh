@@ -116,7 +116,7 @@ async function install(ctx: Context, spec: string, signal: AbortSignal, approved
   const operation = ctx.pluginManager.installBundle(spec, { requestId, saveExact, ...(approvedBuilds === undefined ? {} : { approvedBuilds }) })
   // The installer owns cancellation through restoration, even after the
   // prompt closes. Never abandon its promise or report cancellation early.
-  const prompt = ctx.tui.prompt({ localize: true,
+  const prompt = ctx.tui.prompt({ localize: ['title'],
     title: 'Install plugin', question: spec, presentation: 'progress',
     detail, refreshDocument: () => detail, notify: false,
     allowCustom: false, signal: AbortSignal.any([signal, promptAbort.signal]),
@@ -181,7 +181,7 @@ async function update(
     if (progress.phase === 'applying') promptAbort.abort()
   })
   const operation = ctx.pluginManager.updateBundle(name, version, { ...options, requestId })
-  const prompt = ctx.tui.prompt({ localize: true,
+  const prompt = ctx.tui.prompt({ localize: ['title'],
     title: 'Update bundle', question: `${name} → ${version}`, presentation: 'progress',
     detail, refreshDocument: () => detail, notify: false,
     allowCustom: false, signal: AbortSignal.any([signal, promptAbort.signal]),
@@ -504,12 +504,19 @@ async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSi
 
 async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx?: Context): Promise<void> {
   const browse = createPromptBrowser(request => ctx.tui.prompt(request))
+  const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   let result: ChangeResult | undefined
   while (!signal.aborted) {
     const rows = await ctx.pluginManager.listBundles()
-    const selected = await browse({ localize: true, ...list, ...changeFeedback(result), title: 'Bundles', question: 'Choose a bundle',
-      options: rows.map(row => ({ label: row.name, value: row.name,
-        description: `${row.version ?? row.installTarget?.version ?? ''} · ${bundleStatus(row)}${row.error === undefined ? '' : ` · ${row.error.diagnostic ?? row.error.code}`}` })), signal })
+    const selected = await browse({ localize: ['title', 'question', 'actions'], ...list, ...changeFeedback(result), title: 'Bundles', question: 'Choose a bundle',
+      options: rows.map(row => ({
+        label: row.name, value: row.name,
+        description: [
+          row.version ?? row.installTarget?.version ?? '',
+          uiText(language, bundleStatus(row)),
+          ...(row.error === undefined ? [] : [row.error.diagnostic ?? row.error.code]),
+        ].filter(Boolean).join(' · '),
+      })), signal })
     if (selected === null || signal.aborted) return
     if (selected === 'result:') { await readChangeDetails(ctx, result, signal); continue }
     if (!rows.some(row => row.name === selected)) continue
@@ -527,7 +534,7 @@ async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx
       const canReadDetail = integration === undefined && typeof ctx.pluginManager.readBundleDetail === 'function'
         && (row.availability !== 'missing' || row.installTarget !== undefined)
       const canUpdate = row.readOnlyReason === undefined && row.update !== undefined && typeof ctx.pluginManager.updateBundle === 'function'
-      choice = await ctx.tui.prompt({ localize: true, title: row.name, question: 'Manage bundle', ...changeFeedback(result),
+      choice = await ctx.tui.prompt({ localize: ['question', 'options', 'actions'], title: row.name, question: 'Manage bundle', ...changeFeedback(result),
         detail: [detail, row.readOnlyReason, changeFeedback(result).detail].filter(Boolean).join('\n\n'),
         ...(choice === null ? {} : { initialValue: choice }),
         options: [
@@ -629,9 +636,21 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
       while (!signal.aborted) {
         const rows = await ctx.pluginManager.listPlugins()
         if (signal.aborted) break
-        const id = await browse({ localize: true, ...list, ...changeFeedback(entryResult), title: 'Plugin entries', question: 'Choose an entry to inspect',
-          options: rows.map(row => ({ label: row.patchId ?? String(row.entryId), value: String(row.entryId),
-            description: `${row.enabled ? 'Enabled' : 'Disabled'} · ${row.fiberPhase ?? 'not mounted'} · ${row.moduleName}${pluginReadOnly(row) === undefined ? '' : ` · ${pluginReadOnly(row)}`}` })), signal })
+        const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+        const t = (text: string) => uiText(language, text)
+        const id = await browse({ localize: ['title', 'question', 'actions'], ...list, ...changeFeedback(entryResult), title: 'Plugin entries', question: 'Choose an entry to inspect',
+          options: rows.map(row => {
+            const readOnly = pluginReadOnly(row)
+            return {
+              label: row.patchId ?? String(row.entryId), value: String(row.entryId),
+              description: [
+                t(row.enabled ? 'Enabled' : 'Disabled'),
+                t(row.fiberPhase ?? 'not mounted'),
+                row.moduleName,
+                ...(readOnly === undefined ? [] : [readOnly]),
+              ].join(' · '),
+            }
+          }), signal })
         if (id === 'result:') { await readChangeDetails(ctx, entryResult, signal); continue }
         const row = rows.find(row => row.entryId === id)
         if (row === undefined || signal.aborted) break

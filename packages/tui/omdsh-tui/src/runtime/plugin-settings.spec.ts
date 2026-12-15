@@ -226,15 +226,18 @@ describe('plugin configuration', () => {
   it('keeps agent preset ids and names out of the shared dictionary', async () => {
     const h = await harness([], 'zh-CN')
     h.section.ns = 'agent-preset-registry'
-    h.section.schema = z.object({ selectedDefault: z.string() }).toJSON()
-    h.section.value = { selectedDefault: 'Cancel' }
-    h.ctx.provide('agentPresets', { defaultId: 'Cancel', list: async () => [{ id: 'standard' }, { id: 'Cancel', name: 'Cancel' }] } as never)
+    h.section.schema = z.object({ selectedDefault: z.string() }).toJSON() as never
+    h.section.value = { selectedDefault: 'Cancel' } as never
+    h.ctx.provide('agentPresets', { defaultId: 'Cancel', list: async () => [
+      { id: 'standard' }, { id: 'Cancel' }, { id: 'custom', name: 'Cancel' },
+    ] } as never)
     try {
       await config.editPluginSettings(h.ctx, 'agent-preset-registry', new AbortController().signal, ['selectedDefault'], {
         label: 'Default Agent preset', fields: { selectedDefault: 'Default Agent preset' },
       })
       const request = h.prompt.mock.calls[0]![0]
-      expect(request.options?.map(option => option.label)).toEqual(['Standard', 'Cancel'])
+      expect(request.options?.map(option => option.label)).toEqual(['Standard', 'Cancel', 'Cancel'])
+      expect(request.options?.map(option => option.value)).toEqual(['standard', 'Cancel', 'custom'])
       expect(request.localize).toBeUndefined()
     } finally { await h.ctx.fiber.dispose() }
   })

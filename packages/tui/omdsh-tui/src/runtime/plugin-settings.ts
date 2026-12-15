@@ -300,11 +300,11 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
     return [
       ...(form === undefined || owned.length === 0 ? [] : [{ id: ns, namespace: ns, label: t(form.label), rawLabel: true, rawDescription: true,
         section: form.section, fields: owned,
-        ...(inline === undefined ? { rawValue: true } : { inline }), ...(form.subgroup === undefined ? {} : { subgroup: form.subgroup }), behavior: !ctx.settings.writable ? 'Profile · Read only' : form.behavior ?? (form.staged ? 'Profile · Apply to save' : 'Profile · Saves on confirmation'), summary, keywords: [...owned, ...Object.values(form.fields)],
+        ...(inline === undefined ? { rawValue: true } : { inline }), ...(form.subgroup === undefined ? {} : { subgroup: form.subgroup }), behavior: !ctx.settings.writable ? 'Profile · Read only' : form.behavior ?? (form.staged ? 'Profile · Apply to save' : 'Profile · Saves on confirmation'), summary, keywords: Object.values(form.fields), rawKeywords: owned,
         description: `${form.effect === undefined ? '' : `${t(form.effect)} `}${field === undefined ? '' : `${fieldDescription(section, field, fields, false, language)} · `}${t(formEffect)}` }]),
       ...(advanced.length === 0 ? [] : [{ id: `advanced:${ns}`, namespace: ns, rawLabel: true, rawDescription: true, rawValue: true,
         label: String(section.ns).replace(/[-_]+/gu, ' ').replace(/^./u, first => first.toUpperCase()), section: 'advanced' as const, subgroup: form === undefined ? 'Plugin configuration' : 'Additional fields', fields: advanced,
-        behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only', summary: s('{count} fields', { count: advanced.length }), keywords: advanced,
+        behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only', summary: s('{count} fields', { count: advanced.length }), keywords: [], rawKeywords: advanced,
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })

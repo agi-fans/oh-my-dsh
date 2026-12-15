@@ -215,6 +215,22 @@ describe('trailing streaming frames reuse the stable prefix', () => {
     verify([base, { ...base, blocks: base.blocks.slice(0, 3) }])
   })
 
+  it('falls back when a later turn appends a process block to an ended turn', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 2, turnSpans: { 1: { start: 0, end: 12_000 } },
+      blocks: [
+        { kind: 'user', text: 'go' },
+        { kind: 'tool', callId: 't1', name: 'read', args: '{}', status: 'ok', output: 'x', turn: 1 },
+        { kind: 'assistant', turn: 1, step: 2, text: 'done', reasoning: '' },
+        { kind: 'notice', text: 'note' },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    verify([
+      base,
+      { ...base, blocks: [...base.blocks, { kind: 'tool', callId: 't2', name: 'read', args: '{}', status: 'ok', output: 'y', turn: 1 } as unknown as TranscriptState['blocks'][number]] },
+    ])
+  })
+
   it('does not reuse an ended turn when another run of that turn appears', () => {
     const base: TranscriptState = {
       ...initialTranscript(), status: 'idle', turn: 1, turnSpans: { 1: { start: 0, end: 12_000 } },

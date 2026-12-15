@@ -155,15 +155,22 @@ describe('tuiSettingItems / applySettingValue', () => {
     expect(pluginFrame).not.toContain('当前')
   })
 
-  it('does not match raw plugin labels through translated text', () => {
-    const plugins = [{ id: 'cancel', label: 'Cancel', description: 'Plugin', section: 'advanced' as const, rawLabel: true, rawDescription: true }]
-    const state = createSettings(prefs, undefined, undefined, undefined, plugins)
+  it('does not match raw plugin labels or field paths through translated text', () => {
+    const plugins = [
+      { id: 'cancel', label: 'Cancel', description: 'Plugin', section: 'advanced' as const, rawLabel: true, rawDescription: true },
+      { id: 'third-party', label: 'Third party', description: 'Plugin', section: 'advanced' as const, rawLabel: true, rawDescription: true, rawKeywords: ['Cancel'] },
+    ]
+    const state = createSettings({ ...prefs, uiLanguage: 'zh-CN' }, undefined, undefined, undefined, plugins)
     const matched = applySettingsEvent(state, { type: 'text', value: '取消' })
     expect(matched.kind).toBe('update')
     if (matched.kind === 'update') expect(renderSettings(matched.state, theme, 80, 20).lines.join('\n')).toContain('No matching settings')
     const english = applySettingsEvent(state, { type: 'text', value: 'Cancel' })
     expect(english.kind).toBe('update')
-    if (english.kind === 'update') expect(renderSettings(english.state, theme, 80, 20).lines.join('\n')).toContain('Cancel')
+    if (english.kind === 'update') {
+      const screen = renderSettings(english.state, theme, 80, 20).lines.join('\n')
+      expect(screen).toContain('Cancel')
+      expect(screen).toContain('Third party')
+    }
   })
 
 it('hides Advanced when no plugin exposes unclaimed fields', () => {

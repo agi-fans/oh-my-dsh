@@ -71,6 +71,8 @@ export interface SettingItem {
   rawLabel?: boolean
   rawDescription?: boolean
   rawValue?: boolean
+  /** Search terms that are field paths or other raw data; never translated. */
+  rawKeywords?: readonly string[]
 }
 
 /** Active plugin configuration available through the Settings overlay. */
@@ -573,6 +575,7 @@ function settingsMatches(state: SettingsState): readonly SettingsMatch[] {
     ...(row.item.rawLabel === true ? [] : [uiText(language, row.item.label)]),
     uiText(language, row.section),
     ...(row.item.keywords ?? []).flatMap(word => [word, uiText(language, word)]),
+    ...(row.item.rawKeywords ?? []),
   ])
 }
 

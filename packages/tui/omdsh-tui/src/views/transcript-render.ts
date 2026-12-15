@@ -1856,13 +1856,20 @@ function renderTranscriptBody(
     }
     const checkpoint = prior.checkpoint
     if (changedAt >= checkpoint.startBlock && state.blocks.length >= checkpoint.startBlock) {
-      // A trailing change can make an earlier process run absorb the new block;
-      // resuming inside that group would paint its prefix rows twice.
-      const groups = turnGroups(state)
-      const crossesGroup = groups.some(group => group.start < checkpoint.startBlock && group.until > checkpoint.startBlock)
-      if (!crossesGroup) {
-        resume = { entry: prior, checkpoint }
-        resumeGroups = groups
+      let endedTurn = false
+      for (let at = checkpoint.startBlock; at < state.blocks.length; at += 1) {
+        const turn = blockTurn(state.blocks[at]!)
+        if (turn !== undefined && state.turnSpans?.[turn]?.end !== undefined) { endedTurn = true; break }
+      }
+      if (!endedTurn) {
+        // A trailing change can make an earlier process run absorb the new block;
+        // resuming inside that group would paint its prefix rows twice.
+        const groups = turnGroups(state)
+        const crossesGroup = groups.some(group => group.start < checkpoint.startBlock && group.until > checkpoint.startBlock)
+        if (!crossesGroup) {
+          resume = { entry: prior, checkpoint }
+          resumeGroups = groups
+        }
       }
     }
   }
