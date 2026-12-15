@@ -61,7 +61,7 @@ describe('composed filesystem confinement', () => {
     ensureSessionData(ctx)
     await ctx.plugin(SessionProjection)
     await ctx.plugin(SandboxPolicy, { mode, workspaceRoot: workspace })
-    await ctx.plugin(backend.default as never)
+    await (ctx.plugin as unknown as (plugin: unknown) => Promise<unknown>)(backend.default)
     return ctx
   }
 

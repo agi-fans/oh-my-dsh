@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { applyEvent, applyStreamChunk, createTranscriptRenderCache, initialTranscript, renderView } from './event-views.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import type { TranscriptState } from './transcript-types.ts'
@@ -18,9 +19,9 @@ describe('math preferences and immutable transcript caches', () => {
   it.each([false, true])('refreshes the same blocks when math preferences change (color=%s)', colors => {
     const state: TranscriptState = { ...initialTranscript(), turn: 1, status: 'idle', blocks: [
       { kind: 'user', text: 'math' },
-      { kind: 'assistant', turn: 1, step: 1, text: 'Intermediate $x^2$.', reasoning: 'Reasoning $y^2$.' },
-      { kind: 'tool', turn: 1, callId: 'c', name: 'read', args: '{}', status: 'ok', output: 'x' },
-      { kind: 'assistant', turn: 1, step: 2, text: 'Final $z^2$.', reasoning: '' },
+      { kind: 'assistant', turn: 1, step: 1, text: 'Intermediate $x^2$.', reasoning: 'Reasoning $y^2$.', streaming: false },
+      { kind: 'tool', turn: 1, callId: ToolCallId('c'), name: 'read', args: '{}', status: 'ok', output: 'x' },
+      { kind: 'assistant', turn: 1, step: 2, text: 'Final $z^2$.', reasoning: '', streaming: false },
     ] }
     for (const toolsExpanded of [false, true]) {
       const screen = (mathMode: 'auto' | 'source'): string => renderView(state, {
@@ -44,9 +45,9 @@ describe('Mermaid preferences and immutable transcript caches', () => {
     const diagram = '```mermaid\ngraph TD\nA[First] --> B[Second]\n```'
     const state: TranscriptState = { ...initialTranscript(), turn: 1, status: 'idle', blocks: [
       { kind: 'user', text: 'diagram' },
-      { kind: 'assistant', turn: 1, step: 1, text: diagram, reasoning: diagram },
-      { kind: 'tool', turn: 1, callId: 'c', name: 'read', args: '{}', status: 'ok', output: 'x' },
-      { kind: 'assistant', turn: 1, step: 2, text: diagram, reasoning: '' },
+      { kind: 'assistant', turn: 1, step: 1, text: diagram, reasoning: diagram, streaming: false },
+      { kind: 'tool', turn: 1, callId: ToolCallId('c'), name: 'read', args: '{}', status: 'ok', output: 'x' },
+      { kind: 'assistant', turn: 1, step: 2, text: diagram, reasoning: '', streaming: false },
     ] }
     for (const toolsExpanded of [false, true]) {
       const screen = (mermaidMode: 'auto' | 'source'): string => renderView(state, {
@@ -356,9 +357,9 @@ describe('the render cache and a turn that finished while the blocks stayed', ()
     ...initialTranscript(), turn: 1, status: 'idle',
     blocks: [
       { kind: 'user', text: 'go' },
-      { kind: 'tool', callId: 'c1', name: 'read', args: '{"path":"a"}', status: 'ok', output: 'x', turn: 1 },
-      { kind: 'tool', callId: 'c2', name: 'read', args: '{"path":"b"}', status: 'ok', output: 'x', turn: 1 },
-      { kind: 'assistant', turn: 1, step: 2, text: 'All done.', reasoning: '' },
+      { kind: 'tool', callId: ToolCallId('c1'), name: 'read', args: '{"path":"a"}', status: 'ok', output: 'x', turn: 1 },
+      { kind: 'tool', callId: ToolCallId('c2'), name: 'read', args: '{"path":"b"}', status: 'ok', output: 'x', turn: 1 },
+      { kind: 'assistant', turn: 1, step: 2, text: 'All done.', reasoning: '', streaming: false },
     ],
     turnSpans,
   })

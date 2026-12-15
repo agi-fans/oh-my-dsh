@@ -5,6 +5,7 @@
  * and lets the terminal scroll; settled rows above the live seam are frozen.
  */
 import { describe, expect, it } from 'vitest'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { MainScreenRenderer, mapBlockSpan } from './main-screen-renderer.ts'
 import { initialTranscript, renderView } from '../views/event-views.ts'
 import { processGroups } from '../views/transcript-render.ts'
@@ -1182,7 +1183,6 @@ describe('MainScreenRenderer', () => {
       width: 80,
       height: 4,
       synchronized: false,
-      clearScrollback: false,
     })
 
     renderer.startEpoch()
@@ -1713,7 +1713,7 @@ describe('MainScreenRenderer reflow across a collapsed run with a failure', () =
   // The offsets come from the real renderer rather than being written by hand:
   // a hand-written table is exactly what hid this case before, since the
   // numbers looked plausible and were monotonic.
-  const transcriptFor = (blocks: Block[]): Frame['transcript'] => {
+  const transcriptFor = (blocks: Block[]): NonNullable<Frame['transcript']> => {
     const state = { ...initialTranscript(), blocks, turn: 1, status: 'idle' } as TranscriptState
     const rendered = renderView(state, {
       width: 74, height: 40, model: 'm', input: '', inputCursor: 0, colors: false,
@@ -1723,7 +1723,7 @@ describe('MainScreenRenderer reflow across a collapsed run with a failure', () =
   const framesFor = (
     blocks: Block[],
     opened: readonly string[] = [],
-  ): { lines: string[]; transcript: Frame['transcript'] } => {
+  ): { lines: string[]; transcript: NonNullable<Frame['transcript']> } => {
     const state = { ...initialTranscript(), blocks, turn: 1, status: 'idle' } as TranscriptState
     const rendered = renderView(state, {
       width: 74, height: 40, model: 'm', input: '', inputCursor: 0, colors: false,
@@ -1732,14 +1732,14 @@ describe('MainScreenRenderer reflow across a collapsed run with a failure', () =
     return { lines: rendered.lines.map(stripAnsi), transcript: rendered.transcript! }
   }
   const tool = (id: string, status: 'ok' | 'error'): Block => ({
-    kind: 'tool', callId: id, name: 'bash', args: '{"command":"run"}', status, output: 'ok', turn: 1,
+    kind: 'tool', callId: ToolCallId(id), name: 'bash', args: '{"command":"run"}', status, output: 'ok', turn: 1,
   })
   // ok, error, ok: the middle failure is the only row a collapsed run shows, so
   // the last call's offset sits *below* the successful one before it.
   const collapsed = (): Block[] => [
     { kind: 'user', text: 'go' },
     tool('a', 'ok'), tool('b', 'error'), tool('c', 'ok'),
-    { kind: 'assistant', turn: 1, step: 2, text: 'the answer', reasoning: '' },
+    { kind: 'assistant', turn: 1, step: 2, text: 'the answer', reasoning: '', streaming: false },
   ]
   // The same blocks; only the reader's decision differs. Reusing one block list
   // keeps the identities the mapper relies on, and is what makes this a
@@ -1749,7 +1749,7 @@ describe('MainScreenRenderer reflow across a collapsed run with a failure', () =
   it('really produces a non-monotonic offset list for a collapsed run', () => {
     // Without this, the two cases below would be testing nothing: a monotonic
     // projection is the easy case the mapper was written for.
-    const starts = transcriptFor(collapsed()).blockStarts
+    const starts = transcriptFor(collapsed()).blockStarts!
     const monotonic = starts.every((row, i) => i === 0 || row >= starts[i - 1]!)
     expect(monotonic).toBe(false)
   })
@@ -2065,15 +2065,15 @@ describe('MainScreenRenderer which span the mapper picks', () => {
   // more than the four-row gap the taller window opened.
   const blocks = (): Block[] => [
     { kind: 'user', text: 'go' },
-    { kind: 'tool', callId: 'ok-1', name: 'read', args: '{"path":"a"}', status: 'ok', output: 'x', turn: 1 },
-    { kind: 'tool', callId: 'bad', name: 'bash', args: '{"command":"boom"}', status: 'error', output: 'boom', turn: 1 },
-    { kind: 'tool', callId: 'ok-2', name: 'grep', args: '{"pattern":"x"}', status: 'ok', output: 'x', turn: 1 },
-    { kind: 'tool', callId: 'ok-3', name: 'read', args: '{"path":"c"}', status: 'ok', output: 'x', turn: 1 },
-    { kind: 'tool', callId: 'ok-4', name: 'read', args: '{"path":"d"}', status: 'ok', output: 'x', turn: 1 },
-    { kind: 'assistant', turn: 1, step: 2, text: longAnswer(), reasoning: '' },
+    { kind: 'tool', callId: ToolCallId('ok-1'), name: 'read', args: '{"path":"a"}', status: 'ok', output: 'x', turn: 1 },
+    { kind: 'tool', callId: ToolCallId('bad'), name: 'bash', args: '{"command":"boom"}', status: 'error', output: 'boom', turn: 1 },
+    { kind: 'tool', callId: ToolCallId('ok-2'), name: 'grep', args: '{"pattern":"x"}', status: 'ok', output: 'x', turn: 1 },
+    { kind: 'tool', callId: ToolCallId('ok-3'), name: 'read', args: '{"path":"c"}', status: 'ok', output: 'x', turn: 1 },
+    { kind: 'tool', callId: ToolCallId('ok-4'), name: 'read', args: '{"path":"d"}', status: 'ok', output: 'x', turn: 1 },
+    { kind: 'assistant', turn: 1, step: 2, text: longAnswer(), reasoning: '', streaming: false },
     { kind: 'workspace', turn: 1 },
   ]
-  const frameFor = (opened: readonly string[]): { lines: string[]; transcript: Frame['transcript'] } => {
+  const frameFor = (opened: readonly string[]): { lines: string[]; transcript: NonNullable<Frame['transcript']> } => {
     const state = { ...initialTranscript(), blocks: blocks(), turn: 1, status: 'idle' } as TranscriptState
     const rendered = renderView(state, {
       width: 74, height: 40, model: 'm', input: '', inputCursor: 0, colors: false,
@@ -2082,8 +2082,8 @@ describe('MainScreenRenderer which span the mapper picks', () => {
     return { lines: rendered.lines.map(stripAnsi), transcript: rendered.transcript! }
   }
   const answerIndex = (): number => blocks().findIndex(block => block.kind === 'assistant')
-  const answerAt = (t: Frame['transcript']): number =>
-    (t.bodyRow ?? 0) + t.blockStarts[answerIndex()]!
+  const answerAt = (t: NonNullable<Frame['transcript']>): number =>
+    (t.bodyRow ?? 0) + t.blockStarts![answerIndex()]!
 
   it('keeps committing from after the frozen part of the answer', () => {
     const closed = frameFor([])

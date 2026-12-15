@@ -206,7 +206,7 @@ describe('confined file recovery provider', () => {
       console.log('RECOVERY_PROOF '+JSON.stringify({excluded:before.excluded,report,actual:await readFile('was-ignored','utf8'),ignore:await readFile('.gitignore','utf8')}));
     `)
     expect(result.excluded).toContain('was-ignored')
-    expect(result.report.entries.find(entry => entry.path === 'was-ignored')).toMatchObject({ status: 'conflict' })
+    expect(result.report.entries.find((entry: { path: string }) => entry.path === 'was-ignored')).toMatchObject({ status: 'conflict' })
     expect(result.actual).toBe('original user data')
     expect(result.ignore).toBe('was-ignored\n')
   }, 50_000)
@@ -225,14 +225,14 @@ describe('confined file recovery provider', () => {
       console.log('RECOVERY_PROOF '+JSON.stringify({report,retained,reports,policies,binary:[...await readFile('binary')],deleted:await readFile('deleted','utf8'),
         created:(await readdir('.')).includes('created'),access:ctx.get('permissionPresets').current(agent.session)}));
     `)
-    expect(result.report.entries.map(entry => entry.status), JSON.stringify(result.report)).toEqual(['restored', 'restored', 'restored'])
+    expect(result.report.entries.map((entry: { status: string }) => entry.status), JSON.stringify(result.report)).toEqual(['restored', 'restored', 'restored'])
     expect(result.retained).toEqual(result.report)
     expect(result.reports[0]).toEqual(result.report)
     expect(result.binary).toEqual([0, 255, 128, 42])
     expect(result.deleted).toBe('before')
     expect(result.created).toBe(false)
     expect(result.policies).toHaveLength(3)
-    expect(result.policies.every(policy => policy.mode === 'workspace-write')).toBe(true)
+    expect(result.policies.every((policy: { mode: string }) => policy.mode === 'workspace-write')).toBe(true)
     expect(result.access).toBe('danger-full-access')
   }, 50_000)
 

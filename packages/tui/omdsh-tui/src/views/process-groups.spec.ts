@@ -65,7 +65,7 @@ function oneTurn(): SessionEvent[] {
   ]
 }
 
-const fold = (events: readonly SessionEvent[]) => events.reduce(applyEvent, initialTranscript())
+const fold = (events: readonly SessionEvent[]) => events.reduce((state, event) => applyEvent(state, event), initialTranscript())
 
 describe('processGroups', () => {
   it('collects everything between the prompt and the answer into one group', () => {

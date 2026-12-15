@@ -19,6 +19,7 @@ import {
   writeAll,
 } from './composition.ts'
 import { composeLaunch } from './profile.ts'
+import type { Context } from '@deepseek-ai/cordis'
 import { interpolate } from '@deepseek-ai/cordis-plugin-loader'
 
 const appRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -337,7 +338,7 @@ describe('boot patch assembly', () => {
       })
       return false
     }
-    await writeAll(stream, 'hello')
+    await writeAll(stream as unknown as Parameters<typeof writeAll>[0], 'hello')
     expect(drained).toBe(true)
   })
 
@@ -599,9 +600,9 @@ describe('dsh spine expansion', () => {
 })
 
 describe('upstream capability adaptation rows', () => {
-  function productRows(): Array<{ id?: string; name?: string; config?: Record<string, unknown> }> {
+  function productRows(): Array<{ id?: string; name?: string; config?: Record<string, unknown>; disabled?: unknown }> {
     const patches = loadBootPatches(temp('omdsh-adapt-cwd-'), { OMDSH_HOME: temp('omdsh-adapt-home-') })
-    const product = patches[0] as { insert?: Array<{ id?: string; name?: string; config?: Record<string, unknown> }> }
+    const product = patches[0] as { insert?: Array<{ id?: string; name?: string; config?: Record<string, unknown>; disabled?: unknown }> }
     return product.insert ?? []
   }
 

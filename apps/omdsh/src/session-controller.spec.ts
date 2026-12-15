@@ -136,8 +136,8 @@ describe('background session controller', () => {
     agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
     agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
     agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
-    f.resume.mockImplementationOnce(async (opts: { setup?: (ctx: Context, agent: Agent) => Promise<void> }) => {
-      await opts.setup?.(agentCtx, handle.agent)
+    f.resume.mockImplementationOnce(async (opts?: { setup?: (ctx: Context, agent: Agent) => Promise<void> }) => {
+      await opts?.setup?.(agentCtx, handle.agent)
       return handle
     })
     try {
@@ -177,8 +177,8 @@ describe('background session controller', () => {
     agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
     agentCtx.provide('tools', { presentAs: () => () => undefined } as never)
     agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined } as never)
-    f.resume.mockImplementationOnce(async (opts: { setup?: (ctx: Context, agent: Agent) => Promise<void> }) => {
-      await opts.setup?.(agentCtx, handle.agent)
+    f.resume.mockImplementationOnce(async (opts?: { setup?: (ctx: Context, agent: Agent) => Promise<void> }) => {
+      await opts?.setup?.(agentCtx, handle.agent)
       return handle
     })
     try {

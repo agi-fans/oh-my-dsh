@@ -71,7 +71,7 @@ describe('scheduled reminder delivery', () => {
         await ctx.fiber.dispose().catch(() => {})
       }
     `)
-    const server = await startMockLlmServer({ port: 0, sequence: ['ok'] })
+    const server = await startMockLlmServer({ port: 0, sequence: ['success'] })
     try {
       const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx/esm')).href, script], {
         cwd: workspace,

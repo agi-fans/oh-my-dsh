@@ -283,7 +283,7 @@ describe('doctor', () => {
     // Explicit OMDSH_HOME must read $OMDSH_HOME/.env and ignore an unrelated broken DSH_HOME/.env.
     writeFileSync(join(home, '.env'), 'DEEPSEEK_API_KEY=from-omdsh-env\n')
     writeFileSync(join(unrelatedDsh, '.env'), 'PATH=/must/not/load\n')
-    const baseEnv = { ...process.env, OMDSH_HOME: home, DSH_HOME: unrelatedDsh }
+    const baseEnv: NodeJS.ProcessEnv = { ...process.env, OMDSH_HOME: home, DSH_HOME: unrelatedDsh }
     delete baseEnv.DEEPSEEK_API_KEY
     const withOmdshHome = spawnSync(process.execPath, ['--import', loader, script, 'doctor', '--json'], { cwd, env: baseEnv, encoding: 'utf8', timeout: 15_000 })
     expect(withOmdshHome.status, withOmdshHome.stderr + withOmdshHome.stdout).toBe(0)
@@ -297,7 +297,7 @@ describe('doctor', () => {
     roots.push(cleanDsh)
     writeFileSync(join(home, 'cordis.patch.yml'), '- invalid: [broken\n')
     writeFileSync(join(cwd, '.env'), `OMDSH_HOME=${home}\n`)
-    const projectEnv = { ...process.env, DSH_HOME: cleanDsh }
+    const projectEnv: NodeJS.ProcessEnv = { ...process.env, DSH_HOME: cleanDsh }
     delete projectEnv.OMDSH_HOME
     const withProjectEnv = spawnSync(process.execPath, ['--import', loader, script, 'doctor', '--json'], { cwd, env: projectEnv, encoding: 'utf8', timeout: 15_000 })
     expect(withProjectEnv.status, withProjectEnv.stderr).toBe(1)

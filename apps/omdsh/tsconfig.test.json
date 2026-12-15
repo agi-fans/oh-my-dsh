@@ -4,8 +4,7 @@
     "composite": false,
     "incremental": false,
     "noEmit": true,
-    "rootDir": "src",
     "types": ["node"]
   },
-  "include": ["src/test-support/**/*.ts"]
+  "include": ["src/**/*.spec.ts", "src/test-support/**/*.ts"]
 }

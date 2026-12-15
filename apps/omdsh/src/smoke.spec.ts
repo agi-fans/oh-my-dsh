@@ -105,7 +105,7 @@ describe('omdsh smoke', () => {
     expect(createdOut).toContain('error:')
     expect(sessionId).toEqual(expect.stringMatching(/^session-/u))
     expect(stockLoadError).toBeUndefined()
-    expect(stockEvents?.some(event => event.type === 'omdsh/tools-selected')).toBe(false)
+    expect(stockEvents?.some(event => (event.type as string) === 'omdsh/tools-selected')).toBe(false)
     expect(resumed?.status, resumedOut).toBe(0)
     expect(resumedOut).toContain(`Resumed ${sessionId}.`)
     expect(resumedOut).not.toContain('unknown to this harness')

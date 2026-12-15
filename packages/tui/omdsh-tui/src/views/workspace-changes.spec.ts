@@ -8,7 +8,7 @@ import { blockLines, blockSearchText, renderedBlocks, renderView } from './trans
 import type { Block } from './transcript-types.ts'
 import { WORKSPACE_COLLAPSED_LINES, workspaceBlockLines } from './workspace-changes.ts'
 
-const theme = createTheme('dark')
+const theme = createTheme(true, undefined, 'dark')
 const WIDTH = 80
 
 function summary(overrides: Partial<WorkspaceChangesSummary> = {}): WorkspaceChangesSummary {
