@@ -4,6 +4,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import { formatSessionReferenceMention } from '@deepseek-ai/dsh-session-reference'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { LocalTui } from './provider-local.ts'
+import type { DirEntry, PathSearcher, ProjectPathEntry } from '../views/path-complete.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import { FakeTerminal, PNG_1X1, ScrollingTerminal, emulatedScreenRows, ev, flushAsyncPaste, press } from '../test-support/provider-local.ts'
 

@@ -223,6 +223,22 @@ describe('plugin configuration', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
+  it('keeps agent preset ids and names out of the shared dictionary', async () => {
+    const h = await harness([], 'zh-CN')
+    h.section.ns = 'agent-preset-registry'
+    h.section.schema = z.object({ selectedDefault: z.string() }).toJSON()
+    h.section.value = { selectedDefault: 'Cancel' }
+    h.ctx.provide('agentPresets', { defaultId: 'Cancel', list: async () => [{ id: 'standard' }, { id: 'Cancel', name: 'Cancel' }] } as never)
+    try {
+      await config.editPluginSettings(h.ctx, 'agent-preset-registry', new AbortController().signal, ['selectedDefault'], {
+        label: 'Default Agent preset', fields: { selectedDefault: 'Default Agent preset' },
+      })
+      const request = h.prompt.mock.calls[0]![0]
+      expect(request.options?.map(option => option.label)).toEqual(['Standard', 'Cancel'])
+      expect(request.localize).toBeUndefined()
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
   it('keeps runtime keys and values verbatim in advanced plugin forms', async () => {
     const h = await harness(['0', 'set', null], 'zh-CN')
     h.section.ns = 'third-party'

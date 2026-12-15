@@ -456,6 +456,10 @@ interface PtcSubcallSummary {
  * Summarize PTC sub-calls by parent `run_code` call ID for folded parent rows.
  * Counts are derived once per view pass so collapsed parent rows stay current without scanning inside row renderers.
  */
+function hasPtcSubcalls(blocks: readonly Block[]): boolean {
+  return blocks.some(block => block.kind === 'tool' && block.parentCallId !== undefined)
+}
+
 function ptcSubcallSummary(blocks: readonly Block[]): ReadonlyMap<string, PtcSubcallSummary> {
   const counts = new Map<string, { count: number; failed: number; running: number }>()
   for (const block of blocks) {
@@ -1832,6 +1836,7 @@ function renderTranscriptBody(
     && (options.openedGroups?.size ?? 0) === 0
     && (options.expandedOutputs?.size ?? 0) === 0
   let resume: { entry: TranscriptBodyCache; checkpoint: TranscriptBodyCheckpoint } | undefined
+  let resumeGroups: ProcessGroup[] | undefined
   const prior = lastTranscriptBody
   const sameStoppedTurns = prior !== undefined && (prior.state.stoppedTurns === state.stoppedTurns
     || (prior.state.stoppedTurns !== undefined && state.stoppedTurns !== undefined
@@ -1839,7 +1844,9 @@ function renderTranscriptBody(
       && prior.state.stoppedTurns.every((turn, index) => turn === state.stoppedTurns![index])))
   if (simpleOptions && prior !== undefined && prior.checkpoint !== undefined && prior.blocks !== state.blocks
     && cacheMatches(prior) && prior.state.status === state.status && prior.state.turn === state.turn
-    && prior.state.turnSpans === state.turnSpans && sameStoppedTurns) {
+    && prior.state.turnSpans === state.turnSpans && sameStoppedTurns
+    && state.status !== 'idle' && state.turnSpans?.[state.turn]?.end === undefined
+    && !hasPtcSubcalls(prior.blocks) && !hasPtcSubcalls(state.blocks)) {
     const shared = Math.min(prior.blocks.length, state.blocks.length)
     let changedAt = 0
     while (changedAt < shared && prior.blocks[changedAt] === state.blocks[changedAt]) changedAt += 1
@@ -1849,17 +1856,14 @@ function renderTranscriptBody(
     }
     const checkpoint = prior.checkpoint
     if (changedAt >= checkpoint.startBlock && state.blocks.length >= checkpoint.startBlock) {
-      const suffix = state.blocks.slice(checkpoint.startBlock)
-      const callIds = new Set<string>()
-      let hasParentLink = false
-      for (const block of suffix) {
-        if (block.kind !== 'tool') continue
-        callIds.add(block.callId)
-        if (block.parentCallId !== undefined) hasParentLink = true
+      // A trailing change can make an earlier process run absorb the new block;
+      // resuming inside that group would paint its prefix rows twice.
+      const groups = turnGroups(state)
+      const crossesGroup = groups.some(group => group.start < checkpoint.startBlock && group.until > checkpoint.startBlock)
+      if (!crossesGroup) {
+        resume = { entry: prior, checkpoint }
+        resumeGroups = groups
       }
-      const safeLinks = !hasParentLink || suffix.every(block =>
-        block.kind !== 'tool' || block.parentCallId === undefined || callIds.has(block.parentCallId))
-      if (safeLinks) resume = { entry: prior, checkpoint }
     }
   }
 
@@ -1921,7 +1925,7 @@ function renderTranscriptBody(
   // therefore owns the rows of its first block and nothing after it, which is
   // why anything a reader can address — a search match, the focused block — has
   // to force its own group open.
-  const groups = turnGroups(state)
+  const groups = resumeGroups ?? turnGroups(state)
   const groupOf = new Int32Array(state.blocks.length).fill(-1)
   const openGroups = new Set<number>()
   const absorbed = new Set<number>()

@@ -1902,8 +1902,13 @@ export class LocalTui implements TuiService {
   applyStoredPrefs(prefs: TuiPrefs): void {
     if (this.#disposed) return
     this.#prefsVersion++
+    const previousLanguage = this.#uiLanguage
+    const selected = this.#selectedSettingId()
     this.#applyPrefs(prefs, { persist: false, forceToolsSync: true })
     if (this.#settings !== null) this.#settings = { ...this.#settings, prefs }
+    if (previousLanguage !== this.#uiLanguage && this.#settings !== null) {
+      this.#rebuildSettings(this.#pluginSettings?.entries() ?? [], selected)
+    }
     this.#refreshSettingsCatalog()
     if (this.#tty) this.#render()
   }
@@ -4688,8 +4693,13 @@ export class LocalTui implements TuiService {
         void this.#commitAgentBehavior(command.state.agent)
         return
       }
+      const previousLanguage = this.#uiLanguage
+      const selected = this.#selectedSettingId()
       this.#settings = command.state
       this.#applyPrefs(command.state.prefs, { persist: true, forceToolsSync: false })
+      if (previousLanguage !== this.#uiLanguage && this.#settings !== null) {
+        this.#rebuildSettings(this.#pluginSettings?.entries() ?? [], selected)
+      }
       this.#render()
       return
     }
@@ -5526,11 +5536,10 @@ export class LocalTui implements TuiService {
   #settingsActions(): SettingItem[] {
     const permission = this.#sessionControls?.permission
     const preset = this.#sessionControls?.agentPreset
-    const builtInPreset = preset === 'standard' || preset === 'code' || preset === 'minimal' || preset === 'cordis'
     const runtimeActions = [
       { id: 'command:model', behavior: 'Session + Profile · Choose scope in Model', group: 'Models', subgroup: 'Model selection', label: 'Model and reasoning', description: 'Choose the current model and reasoning effort. Save as the default or use for this session.', value: [this.#model, this.#reasoningEffort].filter(Boolean).join(' · '), values: [], action: 'model', rawValue: true },
       { id: 'command:permission', behavior: 'Current session · Applies now', group: 'General', subgroup: 'Session controls', label: 'Current session access', description: 'Changes only this session. Default access controls future sessions.', value: permission ?? 'Choose', values: [], action: 'permission', ...(permission === undefined ? {} : { rawValue: true }) },
-      { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'Agent presets', subgroup: 'Current session', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined || builtInPreset ? {} : { rawValue: true }) },
+      { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'Agent presets', subgroup: 'Current session', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined ? {} : { rawValue: true }) },
       { id: 'command:login', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign in / add API key', description: 'Sign in to a provider account or save an API key.', keywords: ['Provider credentials', 'login', 'API key', 'OAuth'], value: 'Choose provider', values: [], action: 'login' },
       { id: 'command:logout', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign out / remove key', description: 'Choose a provider or account to sign out or remove locally saved credentials.', keywords: ['logout', 'credentials'], value: 'Choose provider', values: [], action: 'logout' },
       { id: 'command:plugins', group: 'Plugins', subgroup: 'Plugin management', label: 'Manage plugins', description: 'Inspect installed entries, enable bundles, discover plugins or start Creator.', value: 'Open', values: [], action: 'plugins' },
@@ -5549,6 +5558,12 @@ export class LocalTui implements TuiService {
         group: 'Input' as const,
       }]),
     ]
+  }
+
+  #selectedSettingId(): string | undefined {
+    if (this.#settings === null) return undefined
+    const state = this.#settings
+    return tuiSettingItems(state.prefs, state.agent, state.features, state.plugins, state.editors, state.actions)[state.selected]?.id
   }
 
   #refreshSettingsCatalog(): void {

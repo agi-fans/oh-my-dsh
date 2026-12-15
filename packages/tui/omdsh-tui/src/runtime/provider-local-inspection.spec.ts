@@ -1,6 +1,4 @@
-import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { completionDescribes, LocalTui } from './provider-local.ts'

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { Config, LocalTui } from './provider-local.ts'
 import { stripAnsi } from '../chrome/width.ts'
+import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes'
 import { FakeTerminal, ScrollingTerminal, ev, flushAsyncPaste, longTurn, press } from '../test-support/provider-local.ts'
 
 it('renders a partial TUI configuration without an initial model label', async () => {

@@ -1,4 +1,3 @@
-import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LocalTui } from './provider-local.ts'

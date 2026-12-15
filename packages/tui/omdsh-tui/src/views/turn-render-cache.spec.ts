@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { applyEvent, initialTranscript, renderView } from './event-views.ts'
+import { applyEvent, applyStreamChunk, initialTranscript, renderView } from './event-views.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import type { TranscriptState } from './transcript-types.ts'
 
@@ -152,9 +152,9 @@ describe('trailing streaming frames reuse the stable prefix', () => {
   it('keeps reasoning and text appends identical to a full render', () => {
     const base = transcript()
     const streaming: TranscriptState[] = []
-    const withUser = { ...base, status: 'running' as const, turn: 2, blocks: [...base.blocks, { kind: 'user' as const, text: 'next' }] }
+    const withUser: TranscriptState = { ...base, status: 'running', turn: 2, blocks: [...base.blocks, { kind: 'user', text: 'next' } as unknown as TranscriptState['blocks'][number]] }
     for (let index = 1; index <= 8; index += 1) {
-      const live = { kind: 'assistant' as const, turn: 2, step: 1, text: 'stream '.repeat(index), reasoning: index > 2 ? 'thinking '.repeat(index) : '', streaming: true }
+      const live = { kind: 'assistant', turn: 2, step: 1, text: 'stream '.repeat(index), reasoning: index > 2 ? 'thinking '.repeat(index) : '', streaming: true } as unknown as TranscriptState['blocks'][number]
       streaming.push({ ...withUser, blocks: [...withUser.blocks, live] })
     }
     streaming.push(withUser)
@@ -163,23 +163,72 @@ describe('trailing streaming frames reuse the stable prefix', () => {
 
   it('keeps appended live blocks and updated tools identical to a full render', () => {
     const base = transcript()
-    const running = { ...base, status: 'running' as const, turn: 2 }
+    const running: TranscriptState = { ...base, status: 'running', turn: 2 }
     const appends: TranscriptState[] = []
     for (let index = 0; index < 6; index += 1) {
-      const live = { kind: 'assistant' as const, turn: 2, step: 1, text: `frame ${index}`, reasoning: '', streaming: true }
+      const live = { kind: 'assistant', turn: 2, step: 1, text: `frame ${index}`, reasoning: '', streaming: true } as unknown as TranscriptState['blocks'][number]
       appends.push({ ...running, blocks: [...running.blocks, live] })
     }
     verify(appends)
-    const withUser = { ...running, blocks: [...running.blocks, { kind: 'user' as const, text: 'run a command' }] }
+    const withUser: TranscriptState = { ...running, blocks: [...running.blocks, { kind: 'user', text: 'run a command' } as unknown as TranscriptState['blocks'][number]] }
     const tools: TranscriptState[] = []
     for (let index = 0; index < 5; index += 1) {
       const tool = {
-        kind: 'tool' as const, turn: 2, callId: 'live-tool', name: 'bash', args: '{"command":"echo hi"}',
-        status: index >= 4 ? 'ok' as const : 'running' as const, output: `line ${index}\n`, partial: index < 4,
-      }
+        kind: 'tool', turn: 2, callId: 'live-tool', name: 'bash', args: '{"command":"echo hi"}',
+        status: index >= 4 ? 'ok' : 'running', output: `line ${index}\n`, partial: index < 4,
+      } as unknown as TranscriptState['blocks'][number]
       tools.push({ ...withUser, blocks: [...withUser.blocks, tool] })
     }
     verify(tools)
+  })
+
+  it('falls back when a trailing delta joins an earlier process run', () => {
+    const events = [
+      ev('turn/start', { turn: 1 }, 1),
+      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }] }, 2),
+      ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'FIRST' }] } }, 3),
+      ev('tool/call', { turn: 1, step: 1, callId: 'c1', name: 'read', arguments: '{"path":"a"}' }, 4),
+      ev('tool/result', { turn: 1, step: 1, message: { role: 'tool', toolCallId: 'c1', content: [{ type: 'text', text: 'x' }] } }, 5),
+    ] as unknown as SessionEvent[]
+    let state = initialTranscript()
+    for (const event of events) state = applyEvent(state, event)
+    state = { ...state, status: 'running', turn: 1 }
+    const states: TranscriptState[] = [state]
+    let streamed = state
+    for (const text of ['SECOND', 'SECOND MORE']) {
+      streamed = applyStreamChunk(streamed, { turn: 1, step: 2, chunk: { type: 'text-delta', text } } as Parameters<typeof applyStreamChunk>[1])
+      states.push({ ...streamed, status: 'running' })
+    }
+    verify(states)
+  })
+
+  it('falls back when a PTC subcall is removed from the trailing suffix', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 1,
+      blocks: [
+        { kind: 'user', text: 'run' },
+        { kind: 'tool', callId: 'p', name: 'run_code', args: '{}', status: 'ok', output: 'x', turn: 1 },
+        { kind: 'notice', text: 'note' },
+        { kind: 'tool', callId: 'child', parentCallId: 'p', name: 'read', args: '{}', status: 'ok', output: 'y', turn: 1 },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    verify([base, { ...base, blocks: base.blocks.slice(0, 3) }])
+  })
+
+  it('does not reuse an ended turn when another run of that turn appears', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'idle', turn: 1, turnSpans: { 1: { start: 0, end: 12_000 } },
+      blocks: [
+        { kind: 'user', text: 'go' },
+        { kind: 'tool', callId: 't1', name: 'read', args: '{}', status: 'ok', output: 'x', turn: 1 },
+        { kind: 'assistant', turn: 1, step: 2, text: 'done', reasoning: '' },
+        { kind: 'notice', text: 'note' },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    verify([
+      base,
+      { ...base, blocks: [...base.blocks, { kind: 'tool', callId: 't2', name: 'read', args: '{}', status: 'ok', output: 'y', turn: 1 } as unknown as TranscriptState['blocks'][number]] },
+    ])
   })
 })
 

@@ -1,4 +1,3 @@
-import { Terminal } from '@xterm/headless'
 import sharp from 'sharp'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

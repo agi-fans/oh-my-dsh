@@ -525,7 +525,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         const chosen = await ctx.tui.prompt({ ...list, title: label, question: t('Choose the default for new sessions'),
           detail: t('Existing sessions keep their preset.'), ...(registry.defaultId === undefined ? {} : { initialValue: registry.defaultId }),
           options: presets.map(preset => ({
-            label: preset.name ?? t(formatAgentPreset(preset.id)), value: preset.id,
+            label: preset.name ?? formatAgentPreset(preset.id), value: preset.id,
             description: preset.description ?? preset.id,
           })), signal })
         if (chosen === null || signal.aborted) return

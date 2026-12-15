@@ -1,4 +1,3 @@
-import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { LocalTui } from './provider-local.ts'
 import { ScrollingTerminal, ev, longTurn, press } from '../test-support/provider-local.ts'

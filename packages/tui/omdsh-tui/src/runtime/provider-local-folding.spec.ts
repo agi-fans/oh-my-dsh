@@ -1,4 +1,3 @@
-import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { LocalTui } from './provider-local.ts'
 import { FakeTerminal, ScrollingTerminal, flushAsyncPaste, longTurn, press } from '../test-support/provider-local.ts'

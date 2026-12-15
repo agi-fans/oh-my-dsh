@@ -26,4 +26,3 @@ describe('preset tool presentation on the wire', () => {
     expect(names).not.toContain('run_code')
   }, 180_000)
 })
-

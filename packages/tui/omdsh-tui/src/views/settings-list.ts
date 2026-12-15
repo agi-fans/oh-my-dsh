@@ -569,7 +569,9 @@ function settingsMatches(state: SettingsState): readonly SettingsMatch[] {
   const language = resolveUiLanguage(state.prefs.uiLanguage)
   return rankSearchResults(rows, state.search ?? '', row => [
     row.item.label, row.item.description, row.section, row.item.group ?? '',
-    uiText(language, row.item.group ?? ''), uiText(language, row.item.label), uiText(language, row.section),
+    uiText(language, row.item.group ?? ''),
+    ...(row.item.rawLabel === true ? [] : [uiText(language, row.item.label)]),
+    uiText(language, row.section),
     ...(row.item.keywords ?? []).flatMap(word => [word, uiText(language, word)]),
   ])
 }

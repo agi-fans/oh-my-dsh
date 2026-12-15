@@ -608,8 +608,16 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
       if (configurationCtx === undefined) continue
       while (!signal.aborted) {
         const entries = pluginSettingsEntries(configurationCtx).filter(entry => ['tools', 'agent', 'integrations', 'advanced'].includes(entry.section ?? 'advanced'))
-        const id = await browse({ localize: true, ...list, title: 'Plugin settings', question: 'Choose a plugin to configure',
-          options: entries.map(entry => ({ label: entry.label, value: entry.id, description: entry.summary ?? entry.description })), signal })
+        const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+        const id = await browse({ localize: ['title', 'question', 'actions'], ...list, title: 'Plugin settings', question: 'Choose a plugin to configure',
+          options: entries.map(entry => {
+            const detail = entry.summary ?? entry.description
+            return {
+              label: entry.rawLabel === true ? entry.label : uiText(language, entry.label),
+              value: entry.id,
+              description: entry.rawDescription === true || entry.rawValue === true ? detail : uiText(language, detail),
+            }
+          }), signal })
         if (id === null || signal.aborted) break
         if (entries.some(entry => entry.id === id)) await editSettingsEntry(configurationCtx, id, signal)
       }

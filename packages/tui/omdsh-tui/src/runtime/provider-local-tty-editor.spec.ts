@@ -1,9 +1,11 @@
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { LocalTui } from './provider-local.ts'
+import { pluginSettingsEntries } from './plugin-settings.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import { FakeTerminal, ScrollingTerminal, emulatedScreenRows, ev, flushAsyncPaste, press } from '../test-support/provider-local.ts'
 
@@ -153,6 +155,43 @@ describe('LocalTui (tty)', () => {
       expect(screen).toContain('User · high')
       expect(screen).not.toContain('用户')
     } finally { await tui.dispose() }
+  })
+
+  it('renders agent preset names verbatim in Chinese settings', async () => {
+    const term = new FakeTerminal()
+    term.columns = 100
+    const tui = new LocalTui(term, 'm', false, 'dark', async () => {})
+    try {
+      tui.applyStoredPrefs({ uiLanguage: 'zh-CN', theme: 'dark', colors: false })
+      tui.setCommands([{ name: 'agent', description: 'Choose a preset' }])
+      tui.setSession({ id: 's', recent: [], controls: { agentPreset: 'standard' } })
+      void tui.readline()
+      press(term, '/settings\r\t')
+      await flushAsyncPaste()
+      const screen = stripAnsi(term.captured)
+      expect(screen).toContain('Standard')
+      expect(screen).not.toContain('标准权限')
+    } finally { await tui.dispose() }
+  })
+
+  it('rebuilds localized plugin settings when the UI language changes', async () => {
+    const z = (await import('@deepseek-ai/schemastery')).default
+    const term = new ScrollingTerminal(90, 26), tui = new LocalTui(term, 'm', false), ctx = new Context()
+    ctx.provide('tui', tui)
+    ctx.provide('settings', { writable: true, describe: () => [{ ns: 'worktree', revision: 1,
+      schema: z.object({ retainOnArchive: z.boolean().default(false) }).toJSON(),
+      value: { retainOnArchive: false }, base: { retainOnArchive: false }, user: {} }], mutate: vi.fn() } as never)
+    const unbind = tui.bindPluginSettings({ entries: () => pluginSettingsEntries(ctx), edit: async () => {} })
+    try {
+      void tui.readInput()
+      press(term, '/settings\r')
+      press(term, '\x1b[C')
+      await flushAsyncPaste()
+      press(term, '\t')
+      const screen = term.visible().join('\n')
+      expect(screen).toContain('归档时保留 worktree')
+      expect(screen).not.toContain('Keep worktrees when archiving')
+    } finally { await unbind(); await tui.dispose(); await ctx.fiber.dispose() }
   })
 
   it('hides the terminal cursor while the non-editable settings overlay is open', () => {
