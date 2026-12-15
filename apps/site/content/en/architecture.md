@@ -67,7 +67,7 @@ User-installed plugins (`/plugins` or `omdsh plugin add`) and `$OMDSH_HOME/profi
 - Alternate screen is used only for true full-screen overlays on direct terminals; tmux, screen, and ConPTY coalesce resize bursts and preserve host scrollback.
 
 ### Incremental diffing and frame sync
-- Completed transcript blocks cache their formatted rows; scrolling and streaming repaint only changed visible rows inside a single DEC 2026 synchronized write.
+- Completed transcript blocks cache their formatted rows, and streaming updates reuse the stable transcript prefix before the trailing live unit (falling back to a full render when grouping, folds, search, or active state changes); scrolling and streaming repaint only changed visible rows inside a single DEC 2026 synchronized write. Painted sticky prompt labels are cached per block, width, and theme.
 - Streaming deltas coalesce within an 8 ms frame window while user keystrokes, tool state transitions, and control events flush immediately.
 
 ### Focus, mouse, and safe exit

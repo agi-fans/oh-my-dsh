@@ -104,7 +104,7 @@ assistant 内容和工具结果有水平内边距，工具详情另有上下留�
 
 带样式的文本折行必须用 `wrapTextStable`，不能用 `wrapText`。后者把 ANSI 转义附着到后续字形上，折行时不会重新开启，因此包裹整段的样式只在第一行生效——一条长命令会呈现“首行有色、其余裸奔”。`wrapTextStable` 追踪前景色、粗体、斜体、下划线、反显和超链接并在每个续行开头重开。纯文本或保证单行的调用才可以直接用 `wrapText`。
 
-格式化行按内容版本、宽度、主题和展开状态缓存；稳定内容不随每次 scroll 或 token 重新排版。流式更新复用显示调度器，后台子 Agent 的更新边界见[会话收尾与子 Agent](session-lifecycle.md)。工具 pending 和原生历史提交状态不能直接决定整个后缀是否重新测宽。
+格式化行按内容版本、宽度、主题和展开状态缓存；稳定内容不随每次 scroll 或 token 重新排版。流式更新复用显示调度器，并在无搜索、焦点、手动展开且状态与回合未结束时，从上一个渲染单元之前的前缀检查点续绘尾部；若新分组跨越检查点、后缀涉及 PTC 子调用或已结束回合，则回退完整渲染。吸顶提示的标签按区块、宽度与主题缓存已绘制结果。后台子 Agent 的更新边界见[会话收尾与子 Agent](session-lifecycle.md)。工具 pending 和原生历史提交状态不能直接决定整个后缀是否重新测宽。
 
 长源码阅读器按可见行格式化并复用语法缓存，Markdown 阅读滚动复用已解析布局，流式 Markdown 缓存稳定 token 并继续校验完整语法边界。当前测量和适用限制见[性能报告](../../apps/site/content/zh/performance.md)。
 
@@ -117,5 +117,7 @@ assistant 内容和工具结果有水平内边距，工具详情另有上下留�
 | 检视状态、键位、鼠标和显示调度 | [provider-local.ts](../../packages/tui/omdsh-tui/src/runtime/provider-local.ts) |
 | 原生历史、resize 与实际写屏 | [main-screen-renderer.ts](../../packages/tui/omdsh-tui/src/chrome/main-screen-renderer.ts) |
 | resize 调查工具 | [trace-resize.mjs](../../scripts/trace-resize.mjs) |
+
+流式尾前缀续绘与完整渲染的逐帧等价性由 [turn-render-cache.spec.ts](../../packages/tui/omdsh-tui/src/views/turn-render-cache.spec.ts) 覆盖；`LocalTui` 契约测试按区域分布在 `packages/tui/omdsh-tui/src/runtime/provider-local*.spec.ts`。
 
 交互回归至少覆盖折叠与展开两种滚动、跨 turn 置顶、长工具输出中的 Alt+O、PTC 和新增调用、返回底部后的状态重置、搜索隐藏内容、文档替换及连续 resize。纯渲染断言与 fake-TTY/终端模型共同验证；涉及原始输入或 viewport 的实现改动另跑 `pnpm smoke`。原始实施与校准记录保留在 [Git 历史](https://github.com/agi-fans/oh-my-dsh/blob/7c6dae0/docs/tui-transcript-folding-plan.md)，其中被替代的方案不是当前交互规范。

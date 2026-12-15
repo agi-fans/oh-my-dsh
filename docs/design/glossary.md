@@ -41,7 +41,7 @@
 ### 5. Immediate-Mode Diffing + Retained Layout Cache（即时帧差分 + 保留态布局缓存）
 
 - **含义**：逻辑视图每帧从当前状态重新计算目标画面，但输出后端通过前后帧逐行差分仅写变化行，并对已完成区块或行清洗结果保留只读缓存以维持帧预算。
-- **代码对应**：[`main-screen-renderer.ts`](../../packages/tui/omdsh-tui/src/chrome/main-screen-renderer.ts) 中的 `#paintDiff`、`SanitizedLines` 与冻结行跳过逻辑，以及 [`markdown.ts`](../../packages/tui/omdsh-tui/src/chrome/markdown.ts) 中的 `blockLayouts` / `tokenLayouts`。
+- **代码对应**：[`main-screen-renderer.ts`](../../packages/tui/omdsh-tui/src/chrome/main-screen-renderer.ts) 中的 `#paintDiff`、`SanitizedLines` 与冻结行跳过逻辑，[`markdown.ts`](../../packages/tui/omdsh-tui/src/chrome/markdown.ts) 中的 `blockLayouts` / `tokenLayouts`，以及 [`transcript-render.ts`](../../packages/tui/omdsh-tui/src/views/transcript-render.ts) 的 `transcriptBodyCache`、尾前缀续绘检查点与吸顶标签缓存。
 - **参考资料**：Ratatui [*Immediate Mode Rendering*](https://ratatui.rs/concepts/rendering/)、[`Buffer::diff`](https://docs.rs/ratatui/latest/ratatui/buffer/struct.Buffer.html)。
 - **设计约束**：保持视图渲染函数的纯函数与即时模式语义，性能优化落在只读布局缓存、懒清洗与视口内差分上，不为省计算而在视图层引入可变 UI 状态。
 

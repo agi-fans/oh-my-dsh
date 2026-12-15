@@ -29,7 +29,7 @@ The sections below follow the exact tab order in `/settings`.
 
 | Setting | Values | Default | Effect |
 |---|---|---|---|
-| **UI language** | `Auto` / `English` / `简体中文` | `Auto` | Switches menus, prompts, and settings immediately (`Auto` checks `LC_ALL`, `LC_MESSAGES`, `LANG`). Commands, model names, file contents, and footer metric labels stay in their original form. |
+| **UI language** | `Auto` / `English` / `简体中文` | `Auto` | Switches menus, prompts, and settings immediately (`Auto` checks `LC_ALL`, `LC_MESSAGES`, `LANG`). Commands, model names, Agent preset names, plugin and package names, field paths, file contents, and footer metric labels stay in their original form. |
 | **Response language** | `Follow UI` / `Auto` / `English` / `简体中文` | `Follow UI` (new profiles) | Controls the assistant’s prose language starting on the next turn (code, identifiers, and explicit prompt requests always take priority). |
 | **Default access** | `Read only` / `Workspace write` / `Full access` | `Workspace write` | Default permission level for new sessions. |
 | **Current access** | Same as `/permission` (includes `Auto review`) | Active session | Changes permissions for the current session. |

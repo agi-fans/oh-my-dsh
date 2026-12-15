@@ -42,6 +42,8 @@ omdsh 从架构上把终端响应速度放在优先位置：会话日志线性�
 
 同机真实 PTY 交互采样（构建产物 + 本地模拟模型）：冷启动至状态栏就绪中位数 **697.4 ms**（RSS 约 310 MiB），输入按键响应 **1.08 ms**，打开 `/help` **4.20 ms**，打开 `/tools` **3.32 ms**，回复完成后空闲 5 秒 CPU 增量约 0.02 s。
 
+2026-12-15 在同一环境对仓库基准做前后对照：加入尾前缀复用与吸顶标签缓存后，`Render 200 streaming 5,000-turn frames` 中位耗时从约 **720 ms** 降到约 **170 ms**（Node 24.22.3，macOS arm64）。
+
 ## 四、在本地复现基准测试
 
 克隆仓库后可直接运行内置基准脚本（源码位于 [`scripts/benchmark-tui.mts`](https://github.com/agi-fans/oh-my-dsh/blob/main/scripts/benchmark-tui.mts)）：

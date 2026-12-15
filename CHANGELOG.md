@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Fixed
 
-- Improved Simplified Chinese localization for Session Tree labels, actions, and outcomes, status-line visibility labels, and restored-setting summaries and notices.
+- Improved Simplified Chinese localization for Session Tree labels, actions, and outcomes, status-line visibility labels, restored-setting summaries and notices, plugin settings entries, and Agent preset labels while keeping model, preset, plugin, and field names verbatim; open settings now refresh immediately when the UI language changes.
 
 ## [0.33.0] - 2026-12-15
 

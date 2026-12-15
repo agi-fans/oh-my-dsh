@@ -42,6 +42,8 @@ Measured locally on **Apple M5 Pro (48 GiB RAM, macOS, Node.js v24.18.0)**. Numb
 
 Real PTY interaction samples on the same machine (built binary, mock LLM): cold start to interactive footer **697.4 ms** median (~310 MiB RSS), keystroke response **1.08 ms**, opening `/help` **4.20 ms**, opening `/tools` **3.32 ms**, and ~0.02 s CPU over 5 idle seconds after a turn.
 
+A 2026-12-15 same-environment before/after check of the repository benchmark measured `Render 200 streaming 5,000-turn frames` dropping from roughly **720 ms** to **170 ms** (Node 24.22.3, macOS arm64) after trailing-prefix reuse and sticky-label caching.
+
 ## 4. Reproduce locally
 
 Run the built-in benchmark suite from the repository root ([`scripts/benchmark-tui.mts`](https://github.com/agi-fans/oh-my-dsh/blob/main/scripts/benchmark-tui.mts)):
