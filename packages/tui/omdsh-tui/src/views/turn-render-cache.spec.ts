@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { applyEvent, applyStreamChunk, initialTranscript, renderView } from './event-views.ts'
+import { applyEvent, applyStreamChunk, createTranscriptRenderCache, initialTranscript, renderView } from './event-views.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import type { TranscriptState } from './transcript-types.ts'
 
@@ -148,6 +148,19 @@ describe('trailing streaming frames reuse the stable prefix', () => {
       expect(incremental[index]).toEqual(fresh)
     })
   }
+  const verifyWithEvents = (states: readonly TranscriptState[]): string[] => {
+    const events: string[] = []
+    const cache = createTranscriptRenderCache(event => events.push(event))
+    const incremental = states.map(state => {
+      const frame = renderView(state, { ...options, renderCache: cache })
+      return { lines: frame.lines, transcript: frame.transcript, stickyHeaders: frame.stickyHeaders }
+    })
+    states.forEach((state, index) => {
+      const fresh = comparable({ ...state, blocks: state.blocks.map(block => ({ ...block })) })
+      expect(incremental[index]).toEqual(fresh)
+    })
+    return events
+  }
 
   it('keeps reasoning and text appends identical to a full render', () => {
     const base = transcript()
@@ -229,6 +242,91 @@ describe('trailing streaming frames reuse the stable prefix', () => {
       base,
       { ...base, blocks: [...base.blocks, { kind: 'tool', callId: 't2', name: 'read', args: '{}', status: 'ok', output: 'y', turn: 1 } as unknown as TranscriptState['blocks'][number]] },
     ])
+  })
+
+  it('keeps an old turn PTC subcall from disabling later streaming reuse', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 2, turnSpans: { 1: { start: 0, end: 1_000 } },
+      blocks: [
+        { kind: 'user', text: 'first' },
+        { kind: 'tool', callId: 'p', name: 'run_code', args: '{}', status: 'ok', output: 'parent', turn: 1 },
+        { kind: 'tool', callId: 'child', parentCallId: 'p', name: 'read', args: '{}', status: 'ok', output: 'child', turn: 1 },
+        { kind: 'assistant', turn: 1, step: 2, text: 'answer', reasoning: '' },
+        { kind: 'user', text: 'second' },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    const states: TranscriptState[] = []
+    for (let index = 1; index <= 4; index += 1) {
+      const live = { kind: 'assistant', turn: 2, step: 1, text: 'stream '.repeat(index), reasoning: '', streaming: true } as unknown as TranscriptState['blocks'][number]
+      states.push({ ...base, blocks: [...base.blocks, live] })
+    }
+    expect(verifyWithEvents(states)).toEqual(['full', 'resume', 'resume', 'resume'])
+  })
+
+  it('reuses a trailing PTC group when its parent and subcalls share the suffix', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 1,
+      blocks: [
+        { kind: 'user', text: 'run' },
+        { kind: 'tool', callId: 'p', name: 'run_code', args: '{}', status: 'running', output: '', partial: true, turn: 1 },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    const child = (callId: string, status: 'ok' | 'error', output: string) => ({ kind: 'tool', callId, parentCallId: 'p', name: 'read', args: '{}', status, output, turn: 1 }) as unknown as TranscriptState['blocks'][number]
+    const withOne: TranscriptState = { ...base, blocks: [...base.blocks, child('child1', 'ok', 'one')] }
+    const withTwo: TranscriptState = { ...withOne, blocks: [...withOne.blocks, child('child2', 'error', 'boom')] }
+    expect(verifyWithEvents([base, withOne, withTwo])).toEqual(['full', 'resume', 'resume'])
+  })
+
+  it('falls back when a trailing PTC subcall changes a parent in the prefix', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 1,
+      blocks: [
+        { kind: 'user', text: 'run' },
+        { kind: 'tool', callId: 'p', name: 'run_code', args: '{}', status: 'running', output: '', partial: true, turn: 1 },
+        { kind: 'notice', text: 'note' },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    expect(verifyWithEvents([
+      base,
+      { ...base, blocks: [...base.blocks, { kind: 'tool', callId: 'child', parentCallId: 'p', name: 'read', args: '{}', status: 'ok', output: 'child', turn: 1 } as unknown as TranscriptState['blocks'][number]] },
+    ])).toEqual(['full', 'full'])
+  })
+
+  it('isolates trailing caches per render cache instance and clears them safely', () => {
+    const base: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 1,
+      blocks: [
+        { kind: 'user', text: 'go' },
+        { kind: 'assistant', turn: 1, step: 1, text: 'old', reasoning: '' },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    const live = (text: string) => ({ kind: 'assistant', turn: 1, step: 1, text, reasoning: '', streaming: true }) as unknown as TranscriptState['blocks'][number]
+    const a1: TranscriptState = { ...base, blocks: [...base.blocks, live('stream 1')] }
+    const a2: TranscriptState = { ...base, blocks: [...base.blocks, live('stream 1 2')] }
+    const a3: TranscriptState = { ...base, blocks: [...base.blocks, live('stream 1 2 3')] }
+    const b1: TranscriptState = {
+      ...initialTranscript(), status: 'running', turn: 1,
+      blocks: [
+        { kind: 'user', text: 'other' },
+        { kind: 'assistant', turn: 1, step: 1, text: 'b', reasoning: '', streaming: true },
+      ] as unknown as TranscriptState['blocks'],
+    }
+    const eventsA: string[] = []
+    const eventsB: string[] = []
+    const cacheA = createTranscriptRenderCache(event => eventsA.push(event))
+    const cacheB = createTranscriptRenderCache(event => eventsB.push(event))
+    const frameWith = (state: TranscriptState, cache: ReturnType<typeof createTranscriptRenderCache>) => {
+      const frame = renderView(state, { ...options, renderCache: cache })
+      return { lines: frame.lines, transcript: frame.transcript, stickyHeaders: frame.stickyHeaders }
+    }
+    const fresh = (state: TranscriptState) => comparable({ ...state, blocks: state.blocks.map(block => ({ ...block })) })
+    expect(frameWith(a1, cacheA)).toEqual(fresh(a1))
+    expect(frameWith(b1, cacheB)).toEqual(fresh(b1))
+    expect(frameWith(a2, cacheA)).toEqual(fresh(a2))
+    cacheA.clear()
+    expect(frameWith(a3, cacheA)).toEqual(fresh(a3))
+    expect(eventsA).toEqual(['full', 'resume', 'full'])
+    expect(eventsB).toEqual(['full'])
   })
 
   it('does not reuse an ended turn when another run of that turn appears', () => {

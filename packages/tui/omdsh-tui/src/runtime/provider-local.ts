@@ -166,6 +166,7 @@ import {
 import {
   applyEvent,
   applyStreamChunk,
+  createTranscriptRenderCache,
   renderedBlocks,
   type AsidePanel,
   formatAgentElapsed,
@@ -457,6 +458,7 @@ export class LocalTui implements TuiService {
   #themeName: ThemeName
   readonly #tty: boolean
   readonly #renderer: MainScreenRenderer
+  readonly #transcriptCache = createTranscriptRenderCache()
   #state: TranscriptState = initialTranscript()
   readonly #editor = new InputEditor()
   readonly #files = new ComposerFiles({ text: () => this.#editor.text,
@@ -1688,6 +1690,7 @@ export class LocalTui implements TuiService {
     reason: TuiTranscriptReplacement = 'open',
   ): void {
     if (this.#disposed) return
+    this.#transcriptCache.clear()
     this.#workspacePress = undefined
     this.#linkPress = undefined
     if (reason !== 'refresh') {
@@ -2283,6 +2286,7 @@ export class LocalTui implements TuiService {
     this.#flushDraft()
     this.#pendingInputs.flush(this.#pendingScope())
     this.#disposed = true
+    this.#transcriptCache.clear()
     this.#cancelPaste()
     this.#imagePreviewAbort?.abort()
     this.#abortFileReview()
@@ -2602,6 +2606,7 @@ export class LocalTui implements TuiService {
     const frame = this.#tty
       ? renderView(renderState, {
         width,
+        renderCache: this.#transcriptCache,
         ...(this.#imageProtocol === undefined ? {} : { imageProtocol: this.#imageProtocol }),
         imageCellSize: this.#imageCellSize,
         mathMode: this.#mathMode,
@@ -5350,6 +5355,7 @@ export class LocalTui implements TuiService {
       // the next Ctrl-C (or follow-up) behave as if the session had finished.
       if (this.#inspected === undefined) this.#clearedEventSeq = this.#lastSessionEventSeq
       this.#state = { ...this.#state, blocks: [transcriptSeam('cleared')] }
+      this.#transcriptCache.clear()
       this.#followTail()
       this.#renderer.startEpoch({ preserveVisible: true })
       this.#render()

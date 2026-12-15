@@ -44,7 +44,7 @@ describe('omdsh smoke', () => {
   it('boots, renders a prompt, reports the turn failure, exits on EOF', () => {
     const omdshHome = mkdtempSync(join(tmpdir(), 'omdsh-app-smoke-'))
     const result = spawnPnpm(
-      ['omdsh'],
+      ['--dir', 'apps/omdsh', 'omdsh'],
       {
         cwd: root,
         input: 'hi\n',
@@ -91,7 +91,7 @@ describe('omdsh smoke', () => {
     }
     const resumed = sessionId === undefined
       ? undefined
-      : spawnPnpm(['omdsh', '--resume', sessionId], {
+      : spawnPnpm(['--dir', 'apps/omdsh', 'omdsh', '--resume', sessionId], {
         cwd: root,
         input: '',
         encoding: 'utf8',
@@ -116,7 +116,7 @@ describe('omdsh smoke', () => {
     const omdshHome = mkdtempSync(join(tmpdir(), 'omdsh-resume-smoke-'))
     const missing = 'session-does-not-exist'
     const result = spawnPnpm(
-      ['omdsh', '--resume', missing],
+      ['--dir', 'apps/omdsh', 'omdsh', '--resume', missing],
       {
         cwd: root,
         input: '',
@@ -135,7 +135,7 @@ describe('omdsh smoke', () => {
   it('mounts the interactive permission selector in the active agent scope', () => {
     const omdshHome = mkdtempSync(join(tmpdir(), 'omdsh-permission-smoke-'))
     const result = spawnPnpm(
-      ['omdsh'],
+      ['--dir', 'apps/omdsh', 'omdsh'],
       {
         cwd: root,
         input: '/permission\n1\n',

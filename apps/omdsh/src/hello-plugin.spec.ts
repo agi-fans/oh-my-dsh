@@ -24,14 +24,17 @@ const appManifest = JSON.parse(readFileSync(join(appDir, 'package.json'), 'utf8'
   dependencies?: Record<string, string>
 }
 
+async function ensureBuilt(cwd: string): Promise<void> {
+  if (existsSync(join(cwd, 'lib'))) return
+  await runTool('pnpm', ['run', 'build'], {
+    cwd,
+    encoding: 'utf8',
+    timeout: 60_000,
+  })
+}
+
 async function packedArchive(cwd: string, packDir: string): Promise<string> {
-  if (!existsSync(join(cwd, 'lib'))) {
-    await runTool('pnpm', ['run', 'build'], {
-      cwd,
-      encoding: 'utf8',
-      timeout: 60_000,
-    })
-  }
+  await ensureBuilt(cwd)
   const manifest = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
   }
@@ -132,11 +135,11 @@ describe('examples/hello bundle', () => {
     const packDir = temp('omdsh-hello-pack-')
     const installDir = temp('omdsh-hello-install-')
     const home = temp('omdsh-hello-packed-home-')
-    const tuiArchive = await packedArchive(tuiDir, packDir)
-    const appArchive = await packedArchive(appDir, packDir)
+    for (const cwd of [tuiDir, appDir]) await ensureBuilt(cwd)
+    const [tuiArchive, appArchive] = await Promise.all([packedArchive(tuiDir, packDir), packedArchive(appDir, packDir)])
     // A cold Windows runner installs the packed dependency tree well past the
     // POSIX budget, so this step gets its own generous bound.
-    await runTool('npm', ['install', '--no-audit', '--no-fund', '--prefix', installDir, appArchive, tuiArchive], {
+    await runTool('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', '--prefix', installDir, appArchive, tuiArchive], {
       encoding: 'utf8',
       timeout: 420_000,
     })

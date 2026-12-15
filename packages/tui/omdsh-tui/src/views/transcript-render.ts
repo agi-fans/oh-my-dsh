@@ -242,6 +242,8 @@ export interface ViewOptions {
    * quantization both read it, so it also keys every formatted-row cache.
    */
   terminal?: TerminalColors
+  /** Owner-scoped trailing-prefix cache; omitted uses the shared latest-frame cache. */
+  renderCache?: TranscriptRenderCache
 }
 
 /** The depth a frame encodes with. */
@@ -456,8 +458,23 @@ interface PtcSubcallSummary {
  * Summarize PTC sub-calls by parent `run_code` call ID for folded parent rows.
  * Counts are derived once per view pass so collapsed parent rows stay current without scanning inside row renderers.
  */
-function hasPtcSubcalls(blocks: readonly Block[]): boolean {
-  return blocks.some(block => block.kind === 'tool' && block.parentCallId !== undefined)
+/** True when a changed trailing suffix references a PTC parent row that lives in the reused prefix. */
+function ptcPrefixTouched(priorBlocks: readonly Block[], nextBlocks: readonly Block[], startBlock: number): boolean {
+  const parents = new Set<string>()
+  const collect = (blocks: readonly Block[]): void => {
+    for (let index = startBlock; index < blocks.length; index += 1) {
+      const block = blocks[index]!
+      if (block.kind === 'tool' && block.parentCallId !== undefined) parents.add(block.parentCallId)
+    }
+  }
+  collect(priorBlocks)
+  collect(nextBlocks)
+  if (parents.size === 0) return false
+  for (let index = 0; index < startBlock && index < nextBlocks.length; index += 1) {
+    const block = nextBlocks[index]!
+    if (block.kind === 'tool' && parents.has(block.callId)) return true
+  }
+  return false
 }
 
 function ptcSubcallSummary(blocks: readonly Block[]): ReadonlyMap<string, PtcSubcallSummary> {
@@ -1368,6 +1385,29 @@ interface TranscriptBodyCache {
 const transcriptBodyCache = new WeakMap<readonly Block[], TranscriptBodyCache>()
 let lastTranscriptBody: TranscriptBodyCache | undefined
 
+/** Owner-scoped slot for the latest rendered body; clear() releases its strong references. */
+export interface TranscriptRenderCache {
+  clear(): void
+}
+
+/** How one render used its owned cache; exposed for diagnostics and cache regression tests. */
+export type TranscriptRenderCacheEvent = 'hit' | 'resume' | 'full'
+
+interface TranscriptRenderCacheSlot {
+  entry: TranscriptBodyCache | undefined
+  onEvent: ((event: TranscriptRenderCacheEvent) => void) | undefined
+}
+
+const transcriptRenderCacheSlots = new WeakMap<TranscriptRenderCache, TranscriptRenderCacheSlot>()
+
+/** Create a cache owned by one renderer instance so hosts do not share the latest body slot. */
+export function createTranscriptRenderCache(onEvent?: (event: TranscriptRenderCacheEvent) => void): TranscriptRenderCache {
+  const slot: TranscriptRenderCacheSlot = { entry: undefined, onEvent }
+  const cache: TranscriptRenderCache = { clear: () => { slot.entry = undefined } }
+  transcriptRenderCacheSlots.set(cache, slot)
+  return cache
+}
+
 interface BlockLinesCache {
   mathMode: import('../chrome/math.ts').MathMode | undefined
   mermaidMode: import('../chrome/mermaid.ts').MermaidMode | undefined
@@ -1775,6 +1815,13 @@ function renderTranscriptBody(
   const occurrences = search === undefined || search.query.trim() === ''
     ? []
     : searchMatches(renderedBlocks(state, options), search.query)
+  const cacheSlot = options.renderCache === undefined ? undefined : transcriptRenderCacheSlots.get(options.renderCache)
+  const isolatedWithoutSlot = options.renderCache !== undefined && cacheSlot === undefined
+  const emitCache = (event: TranscriptRenderCacheEvent): void => { cacheSlot?.onEvent?.(event) }
+  const rememberCache = (entry: TranscriptBodyCache): void => {
+    if (cacheSlot !== undefined) cacheSlot.entry = entry
+    else if (!isolatedWithoutSlot) lastTranscriptBody = entry
+  }
   const cacheMatches = (entry: TranscriptBodyCache): boolean =>
     entry.width === options.width
     && entry.colors === options.colors
@@ -1816,7 +1863,8 @@ function renderTranscriptBody(
   })
   const cached = transcriptBodyCache.get(state.blocks)
   if (cached !== undefined && cacheMatches(cached)) {
-    lastTranscriptBody = cached
+    rememberCache(cached)
+    emitCache('hit')
     return fromCache(cached)
   }
   /*
@@ -1837,7 +1885,7 @@ function renderTranscriptBody(
     && (options.expandedOutputs?.size ?? 0) === 0
   let resume: { entry: TranscriptBodyCache; checkpoint: TranscriptBodyCheckpoint } | undefined
   let resumeGroups: ProcessGroup[] | undefined
-  const prior = lastTranscriptBody
+  const prior = cacheSlot !== undefined ? cacheSlot.entry : isolatedWithoutSlot ? undefined : lastTranscriptBody
   const sameStoppedTurns = prior !== undefined && (prior.state.stoppedTurns === state.stoppedTurns
     || (prior.state.stoppedTurns !== undefined && state.stoppedTurns !== undefined
       && prior.state.stoppedTurns.length === state.stoppedTurns.length
@@ -1845,13 +1893,13 @@ function renderTranscriptBody(
   if (simpleOptions && prior !== undefined && prior.checkpoint !== undefined && prior.blocks !== state.blocks
     && cacheMatches(prior) && prior.state.status === state.status && prior.state.turn === state.turn
     && prior.state.turnSpans === state.turnSpans && sameStoppedTurns
-    && state.status !== 'idle' && state.turnSpans?.[state.turn]?.end === undefined
-    && !hasPtcSubcalls(prior.blocks) && !hasPtcSubcalls(state.blocks)) {
+    && state.status !== 'idle' && state.turnSpans?.[state.turn]?.end === undefined) {
     const shared = Math.min(prior.blocks.length, state.blocks.length)
     let changedAt = 0
     while (changedAt < shared && prior.blocks[changedAt] === state.blocks[changedAt]) changedAt += 1
     if (changedAt === shared && prior.blocks.length === state.blocks.length) {
-      lastTranscriptBody = prior
+      rememberCache(prior)
+      emitCache('hit')
       return fromCache(prior)
     }
     const checkpoint = prior.checkpoint
@@ -1861,7 +1909,7 @@ function renderTranscriptBody(
         const turn = blockTurn(state.blocks[at]!)
         if (turn !== undefined && state.turnSpans?.[turn]?.end !== undefined) { endedTurn = true; break }
       }
-      if (!endedTurn) {
+      if (!endedTurn && !ptcPrefixTouched(prior.blocks, state.blocks, checkpoint.startBlock)) {
         // A trailing change can make an earlier process run absorb the new block;
         // resuming inside that group would paint its prefix rows twice.
         const groups = turnGroups(state)
@@ -2261,7 +2309,8 @@ function renderTranscriptBody(
     stickyTemplates,
   }
   transcriptBodyCache.set(state.blocks, entry)
-  lastTranscriptBody = entry
+  rememberCache(entry)
+  emitCache(resume === undefined ? 'full' : 'resume')
   return {
     lines, blockStarts, blockDrawStarts, fileRegions, disclosures, foldShape, foldMarks, liveFrom, occurrences, searchRow,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
