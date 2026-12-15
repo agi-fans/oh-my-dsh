@@ -14,6 +14,7 @@ omdsh 构建在 DeepSeek Harness 插件体系之上：内置能力与你安装�
 
 - **发现（`Discover`）**：从配置的插件索引浏览、搜索并一键安装插件，已安装但有新版时会标出 `Update available` 支持就地更新；
 - **插件包（`Bundles`）**：查看每个已安装或内置扩展包的 README（`详情`）、启停、更新或卸载；
+- **连接器（`Connectors`）**：按当前发行版本按需安装官方第三方连接器、启停对应插件包，并在终端内管理账号状态、登录链接与操作；
 - **插件条目（`Plugin entries`）**：查看单个插件的加载状态与诊断信息（终端必需的内置核心条目为只读，无法误关）；
 - **配置插件（`Configure plugins`）**：直达 Shell、子智能体、网页搜索与已安装插件的配置表单；
 - **安装插件包（`Install bundle`）**：直接输入 npm 包名、版本、Git URL 或本地绝对路径安装；
@@ -42,6 +43,8 @@ omdsh plugin list
 | **Git Worktrees**（`@deepseek-ai/dsh-experimental-worktree`） | 默认开启 | `/plugins` → `插件包`；归档保留项在 `/settings` → `插件` → `工具` | 在独立 Git 工作树里做实验性改动，不影响当前分支；归档会话时默认保留 worktree（`retainOnArchive: true`）。 |
 | **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`） | 默认开启 | `/permission`（当前会话切换）与 `/plugins` → `插件包` | 在 `/permission` 中提供 `自动审查`（`Auto review`）模式，在写操作前进行额外模型审查。 |
 | **Tmux 位置上下文**（`@deepseek-ai/dsh-tmux-context`） | 在 tmux 内默认开启 | `/settings` → **`插件` → `工具` → `Tmux 位置上下文`** | 仅在真实 POSIX tmux 窗格（`$TMUX_PANE`）内自动挂载，同步窗格与布局变化；非 tmux 零开销。 |
+
+`/settings` → **`插件` → `可选功能`** 中还包括 **Forge PR/MR 集成（实验性）**（默认关闭，`/pr`，需要 `gh` 或 `glab`）与 **Timeline 任务树（实验性）**（默认关闭，定时报告在启用前保持关闭；`Alt+T` 或无参 `/timeline`）。
 
 ## 三、插件包兼容性契约（给作者与高级用户）
 

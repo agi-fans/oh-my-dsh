@@ -540,6 +540,8 @@ export class LocalTui implements TuiService {
   #continuing = false
   #goalHandler: ((signal: AbortSignal) => Promise<void>) | undefined
   #goalAbort: AbortController | undefined
+  #timelineHandler: ((signal: AbortSignal) => Promise<void>) | undefined
+  #timelineAbort: AbortController | undefined
   #queueHandler: ((signal: AbortSignal) => Promise<void>) | undefined
   #queueHotkeyAbort: AbortController | undefined
   #rewinds = new Set<() => void>()
@@ -2216,6 +2218,11 @@ export class LocalTui implements TuiService {
     return () => { if (this.#goalHandler === handler) { this.#goalAbort?.abort(); this.#goalHandler = undefined; this.#syncSettingsActions() } }
   }
 
+  setTimelineHandler(handler: (signal: AbortSignal) => Promise<void>): () => void {
+    this.#timelineHandler = handler
+    return () => { if (this.#timelineHandler === handler) { this.#timelineAbort?.abort(); this.#timelineHandler = undefined } }
+  }
+
   #openGoal(): void {
     if (this.#inspected !== undefined) return
     if (this.#goalHandler === undefined) { this.notice('Goal controls are unavailable in this profile.'); return }
@@ -2228,6 +2235,21 @@ export class LocalTui implements TuiService {
     }).finally(() => {
       if (this.#goalAbort === abort) this.#goalAbort = undefined
       if (suspended) this.#resumeSuspendedSettings('action:goal')
+    })
+  }
+
+  #openTimeline(): void {
+    if (this.#inspected !== undefined) return
+    if (this.#timelineHandler === undefined) { this.notice('Timeline is unavailable in this profile.'); return }
+    if (this.#timelineAbort !== undefined) return
+    const abort = new AbortController()
+    this.#timelineAbort = abort
+    const suspended = this.#suspendSettings()
+    void this.#timelineHandler(abort.signal).catch(error => {
+      if (!abort.signal.aborted && !this.#disposed) this.notice(error instanceof Error ? error.message : String(error), { level: 'error' })
+    }).finally(() => {
+      if (this.#timelineAbort === abort) this.#timelineAbort = undefined
+      if (suspended) this.#resumeSuspendedSettings('action:timeline')
     })
   }
 
@@ -2297,6 +2319,9 @@ export class LocalTui implements TuiService {
     this.#goalAbort?.abort()
     this.#goalAbort = undefined
     this.#goalHandler = undefined
+    this.#timelineAbort?.abort()
+    this.#timelineAbort = undefined
+    this.#timelineHandler = undefined
     this.#queueHotkeyAbort?.abort()
     this.#queueHandler = undefined
     this.#continueHandler = undefined
@@ -5786,6 +5811,7 @@ export class LocalTui implements TuiService {
       return true
     }
     if (action === 'manage-goal') { this.#openGoal(); return true }
+    if (action === 'manage-timeline') { this.#openTimeline(); return true }
     if (action === 'manage-queue') {
       if (this.#queueHandler === undefined) this.notice('Queue management is unavailable in this profile.')
       else if (this.#queueHotkeyAbort === undefined) {

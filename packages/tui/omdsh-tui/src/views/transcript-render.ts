@@ -37,6 +37,7 @@ import { renderPermissionBadge, renderStatusFooter } from '../chrome/status-line
 import { createTheme, paintSurface, SPINNER, SYMBOL, BOX, type Theme, type ThemeColor, type ThemeName } from '../chrome/theme.ts'
 import { highlightToolText, toolPayloadLanguage } from '../chrome/code-highlight.ts'
 import { renderGoalBar } from '../chrome/goal-bar.ts'
+import { renderTimelineBar } from '../chrome/timeline-bar.ts'
 import { padToWidth, sliceCells, stripAnsi, truncateToWidth, visibleWidth, wrapCode, wrapTextStable } from '../chrome/width.ts'
 import type {
   TuiInspectedSubagent,
@@ -497,6 +498,35 @@ function ptcSubcallSummary(blocks: readonly Block[]): ReadonlyMap<string, PtcSub
   return summaries
 }
 
+/** Compact folded fact for the optional Timeline tools, derived from their JSON result text. */
+function timelineToolFact(block: Extract<Block, { kind: 'tool' }>): string | undefined {
+  if (block.status !== 'ok' || !block.name.startsWith('timeline_')) return undefined
+  try {
+    const parsed: unknown = JSON.parse(block.output)
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    const value = parsed as {
+      progress?: { progress?: unknown; status?: unknown }
+      trees?: unknown
+      activeTree?: unknown
+      next?: unknown
+      total?: unknown
+    }
+    if (block.name === 'timeline_tasks' && typeof value.progress?.progress === 'number') {
+      const status = typeof value.progress.status === 'string' ? ` · ${value.progress.status}` : ''
+      const percent = value.progress.progress >= 1 ? 100 : Math.min(99, Math.floor(value.progress.progress * 100))
+      return `${percent}%${status}`
+    }
+    if (block.name === 'timeline_tree' && Array.isArray(value.trees)) return `${value.trees.length} ${value.trees.length === 1 ? 'tree' : 'trees'}`
+    if (block.name === 'timeline_pull' && typeof value.next === 'string') {
+      return typeof value.total === 'number' ? `${value.next} · ${value.total}` : value.next
+    }
+    if (block.name === 'timeline_read') return 'read'
+  } catch {
+    // Non-JSON or partial output keeps the ordinary tool row.
+  }
+  return undefined
+}
+
 function toolRowLine(
   block: Extract<Block, { kind: 'tool' }>,
   theme: Theme,
@@ -540,12 +570,14 @@ function toolRowLine(
     : block.presentation?.call?.card === 'terminal' ? presentation.input[0] ?? subject : subject
   const exclusiveDiff = exclusiveDiffs(block.presentation)
   const ptcFact = !open && ptcSummary !== undefined && block.status !== 'error' && exclusiveDiff === undefined
+  const timelineFact = open || block.status === 'error' ? undefined : timelineToolFact(block)
   const fact = block.status === 'error'
     ? firstLineOf(block.job !== undefined && block.job.status !== 'completed'
       ? block.job.detail ?? block.job.status
       : toolFailureFact(block.output, command, presentation.summary ?? '')).replace(/^error:\s*/iu, '')
     : ptcFact ? ptcSummary.text
-      : exclusiveDiff === undefined ? '' : presentation.summary ?? ''
+      : timelineFact !== undefined ? timelineFact
+        : exclusiveDiff === undefined ? '' : presentation.summary ?? ''
   // The fact continues the sentence the row already is — `Read file · a.ts ·
   // no such file` — rather than sitting against the right edge, where it read
   // as a separate column that belonged to no row in particular. It is reserved
@@ -1525,6 +1557,7 @@ const PROCESS_LABELS: readonly { match: RegExp; label: string }[] = [
   {
     match: /^(todo_write|update_goal|create_goal|get_goal|team_task_create|team_task_list|team_task_get|team_task_update)$/, label: 'Update plan',
   },
+  { match: /^timeline_(tree|tasks|pull|read|reply)$/, label: 'Timeline' },
   {
     match: /^(ask_user_question|ask_user|user_question)$/, label: 'Ask question',
   },
@@ -3203,6 +3236,9 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const goal = editor === undefined || options.inspected !== undefined || options.sessionControls?.goal === undefined
     ? []
     : renderGoalBar(options.sessionControls.goal, theme, width)
+  const timeline = editor === undefined || options.inspected !== undefined || options.sessionControls?.timeline === undefined
+    ? []
+    : renderTimelineBar(options.sessionControls.timeline, theme, width)
   const pendingCount = options.sessionControls?.pendingQuestions ?? 0
   const questions = editor === undefined || options.inspected !== undefined || pendingCount === 0
     ? []
@@ -3223,7 +3259,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     )
   const inputLines = promptSelector?.lines ?? settings?.lines ?? search?.lines
     ?? (editor === undefined ? [] : editor.lines)
-  const countReserved = (): number => aside.length + inputLines.length + working.length + inspect.length + subagents.length + todos.length + goal.length + questions.length + queuedSubmissions.length + turnError.length + spacer + autocomplete.length + statusFooter.length
+  const countReserved = (): number => aside.length + inputLines.length + working.length + inspect.length + subagents.length + todos.length + goal.length + timeline.length + questions.length + queuedSubmissions.length + turnError.length + spacer + autocomplete.length + statusFooter.length
   // On cramped terminals where stacked docked bars would squeeze the transcript
   // below a few readable rows, collapse unfocused trees to their summary row.
   if (editor !== undefined && height - countReserved() < 6) {
@@ -3272,7 +3308,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const jumpToLatest = showJump ? { row: lines.length, column: jumpColumn, width: visibleWidth(jumpText) } : undefined
   if (visible.length > 0) lines.push(showJump
     ? ' '.repeat(jumpColumn) + theme.fg('muted', jumpText) : '')
-  const bottomRows = aside.length + working.length + goal.length + questions.length + inspect.length + subagents.length + todos.length + queuedSubmissions.length + turnError.length + inputLines.length + autocomplete.length + statusFooter.length
+  const bottomRows = aside.length + working.length + goal.length + timeline.length + questions.length + inspect.length + subagents.length + todos.length + queuedSubmissions.length + turnError.length + inputLines.length + autocomplete.length + statusFooter.length
   const fill = Math.max(0, height - lines.length - bottomRows)
   /**
    * Spare rows sit between the header and the conversation while at the tail.
@@ -3298,6 +3334,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   lines.push(...aside)
   lines.push(...working)
   lines.push(...goal)
+  lines.push(...timeline)
   lines.push(...questions)
   lines.push(...inspect)
   lines.push(...subagents)

@@ -77,6 +77,19 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     description: 'Discover SSH hosts from ~/.ssh/config and run file, search, shell and PTC tools remotely via /env. Off by default.',
     enabledByDefault: false,
   },
+  {
+    id: 'forge',
+    rowIds: ['forge', 'forge-github', 'forge-gitlab', 'forge-session'],
+    label: 'Forge PR/MR integration (experimental)',
+    description: 'Inspect pull requests and merge requests bound to this session, review checks and threads, and quote feedback through /pr. Off by default; requires the gh or glab CLI.',
+    enabledByDefault: false,
+  },
+  {
+    id: 'timeline',
+    label: 'Timeline task tree (experimental)',
+    description: 'Track long-running work with a task tree, a one-line progress bar, and historical reports. Off by default; timed reports remain off until enabled.',
+    enabledByDefault: false,
+  },
 ]
 
 /** Opening delimiter of the block this module owns. */

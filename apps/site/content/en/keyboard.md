@@ -1,5 +1,5 @@
 ---
-description: Keyboard and mouse reference for omdsh — top 10 daily shortcuts, editing, navigation, panel controls, !command shell, and all 37 keybindings.json action IDs.
+description: Keyboard and mouse reference for omdsh — top 10 daily shortcuts, editing, navigation, panel controls, !command shell, and all 38 keybindings.json action IDs.
 ---
 
 # Keyboard and mouse
@@ -46,7 +46,7 @@ You do not need to memorize everything—these ten cover 90% of daily use:
 | `Alt+C` / `Ctrl+Alt+C` | Copy selection (or whole prompt when nothing is selected) / copy current line |
 | `Cmd+Enter` (macOS) / `Ctrl+Enter` | Use the alternate busy-send mode (queue ↔ steer) while busy; normal send at idle |
 | `Alt+↑` | Recall the latest queued message into an empty input box for editing |
-| `Alt+Q` / `Alt+G` | Open the queue manager / goal manager while keeping your draft |
+| `Alt+Q` / `Alt+G` / `Alt+T` | Open the queue manager / goal manager / Timeline task tree while keeping your draft |
 
 > **Paste protection** (on by default) detects unmarked multi-line pastes so embedded newlines do not submit early; disable under `/settings` → **`Terminal` → `Input`** if it affects typing in your terminal.
 
@@ -142,6 +142,7 @@ Join modifiers with `+` (`ctrl`/`control`, `alt`/`option`, `shift`, `super`/`cmd
 | `dequeue` | `alt+up` | Recall latest queued message |
 | `steer-turn` | `alt+s` | Steer the active turn’s next step |
 | `manage-goal` | `alt+g` | Manage the current goal |
+| `manage-timeline` | `alt+t` | Open the Timeline task tree |
 | `manage-queue` | `alt+q` | Manage queued messages |
 | `retry` | `alt+r` | Continue failed generation when empty |
 | `select-model` | `ctrl+l` | Choose model and reasoning effort |

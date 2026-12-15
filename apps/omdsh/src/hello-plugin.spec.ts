@@ -1,5 +1,5 @@
 import { runTool } from './test-support/pnpm.ts'
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -139,10 +139,22 @@ describe('examples/hello bundle', () => {
     const [tuiArchive, appArchive] = await Promise.all([packedArchive(tuiDir, packDir), packedArchive(appDir, packDir)])
     // A cold Windows runner installs the packed dependency tree well past the
     // POSIX budget, so this step gets its own generous bound.
-    await runTool('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', '--prefix', installDir, appArchive, tuiArchive], {
-      encoding: 'utf8',
-      timeout: 420_000,
-    })
+    const installArgs = ['install', '--no-audit', '--no-fund', '--prefix', installDir, appArchive, tuiArchive]
+    try {
+      // Reuse the npm metadata cache when it already knows every pinned package.
+      await runTool('npm', [...installArgs.slice(0, 3), '--prefer-offline', ...installArgs.slice(3)], {
+        encoding: 'utf8',
+        timeout: 90_000,
+      })
+    } catch {
+      // A stale cached packument may not list a newly published DSH version; revalidate online once.
+      rmSync(installDir, { recursive: true, force: true })
+      mkdirSync(installDir, { recursive: true })
+      await runTool('npm', [...installArgs.slice(0, 3), '--prefer-online', ...installArgs.slice(3)], {
+        encoding: 'utf8',
+        timeout: 420_000,
+      })
+    }
     const bin = join(installDir, 'node_modules', '.bin', process.platform === 'win32' ? 'omdsh.cmd' : 'omdsh')
     await runTool(bin, ['plugin', 'add', exampleDir], {
       cwd: repoRoot,
@@ -158,5 +170,5 @@ describe('examples/hello bundle', () => {
       timeout: 60_000,
     })
     expect(launched.stdout).toContain('Hello from @agi-fans/omdsh-plugin-hello.')
-  }, 600_000)
+  }, 720_000)
 })

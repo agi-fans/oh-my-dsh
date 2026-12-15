@@ -8,6 +8,8 @@
  */
 
 import { openGoalControls } from './goal-controls.ts'
+import { openTimelineControls } from './timeline-controls.ts'
+import { timelineService, timelineStatus } from './timeline-status.ts'
 import { continuableFailure } from './generation-continuation.ts'
 import { workflowMemberStatus, workflowOptions } from '../views/workflow.ts'
 import { randomUUID } from 'node:crypto'
@@ -713,6 +715,8 @@ export class SessionRuntime {
     })
     const offGoal = tui.setGoalHandler?.(signal => openGoalControls(ctx, tui, this.#requiredAgent(), AbortSignal.any([signal, this.interactionSignal])))
     if (offGoal !== undefined) this.#off.push(offGoal)
+    const offTimeline = tui.setTimelineHandler?.(signal => openTimelineControls(ctx, tui, this.#requiredAgent(), AbortSignal.any([signal, this.interactionSignal])))
+    if (offTimeline !== undefined) this.#off.push(offTimeline)
     this.#off.push(tui.setQueueHandler(signal => this.openQueue(signal)))
     const offContinue = tui.setContinueHandler?.(async request => {
       const agent = this.#requiredAgent()
@@ -913,7 +917,7 @@ export class SessionRuntime {
         }
         if (session !== this.#active?.handle.agent.session) return
         if (key === 'sessionStats' || key === 'tokenUsage' || key === 'contextPressure' || key === 'contextBreakdown'
-          || key === 'plan' || key === 'permissions' || key === 'goal' || key === 'userQuestions') this.#pushSessionInfo()
+          || key === 'plan' || key === 'permissions' || key === 'goal' || (key as string) === 'timeline' || key === 'userQuestions') this.#pushSessionInfo()
       }))
     }
   }
@@ -1237,6 +1241,10 @@ export class SessionRuntime {
     if (parsed === undefined) return false
     const commands = this.#ctx.get('commands')
     const agent = this.#requiredAgent()
+    if (parsed.name === 'timeline' && parsed.input.trim() === '' && this.#tui.interactive === true && timelineService(this.#ctx) !== undefined) {
+      await openTimelineControls(this.#ctx, this.#tui, agent, AbortSignal.any([signal, this.interactionSignal]))
+      return true
+    }
     const staged = this.#commandAttachments?.stage(agent, submission)
     const execution = await (async () => {
       try {
@@ -2490,8 +2498,10 @@ export class SessionRuntime {
     }
     const failure = active.handle.agent.status === 'idle' ? continuableFailure(active.handle.agent.session.snapshotEvents()) : undefined
     const environment = sessionEnvironment(this.#ctx, active.handle.agent.session)
+    const timeline = timelineStatus(this.#ctx, active.handle.agent.session)
     return {
       ...controls,
+      ...(timeline === undefined ? {} : { timeline }),
       ...(failure === undefined ? {} : { continuation: failure }),
       agentPreset: active.agentPreset,
       ...(environment === undefined ? {} : { environment }),

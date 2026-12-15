@@ -12,15 +12,15 @@
 
 以下清单对照 DSH `0.3.0-rc.2` 的 [official-bundles](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/util/official-bundles/src/bundles.ts)、[base 组合](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/bundle/base/cordis.patch.yml) 与 [web-app 组合](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.3.0-rc.2/packages/bundle/web-app/cordis.patch.yml) 整理，记录官方已有但 omdsh 当前暂不接入的能力，便于后续按优先级评估。
 
-### 一、TUI 场景下高价值待评估（5 项）
+### 一、TUI 场景下高价值待评估（3 项）
 
 | 能力 | 上游包 | 能力说明 | 暂未接入原因与后续接入前提 |
 | --- | --- | --- | --- |
-| 官方办公/协作连接器与账号底座 | `@deepseek-ai/dsh-cli-account`、`@deepseek-ai/dsh-mcp-account`；按需连接器：`dsh-feishu`、`dsh-wecom`、`dsh-dingtalk`、`dsh-tencent-meeting`、`dsh-notion`、`dsh-tencent-docs`、`dsh-linear` | 提供第三方 CLI 与托管 MCP 连接器的统一账号状态、登录链接与官方目录发现。 | `dsh-cli-account` 在上游 `dsh-base` 中默认挂载，omdsh 尚未挂载，手动安装飞书/企微/钉钉/腾讯会议连接器会缺少 `ctx.cliAccounts`。后续接入需补挂 `cli-account`/`mcp-account` 并在 `/plugins` 提供目录发现与终端登录流程。 |
-| 代码托管平台集成（Forge） | `@deepseek-ai/dsh-experimental-forge`、`dsh-experimental-forge-github`、`dsh-experimental-forge-gitlab`、`dsh-experimental-forge-bundle` | 按当前分支发现 GitHub / GitLab PR 与 MR，轮询 CI 状态与可合并性，读写 review 评论、标记 ready 或合并。 | 仍属上游实验包，需要配套终端 PR 状态展示、凭证/登录提示（如 `gh`/`glab`）与真实仓库验收。 |
 | DeepSeek 网页聊天记录导入 | `@deepseek-ai/dsh-deepseek-chat-import` | 从已登录的 DeepSeek 账号或 `deepseek_data-*.zip` 导入 `chat.deepseek.com` 对话到本地工作区并继续会话，保留附件、思考与搜索卡。 | 上游默认通过 Web 设置页与 Typert Remote 暴露，接入 TUI 需要确认是否提供不依赖 Web Remote 的直连导入入口及终端命令/交互。 |
 | 官方 Office 文档工具套件 | `@deepseek-ai/dsh-skill-office`、`@deepseek-ai/dsh-office-kit`、`@deepseek-ai/dsh-tool-document`、`@deepseek-ai/dsh-tool-workspace-dependencies` | 面向 Word / PowerPoint / Excel 的生成、转换、公式重算与渲染校验。 | 依赖宿主机 Python、authoring libraries 与 LibreOffice 等外部运行时，需明确依赖探测与失败降级策略后再接入。 |
 | 官方浏览器自动化 Provider | `@deepseek-ai/dsh-browser-use`、`dsh-experimental-browser-use-playwright-mcp`、`dsh-experimental-browser-use-chrome-devtools-mcp`、`dsh-experimental-browser-use-stagehand-native` | 按会话托管 Chromium 浏览器生命周期、页面操作与截图回传。 | 当前可通过通用 `/mcp` 或外部 Skill 解决；官方实现均为实验性且 Chromium-only，接入前需选定单一主 provider 并做会话清理验收。 |
+
+2026-12-15 已补齐：`@deepseek-ai/dsh-cli-account`、`@deepseek-ai/dsh-mcp-account` 与 TUI 原生 `connectorAccounts` 注册表已默认挂载，`/plugins → Connectors` 提供官方连接器按需安装与账号操作；Forge 一期（`dsh-experimental-forge` + `dsh-experimental-forge-github` + `dsh-forge-gitlab` + `dsh-experimental-forge-session`）与 Timeline 一期（`@deepseek-ai/dsh-timeline`）以默认关闭的可选功能开关接入，分别提供 `/pr` 只读评审闭环与 `Alt+T`/无参 `/timeline` 任务树、历史报告和检查点导入导出。OAR 外部子代理仍作为未来替换 `subagent-codex` 的单一路径保留观察，不与现有外部子代理并存。
 
 ### 二、偏特殊工作流、按需才考虑（5 项）
 

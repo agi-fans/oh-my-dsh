@@ -36,8 +36,11 @@ describe('feature registry', () => {
     }
   })
 
-  it('gives ralph the off-by-default state the composition ships', () => {
+  it('gives ralph, forge, and timeline the off-by-default state the composition ships', () => {
     expect(defaultFeatureStates()['tool-ralph']).toBe(false)
+    expect(defaultFeatureStates()['forge']).toBe(false)
+    expect(defaultFeatureStates()['timeline']).toBe(false)
+    expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'forge')!)).toEqual(['forge', 'forge-github', 'forge-gitlab', 'forge-session'])
   })
 
   it('derives the patch path from the profile home', () => {

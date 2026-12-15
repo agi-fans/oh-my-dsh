@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Added the connector account registry and `/plugins` → Connectors: install official connectors on demand and manage their account status, login links, and actions in the terminal without Web or Typert dependencies.
+- Added opt-in Forge PR/MR integration (experimental, off by default): `/pr` and `/mr` inspect bound change requests, reuse the Diff reader, browse checks and review threads, show readiness/sign-in guidance, and quote feedback into the composer draft.
+- Added the opt-in Timeline task tree (experimental, off by default with timed reports disabled): a one-line progress bar above the composer, `Alt+T` and bare `/timeline` controls with a tree browser, read-only report reader, task details, and `.timeline.json` import/export.
+
 ### Changed
 
 - Improved streaming responsiveness in long sessions by reusing the rendered transcript prefix before the active tail and caching painted sticky prompt labels.

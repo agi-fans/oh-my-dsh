@@ -67,6 +67,9 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-settings-subagent` | `/settings → Plugins` |
 | `ui-plugin-manager` | `/plugins` 与 `/settings → Plugins`（含 bundle `Details`、`Update` 版本选择／Git 更新与回滚展示，以及以 Harness 设置 schema 表单提供的插件配置入口） |
 | `ui-plugin-market` | `/plugins → Discover`（`dsh-plugin-market` Host 服务呈现安装／可更新／内置状态，可更新项走 `updateBundle`） |
+| `ui-connector-account` `dsh-cli-account` `dsh-mcp-account` | `/plugins → Connectors`（官方连接器按需安装、账号状态与操作；TUI 原生 `connectorAccounts` 注册表，不依赖 Web/Typert） |
+| `dsh-experimental-forge` `dsh-experimental-forge-session` `ui-forge` | `/pr`（别名 `/mr`）：绑定 PR/MR 列表、复用 `/diff` 渲染器查看 Diff、Checks/Threads 只读浏览并引用到 composer；可选功能默认关闭 |
+| `dsh-timeline` | 可选 Timeline：composer 上方单行进度条、`Alt+T`/无参 `/timeline` 任务树与历史报告只读面板、检查点导入导出；默认关闭且 `reportsEnabled: false` |
 
 ## 四、缺口
 

@@ -53,6 +53,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/team [on\|off\|status]` | Toggle Agent Teams (`on`/`off`), open the interactive shared task board (`/team`), or print a Markdown summary (`/team status`). |
 | `/jobs [<id>\|kill <id>]` | Browse background jobs, tail output live, or confirm stopping a job. |
 | `/schedule` | Manage scheduled reminders for this session (pause, resume, run now, edit, delete, delivery history). |
+| `/timeline [@checkpoint.timeline.json [--continue] [--copy]]` | Open the optional Timeline task tree (`Alt+T`), browse read-only reports, import/export checkpoints; arguments are passed to the Harness checkpoint importer. |
 | `/questions` | Answer questions left waiting after a countdown (including after `/resume`). |
 | `/compact [focus]` | Summarize earlier conversation history while keeping queued inputs working (`Ctrl+O` opens the saved summary). |
 
@@ -73,7 +74,8 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/diff [path\|turn [number]]` | Open the interactive diff viewer for current Git changes or a saved turn snapshot (`/diff turn`); never stages or commits. |
 | `/trajectory` | Inspect turns, steps, and tool calls with duration, status, decoded input/result, and raw events; supports slowest-first (`s`), errors-only (`e`), and full search (`/`). |
 | `/mcp` | Add, enable/disable, `probe`, `restart`, and remove live MCP servers, plus inspect static `mcp.json` entries, tools, and the last 10 calls. |
-| `/plugins` | Browse `Discover`, install/update/remove plugins, configure built-in integrations (Codex, Claude Code, Worktree, Auto review), or launch `/agent creator`. |
+| `/plugins` | Browse `Discover`, install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Codex, Claude Code, Worktree, Auto review), or launch `/agent creator`. |
+| `/pr [url]` (alias `/mr`) | With Forge integration enabled, inspect change requests bound to this session, track a URL, discover a branch, review My reviews, view diffs in the shared reader, browse checks and review threads, and quote feedback into the composer. GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
 | `/tools` | Search every tool visible to the agent and read its full description. |
 
 ## `/diff`, file attachments, and image viewer

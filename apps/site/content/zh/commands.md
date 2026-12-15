@@ -53,6 +53,7 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/team [on\|off\|status]` | 开启/关闭当前会话的 Agent Teams 共享任务板，或用 `/team` 打开交互面板、`/team status` 打印文本总览。 |
 | `/jobs [<任务ID>\|kill <任务ID>]` | 浏览后台长任务、实时查看输出日志，或确认停止任务。 |
 | `/schedule` | 管理当前会话的定时提醒（暂停、恢复、立即触发、修改、删除与查看投递记录）。 |
+| `/timeline [@检查点.timeline.json [--continue] [--copy]]` | 打开可选的 Timeline 任务树面板（`Alt+T`），浏览只读报告并导入/导出检查点；带参数时交给 Harness 检查点导入器。 |
 | `/questions` | 回答因限时等待而留下的提问（恢复会话后也可用）。 |
 | `/compact [保留说明]` | 把早期长对话压缩为精炼摘要；压缩期间可继续排队输入，完成后按 `Ctrl+O` 可回看摘要。 |
 
@@ -73,7 +74,8 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/diff [路径\|turn [回合号]]` | 打开交互式 Diff 阅读器查看当前 Git 改动，或用 `/diff turn` 查看某回合快照（非交互模式输出纯文本汇总，绝不自动暂存或提交）。 |
 | `/trajectory` | 查看回合、步骤和每次工具调用的耗时、状态、输入、结果与原始事件；支持按耗时排序（`s`）、仅看报错（`e`）和全记录搜索（`/`）。 |
 | `/mcp` | 实时添加、启停、探测（`probe`）、重启和移除 MCP 服务器，并查看静态 `mcp.json` 状态、可用工具与本会话最近 10 次调用。 |
-| `/plugins` | 浏览插件市场（`发现`）、安装/更新/卸载插件包、管理内置扩展（Codex / Claude Code / Worktree / 自动审查），或启动 `/agent creator`。 |
+| `/plugins` | 浏览插件市场（`发现`）、安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Codex / Claude Code / Worktree / 自动审查），或启动 `/agent creator`。 |
+| `/pr [URL]`（别名 `/mr`） | 启用 Forge 集成后查看绑定到当前会话的变更请求、跟踪 URL、发现分支、查看我的评审、复用阅读器查看 Diff、浏览检查项与评审讨论，并将反馈引用到输入框。GitHub 读取 `gh auth login` 凭据库，并忽略 `GH_TOKEN`/`GITHUB_TOKEN`。 |
 | `/tools` | 搜索当前对模型可见的所有工具并阅读完整说明。 |
 
 ## `/diff`、文件附件与图片阅读器

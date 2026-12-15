@@ -69,7 +69,7 @@ export const BUILTIN_SLASH_COMMANDS: readonly SlashCommand[] = [
 export const COMMAND_GROUPS: readonly { label: string; names: readonly string[] }[] = [
   { label: 'Session', names: ['new', 'resume', 'continue', 'retry', 'clear'] },
   { label: 'Model and access', names: ['model', 'plan', 'permission', 'agent', 'env', 'login', 'logout'] },
-  { label: 'Files and output', names: ['diff', 'attach', 'copy', 'export'] },
+  { label: 'Files and output', names: ['diff', 'pr', 'mr', 'attach', 'copy', 'export'] },
   { label: 'Tasks', names: ['queue', 'btw', 'side', 'questions', 'jobs', 'goal', 'team', 'compact', 'schedule'] },
   { label: 'Settings and integrations', names: ['settings', 'mcp', 'plugins'] },
   { label: 'Diagnostics', names: ['context', 'trajectory', 'tools', 'changelog'] },

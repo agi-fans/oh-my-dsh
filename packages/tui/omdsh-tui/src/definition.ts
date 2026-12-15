@@ -288,6 +288,8 @@ export interface TuiSessionControls {
   permission?: string
   /** Current durable goal; absent before the first goal and after a clear or completion. */
   goal?: TuiGoalStatus
+  /** Active Timeline task tree projected by the optional Timeline plugin. */
+  timeline?: TuiTimelineStatus
   /** Unanswered continued questions from the Harness projection. */
   pendingQuestions?: number
 }
@@ -307,6 +309,22 @@ export interface TuiGoalStatus {
   roundsStarted: number
   /** Admitted round cap; `0` means no cap was configured. */
   maxGoalRounds: number
+}
+
+/** One-line summary of the active Timeline task tree above the composer. */
+export interface TuiTimelineStatus {
+  treeId: string
+  title: string
+  /** Weighted completion from 0 to 1. */
+  progress: number
+  /** Completed leaf tasks. */
+  completed: number
+  /** Visible leaf tasks. */
+  total: number
+  /** Title of a currently active task, when one exists. */
+  activeTask?: string
+  /** Whether any task is blocked. */
+  blocked?: boolean
 }
 
 /** @deprecated Retained for compatibility after `/loop` removal; no longer rendered in the footer. */
@@ -685,6 +703,8 @@ export interface TuiService {
   readonly pendingInputs: TuiPendingInputs
   /** Open the current root goal without submitting the composer draft. */
   setGoalHandler?(handler: (signal: AbortSignal) => Promise<void>): () => void
+  /** Open the optional Timeline task tree without submitting the composer draft. */
+  setTimelineHandler?(handler: (signal: AbortSignal) => Promise<void>): () => void
 
   /** Review a recorded turn's comparisons without submitting the composer draft. */
   setWorkspaceReviewHandler?(handler: (request: { sessionId: string; turn: number; file?: number; signal: AbortSignal }) => Promise<void>): () => void

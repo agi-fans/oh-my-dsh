@@ -87,13 +87,15 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 
 Toggle individual optional capabilities to trim context or noise (applies live):
 
-| Toggle | Default | When turned off |
+| Toggle | Default | Effect |
 |---|---|---|
 | **Record file changes** | On | Stops per-turn changed-file tracking and Git snapshots |
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
 | **Ralph loop** | Off | Keeps the loop tool disabled until explicitly enabled here |
 | **Repeat tool reminder** | On | Stops injecting reminders when the model repeats the same tool call |
 | **Remote SSH environments (experimental)** | Off | Discovers SSH hosts from `~/.ssh/config` and enables `/env` remote tool execution (`Off` leaves SSH configs and tool schemas untouched) |
+| **Forge PR/MR integration (experimental)** | Off | Enables `/pr` and `/mr` to inspect bound change requests, checks, and review threads; requires the `gh` or `glab` CLI |
+| **Timeline task tree (experimental)** | Off | Enables the Timeline bar and task-tree panel (`Alt+T` / bare `/timeline`); timed report generation stays off until enabled |
 
 ---
 

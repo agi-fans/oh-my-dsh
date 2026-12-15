@@ -7,6 +7,11 @@ import type { BundleInfo, ChangeResult, PluginInfo, PluginInstallRequestId, Plug
 // The market service declares itself on Context; the type import is what makes
 // `ctx.get('pluginMarket')` typed, and it is what keeps the dependency honest.
 import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
+import { OFFICIAL_CONNECTOR_CATALOG } from '@deepseek-ai/dsh-official-bundles'
+import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
+import type { ConnectorAccountButton, ConnectorAccountEntry } from '@deepseek-ai/dsh-client-ui-connector-account/types'
+import { connectorAccountsOf, connectorText } from '../runtime/connector-accounts.ts'
+import type ConnectorAccounts from '../runtime/connector-accounts.ts'
 import { startCreator } from './session-configuration.ts'
 import { registerCommands } from './registration.ts'
 import { askPrompt, confirmPrompt } from '../prompt-intents.ts'
@@ -14,8 +19,9 @@ import { editSettingsEntry, nativeIntegrationId, pluginSettingsEntries, showInte
 import { externalAgentGuide, externalAgentSummary } from '../session/external-agents.ts'
 import { readReference } from '../runtime/reference-reader.ts'
 import { createPromptBrowser } from '../runtime/prompt-browser.ts'
-import { resolveUiLanguage, uiText } from '../locale/index.ts'
+import { resolveUiLanguage, uiText, uiTextScoped } from '../locale/index.ts'
 import type { TuiDocumentPosition, TuiPrompt } from '../definition.ts'
+import { openExternal } from './open-external.ts'
 
 export const name = 'omdsh-command-plugins'
 export const inject = ['commands', 'pluginManager', 'tui']
@@ -75,13 +81,14 @@ function mergeUpdateOutcome(outcome: PluginUpdateResult): ChangeResult {
   }
 }
 
-async function readChangeDetails(ctx: Context, result: ChangeResult | undefined, signal: AbortSignal): Promise<void> {
+async function readChangeDetails(ctx: Context, result: ChangeResult | undefined, signal: AbortSignal, promptRequest?: (request: TuiPrompt) => Promise<string | null>): Promise<void> {
   if (result === undefined || signal.aborted) return
+  const ask = promptRequest ?? ((request: TuiPrompt) => ctx.tui.prompt(request))
   const text = changeText(result)
   if (ctx.tui.interactive === false) { ctx.tui.commandOutput('/plugins', text); return }
   let position: TuiDocumentPosition | undefined
   while (!signal.aborted) {
-    const action = await ctx.tui.prompt({ localize: ['options'], title: result.target, question: '',
+    const action = await ask({ localize: ['options'], title: result.target, question: '',
       presentation: 'document', documentSource: { text }, allowCustom: false, notify: false, signal,
       ...(position === undefined ? {} : { documentPosition: position }),
       onDocumentPosition: value => { position = value },
@@ -100,7 +107,7 @@ function bundleStatus(row: BundleInfo): string {
 
 const list = { filterable: true, allowCustom: false, notify: false }
 
-async function install(ctx: Context, spec: string, signal: AbortSignal, approvedBuilds?: string[], saveExact = false): Promise<ChangeResult> {
+async function install(ctx: Context, spec: string, signal: AbortSignal, approvedBuilds?: string[], saveExact = false, promptRequest?: (request: TuiPrompt) => Promise<string | null>): Promise<ChangeResult> {
   signal.throwIfAborted()
   const requestId = randomUUID() as PluginInstallRequestId
   const promptAbort = new AbortController()
@@ -116,7 +123,8 @@ async function install(ctx: Context, spec: string, signal: AbortSignal, approved
   const operation = ctx.pluginManager.installBundle(spec, { requestId, saveExact, ...(approvedBuilds === undefined ? {} : { approvedBuilds }) })
   // The installer owns cancellation through restoration, even after the
   // prompt closes. Never abandon its promise or report cancellation early.
-  const prompt = ctx.tui.prompt({ localize: ['title'],
+  const ask = promptRequest ?? ((request: TuiPrompt) => ctx.tui.prompt(request))
+  const prompt = ask({ localize: ['title'],
     title: 'Install plugin', question: spec, presentation: 'progress',
     detail, refreshDocument: () => detail, notify: false,
     allowCustom: false, signal: AbortSignal.any([signal, promptAbort.signal]),
@@ -125,22 +133,27 @@ async function install(ctx: Context, spec: string, signal: AbortSignal, approved
   finally { promptAbort.abort(); await prompt; off(); signal.removeEventListener('abort', cancel) }
 }
 
-async function confirmInstall(ctx: Context, spec: string, signal: AbortSignal, saveExact = false): Promise<ChangeResult | undefined> {
+async function confirmInstall(ctx: Context, spec: string, signal: AbortSignal, saveExact = false, warning?: string, promptRequest?: (request: TuiPrompt) => Promise<string | null>): Promise<ChangeResult | undefined> {
   const inspected = await ctx.pluginManager.inspect(spec, undefined, signal)
   if (inspected.status === 'refused') { await readReference(ctx.tui, spec, inspected.reason, signal); return }
-  const consent = await confirmPrompt(request => ctx.tui.prompt(request), { localize: ['title', 'options', 'actions'],
+  const ask = promptRequest ?? ((request: TuiPrompt) => ctx.tui.prompt(request))
+  const consent = await confirmPrompt(ask, { localize: ['title', 'options', 'actions'],
     title: 'Install bundle',
     question: inspected.name ?? spec,
-    detail: `${inspected.version ?? ''} ${inspected.description ?? ''}\nInstalled Host code runs with your user permissions and affects all sessions in this profile.`,
+    detail: [
+      `${inspected.version ?? ''} ${inspected.description ?? ''}`.trim(),
+      'Installed Host code runs with your user permissions and affects all sessions in this profile.',
+      warning ?? '',
+    ].filter(Boolean).join('\n\n'),
     acceptLabel: 'Install and enable',
     // Nothing to put opposite "install": the reader either proceeds or leaves.
     cancelLabel: null,
     signal,
   })
   if (!consent || signal.aborted) return
-  let result = await install(ctx, spec, signal, undefined, saveExact)
+  let result = await install(ctx, spec, signal, undefined, saveExact, promptRequest)
   if (result.pendingBuilds?.length && !signal.aborted) {
-    const approved = await confirmPrompt(request => ctx.tui.prompt(request), { localize: ['title', 'options', 'actions'],
+    const approved = await confirmPrompt(ask, { localize: ['title', 'options', 'actions'],
       title: 'Dependency scripts',
       question: 'Allow these scripts and retry?',
       detail: `${changeSummary(result)}\n\n${result.pendingBuilds.join('\n')}\nPermission persists by package name in this profile. Scripts run with your user permissions.`,
@@ -148,7 +161,7 @@ async function confirmInstall(ctx: Context, spec: string, signal: AbortSignal, s
       cancelLabel: null,
       signal,
     })
-    if (approved && !signal.aborted) result = await install(ctx, spec, signal, result.pendingBuilds, saveExact)
+    if (approved && !signal.aborted) result = await install(ctx, spec, signal, result.pendingBuilds, saveExact, promptRequest)
   }
   return result
 }
@@ -586,6 +599,293 @@ async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx
   }
 }
 
+function connectorTitle(entry: (typeof OFFICIAL_CONNECTOR_CATALOG)[number], language: string): string {
+  return connectorText(entry.meta.title, language)
+}
+
+function connectorDescription(entry: (typeof OFFICIAL_CONNECTOR_CATALOG)[number], language: string): string {
+  return connectorText(entry.meta.description, language)
+}
+
+function connectorAccountButtons(account: ConnectorAccountEntry | undefined): ConnectorAccountButton[] {
+  if (account === undefined) return []
+  return [
+    ...account.display.buttons,
+    ...account.display.notes.flatMap(note => note.button === undefined ? [] : [note.button]),
+  ]
+}
+
+async function browseConnectors(ctx: Context, outerSignal: AbortSignal, onSuperseded: () => void): Promise<void> {
+  const lifetime = new AbortController()
+  const signal = AbortSignal.any([outerSignal, lifetime.signal])
+  const superseded = (): void => { lifetime.abort(); onSuperseded() }
+  const prompt = (request: TuiPrompt): Promise<string | null> => ctx.tui.prompt({
+    ...request, signal, notify: false, onSuperseded: superseded,
+  })
+  const browse = createPromptBrowser(prompt)
+  const accounts = connectorAccountsOf(ctx)
+  const watchAbort = new AbortController()
+  const watchTask = accounts === undefined ? undefined : (async () => {
+    try {
+      for await (const _view of accounts.watch(AbortSignal.any([signal, watchAbort.signal]))) { /* prompt refresh reads entries() */ }
+    } catch {
+      // Aborting the panel closes the watcher.
+    }
+  })()
+  let result: ChangeResult | undefined
+  try {
+    while (!signal.aborted) {
+      const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+      const t = (source: string, values?: Readonly<Record<string, string | number>>): string => uiTextScoped(language, 'connectors', source, values)
+      const bundles = await ctx.pluginManager.listBundles()
+      if (signal.aborted) return
+      const feedback = changeFeedback(result)
+      const detail = (): string => [
+        t('Official connectors are installed on demand. Installing may download a native CLI and store account data outside the workspace.'),
+        changeFeedback(result).detail,
+      ].filter(Boolean).join('\n\n')
+      const options = (): { label: string; value: string; description?: string; preview?: string }[] => {
+        const entries = accounts?.entries() ?? []
+        return OFFICIAL_CONNECTOR_CATALOG.map(entry => {
+          const row = bundles.find(bundle => bundle.name === entry.packageName)
+          const account = entries.find(candidate => candidate.packageName === entry.packageName)
+          return {
+            label: connectorTitle(entry, language), value: entry.packageName,
+            description: [
+              row === undefined ? t('Not installed') : uiText(language, bundleStatus(row)),
+              account === undefined ? '' : connectorText(account.display.status, language),
+            ].filter(Boolean).join(' · '),
+            preview: connectorDescription(entry, language),
+          }
+        })
+      }
+      const selected = await browse({ localize: ['title', 'question', 'actions'], ...list, ...feedback,
+        title: t('Connectors'),
+        question: t('Choose a connector to install or manage'),
+        detail: detail(), refreshDocument: detail,
+        options: options(), refreshOptions: options, signal })
+      if (selected === null || signal.aborted) return
+      if (selected === 'result:') { await readChangeDetails(ctx, result, signal, prompt); continue }
+      const catalog = OFFICIAL_CONNECTOR_CATALOG.find(entry => entry.packageName === selected)
+      if (catalog === undefined) continue
+      const next = await manageConnector(ctx, catalog, accounts, signal, result, onSuperseded)
+      if (next !== undefined) result = next
+    }
+  } finally {
+    watchAbort.abort()
+    await watchTask?.catch(() => undefined)
+    lifetime.abort()
+  }
+}
+
+async function manageConnector(
+  ctx: Context,
+  catalog: (typeof OFFICIAL_CONNECTOR_CATALOG)[number],
+  accounts: ConnectorAccounts | undefined,
+  outerSignal: AbortSignal,
+  initial: ChangeResult | undefined,
+  onSuperseded: () => void,
+): Promise<ChangeResult | undefined> {
+  const lifetime = new AbortController()
+  const signal = AbortSignal.any([outerSignal, lifetime.signal])
+  const superseded = (): void => { lifetime.abort(); onSuperseded() }
+  const prompt = (request: TuiPrompt): Promise<string | null> => ctx.tui.prompt({
+    ...request, signal, notify: false, onSuperseded: superseded,
+  })
+  const browse = createPromptBrowser(prompt)
+  const referenceSurface = {
+    prompt,
+    ...(ctx.tui.copyText === undefined ? {} : { copyText: (text: string, label?: string) => ctx.tui.copyText!(text, label) }),
+  }
+  let result = initial
+  let diagnostic = ''
+  const opened = new Set<string>()
+  const autoOpen = (account: ConnectorAccountEntry | undefined): void => {
+    const operation = account?.operation
+    if (operation?.authorizationUrl === undefined) return
+    const key = `${String(operation.id)}:${operation.authorizationUrl}`
+    if (opened.has(key)) return
+    opened.add(key)
+    openExternal(operation.authorizationUrl)
+  }
+  const existing = accounts?.entries().find(candidate => candidate.packageName === catalog.packageName)
+  if (existing?.operation?.authorizationUrl !== undefined) opened.add(`${String(existing.operation.id)}:${existing.operation.authorizationUrl}`)
+  const watchAbort = new AbortController()
+  const watchTask = accounts === undefined ? undefined : (async () => {
+    try {
+      for await (const view of accounts.watch(AbortSignal.any([signal, watchAbort.signal]))) {
+        autoOpen(view.accounts.find(candidate => candidate.packageName === catalog.packageName))
+      }
+    } catch {
+      // Aborting the panel closes the watcher.
+    }
+  })()
+  try {
+    while (!signal.aborted) {
+      const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+      const t = (source: string, values?: Readonly<Record<string, string | number>>): string => uiTextScoped(language, 'connectors', source, values)
+      const bundles = await ctx.pluginManager.listBundles()
+      if (signal.aborted) return result
+      const row = bundles.find(bundle => bundle.name === catalog.packageName)
+      const title = connectorTitle(catalog, language)
+      const currentAccount = (): ConnectorAccountEntry | undefined => accounts?.entries().find(candidate => candidate.packageName === catalog.packageName)
+      const platformSupported = catalog.platforms === undefined || catalog.platforms.includes(process.platform)
+      const detail = (): string => {
+        const account = currentAccount()
+        const display = account?.display
+        const authUrl = account?.operation?.authorizationUrl
+        const lines: string[] = [connectorDescription(catalog, language)]
+        lines.push(`${t('Status')}: ${row === undefined ? t('Not installed') : uiText(language, bundleStatus(row))}${row?.version === undefined ? '' : ` · v${row.version}`}`)
+        if (!platformSupported) lines.push(t('This connector does not support this host platform ({platform}).', { platform: process.platform }))
+        if (row?.error !== undefined) lines.push(`${t('Error')}: ${row.error.diagnostic ?? row.error.code}`)
+        lines.push('', t('Installing a connector may download a native CLI and require build-script approval. Credentials are stored by the vendor CLI or keychain outside the workspace and are shared with your terminal; sandboxed token refreshes may request approval.'))
+        if (account !== undefined && display !== undefined) {
+          lines.push('', `${connectorText(account.copy.title, language)}: ${[
+            connectorText(display.status, language),
+            display.badge === undefined ? '' : connectorText(display.badge, language),
+          ].filter(Boolean).join(' · ')}`)
+          if (display.detail !== undefined) lines.push(connectorText(display.detail, language))
+          for (const note of display.notes) lines.push(connectorText(note.text, language))
+          if (display.failure !== undefined) {
+            lines.push(connectorText(display.failure.text, language))
+            if (display.failure.details !== undefined) lines.push(...display.failure.details)
+          }
+          if (account.result?.notice !== undefined) lines.push(connectorText(account.result.notice, language))
+          if (authUrl !== undefined) lines.push(`${t('Authorization URL')}: ${authUrl}`)
+          lines.push(connectorText(account.copy.hint, language))
+        }
+        const feedback = changeFeedback(result)
+        if (feedback.detail !== undefined) lines.push('', feedback.detail)
+        if (diagnostic !== '') lines.push('', diagnostic)
+        return lines.join('\n')
+      }
+      const options = (): { label: string; value: string; description?: string }[] => {
+        const account = currentAccount()
+        const buttons = connectorAccountButtons(account)
+        const authUrl = account?.operation?.authorizationUrl
+        const list: { label: string; value: string; description?: string }[] = []
+        if (platformSupported && row?.installed !== true && row?.availability !== 'installation') {
+          list.push({ label: t('Install'), value: 'install', description: `${catalog.packageName}@${getDshRuntimeVersion()}` })
+        }
+        if (row !== undefined) {
+          if (row.availability !== 'missing' || row.enabled) list.push({ label: t(row.enabled ? 'Disable' : 'Enable'), value: 'toggle' })
+          if (row.readOnlyReason === undefined && typeof ctx.pluginManager.readBundleDetail === 'function') list.push({ label: t('Details'), value: 'detail' })
+          if (row.removable) list.push({ label: t(row.installed ? 'Uninstall' : 'Remove from profile'), value: 'remove' })
+        }
+        buttons.forEach((button, index) => {
+          list.push({ label: connectorText(button.label, language), value: `account:${index}` })
+        })
+        if (authUrl !== undefined) {
+          list.push({ label: t('Open authorization page'), value: 'open-link' })
+          if (ctx.tui.copyText !== undefined) list.push({ label: t('Copy authorization link'), value: 'copy-link' })
+        }
+        if (accounts !== undefined) list.push({ label: t('Refresh'), value: 'refresh' })
+        return list
+      }
+      const chosen = await browse({ localize: ['title', 'question', 'actions'], ...list, ...changeFeedback(result),
+        title, question: t('Manage this connector'), detail: detail(), refreshDocument: detail,
+        options: options(), refreshOptions: options, signal })
+      if (chosen === null || signal.aborted) return result
+      if (chosen === 'result:') { await readChangeDetails(ctx, result, signal, prompt); continue }
+      if (chosen === 'install') {
+        if (!platformSupported) continue
+        const spec = `${catalog.packageName}@${getDshRuntimeVersion()}`
+        try {
+          result = await confirmInstall(ctx, spec, signal, true, t('This connector may download a native CLI and ask to approve its build/install scripts. Its credentials may be stored in the host CLI or keychain outside the workspace and shared with your terminal; sandboxed refreshes may require approval.'), prompt) ?? result
+        } catch (error) {
+          if (!signal.aborted) diagnostic = error instanceof Error ? error.message : String(error)
+          continue
+        }
+        if (signal.aborted) return result
+        diagnostic = result?.application === 'failed' || result?.error !== undefined ? changeText(result) : ''
+        accounts?.refresh()
+        continue
+      }
+      if (chosen === 'toggle' && row !== undefined) {
+        result = await ctx.pluginManager.setBundleEnabled(catalog.packageName, !row.enabled)
+        accounts?.refresh()
+        continue
+      }
+      if (chosen === 'detail' && row !== undefined) {
+        try {
+          const doc = await ctx.pluginManager.readBundleDetail!(catalog.packageName, language)
+          if (signal.aborted) return result
+          const markdown = doc.status === 'found' ? doc.markdown : t('No README or detail document is available for this bundle.')
+          await readReference(referenceSurface, `${title} · ${t('Details')}`, markdown, signal)
+        } catch (error) {
+          if (!signal.aborted) diagnostic = error instanceof Error ? error.message : String(error)
+        }
+        continue
+      }
+      if (chosen === 'remove' && row !== undefined && row.removable) {
+        const consent = await confirmPrompt(prompt, { localize: ['title', 'options', 'actions'],
+          title: t(row.installed ? 'Uninstall connector' : 'Remove connector from profile'),
+          question: title,
+          detail: t(row.installed
+            ? 'Unload this connector and remove its package for every session using this profile. Native login and user settings are kept.'
+            : 'Remove this connector from the profile selection. No installed package is removed.'),
+          acceptLabel: t(row.installed ? 'Uninstall' : 'Remove from profile'),
+          cancelLabel: null,
+          signal,
+        })
+        if (consent && !signal.aborted) {
+          result = await ctx.pluginManager.removeBundle(catalog.packageName)
+          accounts?.refresh()
+        }
+        continue
+      }
+      if (chosen === 'open-link') {
+        const url = currentAccount()?.operation?.authorizationUrl
+        if (url !== undefined) openExternal(url)
+        continue
+      }
+      if (chosen === 'copy-link') {
+        const url = currentAccount()?.operation?.authorizationUrl
+        if (url !== undefined) await ctx.tui.copyText?.(url, t('Authorization URL'))
+        continue
+      }
+      if (chosen === 'refresh') { accounts?.refresh(); diagnostic = ''; continue }
+      if (chosen.startsWith('account:')) {
+        const account = currentAccount()
+        const buttons = connectorAccountButtons(account)
+        const button = buttons[Number(chosen.slice(8))]
+        if (account === undefined || accounts === undefined || button === undefined) continue
+        if (button.confirm !== undefined) {
+          const confirmed = await confirmPrompt(prompt, {
+            title: connectorText(button.confirm.title, language),
+            question: connectorText(button.confirm.body, language),
+            acceptLabel: connectorText(button.confirm.label, language),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!confirmed || signal.aborted) continue
+        }
+        try {
+          if (button.command.kind === 'start') {
+            const id = await accounts.start(account.key, button.command.operation)
+            const current = currentAccount()
+            if (current?.operation?.id === id) autoOpen(current)
+          } else if (button.command.kind === 'cancel') {
+            if (account.operation !== undefined) await accounts.cancel(account.key, account.operation.id)
+          } else {
+            const url = currentAccount()?.operation?.authorizationUrl
+            if (url !== undefined) openExternal(url)
+          }
+          diagnostic = ''
+        } catch (error) {
+          if (!signal.aborted) diagnostic = error instanceof Error ? error.message : String(error)
+        }
+        continue
+      }
+    }
+    return result
+  } finally {
+    watchAbort.abort()
+    await watchTask?.catch(() => undefined)
+    lifetime.abort()
+  }
+}
+
 async function manage(ctx: Context, invocation: CommandInvocation, signal: AbortSignal, configurationCtx?: Context): Promise<CommandResult> {
   if (invocation.rawInput.trim() !== '') return { kind: 'error', text: 'Usage: /plugins' }
   if (invocation.agent.status === 'running') return { kind: 'error', text: 'Wait for the current turn to finish before managing plugins.' }
@@ -605,6 +905,7 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
         ...(runtime === undefined ? [] : [{ label: 'Let the agent create a plugin', value: 'creator', disabled: creator === undefined || creator.broken !== undefined, description: creator === undefined ? 'Creator is unavailable in this profile.' : creator.broken ?? 'Start Creator without changing your default Agent preset.' }]),
         { label: 'Plugin entries', value: 'entries' },
         { label: 'Bundles', value: 'bundles' },
+        { label: 'Connectors', value: 'connectors', description: 'Install, enable, and connect official third-party connectors.' },
         { label: 'Discover', value: 'discover', description: 'Browse the plugin indexes this profile configures and install an entry.' },
         { label: 'Install bundle', value: 'install' },
       ], signal })
@@ -659,6 +960,8 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
       }
     } else if (action === 'bundles') {
       await browseBundles(ctx, signal, configurationCtx)
+    } else if (action === 'connectors') {
+      await browseConnectors(ctx, signal, onSuperseded)
     } else if (action === 'install') {
       const spec = await ctx.tui.prompt(askPrompt({ localize: ['title', 'question', 'actions'], title: 'Install bundle', question: 'Package name, version, Git URL, or absolute path', signal }))
       if (spec === null || spec.trim() === '' || signal.aborted) continue

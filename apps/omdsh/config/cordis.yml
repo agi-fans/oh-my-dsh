@@ -545,6 +545,18 @@
     inject:
       - credentials
 
+  # Connector accounts shared by CLI application plugins and MCP connectors.
+  # The registry is TUI-owned and has no Web or Typert dependency; concrete
+  # connector bundles remain on-demand installs under /plugins -> Connectors.
+  - id: connector-accounts
+    name: '@agi-fans/dsh-tui/connector-accounts'
+
+  - id: cli-account
+    name: '@deepseek-ai/dsh-cli-account'
+
+  - id: mcp-account
+    name: '@deepseek-ai/dsh-mcp-account'
+
   # MCP resources: the three shared list/read tools appear only for callers whose
   # scope has a connected MCP server, so a profile with no `mcp.json` pays no
   # catalog cost. Resource text enters the conversation; binary payloads stay
@@ -785,6 +797,32 @@
       subagentProvider: spawn
       maxRounds: 64
 
+  # Opt-in Forge integration (`/settings -> Plugins -> Optional features`).
+  # All four rows are host-only; the Web review panel is intentionally omitted.
+  - id: forge
+    name: '@deepseek-ai/dsh-experimental-forge'
+    disabled: true
+
+  - id: forge-github
+    name: '@deepseek-ai/dsh-experimental-forge-github'
+    disabled: true
+
+  - id: forge-gitlab
+    name: '@deepseek-ai/dsh-forge-gitlab'
+    disabled: true
+
+  - id: forge-session
+    name: '@deepseek-ai/dsh-experimental-forge-session'
+    disabled: true
+
+  # Opt-in Timeline task trees and historical reports. Reports stay off by
+  # default because they add background model calls.
+  - id: timeline
+    name: '@agi-fans/dsh-tui/timeline-runtime'
+    disabled: true
+    config:
+      reportsEnabled: false
+
   - id: tui
     name: '@agi-fans/dsh-tui'
     config:
@@ -837,6 +875,9 @@
 
   - id: tui-command-plugins
     name: '@agi-fans/dsh-tui/command-plugins'
+
+  - id: tui-command-pr
+    name: '@agi-fans/dsh-tui/command-pr'
 
   - id: tui-command-schedule
     name: '@agi-fans/dsh-tui/command-schedule'

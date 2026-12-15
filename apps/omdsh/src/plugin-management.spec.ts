@@ -55,7 +55,12 @@ try {
   assert.equal(ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'advisor'), undefined)
   const bundles = await manager.listBundles()
   assert.equal(bundles.find(row => row.name === '@agi-fans/oh-my-dsh').readOnlyReason, 'management-required')
+  assert.equal(bundles.find(row => row.name === '@deepseek-ai/dsh-timeline'), undefined, 'Timeline uses the optional feature toggle, not its upstream bundle patch')
   const plugins = await manager.listPlugins()
+  assert.ok(plugins.some(row => row.patchId === 'connector-accounts' && row.enabled === true), 'connector account registry mounted')
+  assert.ok(plugins.some(row => row.patchId === 'cli-account' && row.enabled === true), 'CLI connector account service mounted')
+  assert.ok(plugins.some(row => row.patchId === 'mcp-account' && row.enabled === true), 'MCP connector account service mounted')
+  assert.ok(plugins.some(row => row.patchId === 'timeline' && row.moduleName === '@agi-fans/dsh-tui/timeline-runtime' && row.enabled === false), 'Timeline wrapper row ships disabled')
   assert.ok(plugins.some(row => row.patchId === 'deliverable-file-references' && row.enabled === true), 'deliverable-file-references mounted')
   assert.ok(plugins.some(row => row.patchId === 'session-title-llm' && row.moduleName === '@deepseek-ai/dsh-session-title-all-prompts-llm' && row.enabled === true), 'all-prompts title provider mounted by default')
   for (const name of [
