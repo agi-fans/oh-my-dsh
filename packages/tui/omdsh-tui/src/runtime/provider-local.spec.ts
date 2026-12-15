@@ -3927,6 +3927,23 @@ describe('LocalTui (tty)', () => {
     })
   })
 
+  it('renders runtime model names verbatim in Chinese settings', async () => {
+    const term = new FakeTerminal()
+    term.columns = 100
+    const tui = new LocalTui(term, 'User', false, 'dark', async () => {})
+    try {
+      tui.applyStoredPrefs({ uiLanguage: 'zh-CN', theme: 'dark', colors: false })
+      tui.setModel('User', 'high')
+      tui.setCommands([{ name: 'model', description: 'Choose a model' }])
+      void tui.readline()
+      press(term, '/settings\r\t')
+      await flushAsyncPaste()
+      const screen = stripAnsi(term.captured)
+      expect(screen).toContain('User · high')
+      expect(screen).not.toContain('用户')
+    } finally { await tui.dispose() }
+  })
+
   it('hides the terminal cursor while the non-editable settings overlay is open', () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)

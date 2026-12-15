@@ -11,6 +11,10 @@ export function resolveUiLanguage(preference: UiLanguagePreference = 'auto', env
   return /^zh(?:[-_]|$)/iu.test(language) ? 'zh-CN' : 'en'
 }
 
+function interpolate(text: string, values: Readonly<Record<string, string | number>>): string {
+  return text.replace(/\{(\w+)\}/gu, (token, key: string) => Object.hasOwn(values, key) ? String(values[key]) : token)
+}
+
 /** Only call for product-owned copy. Unknown plugin copy remains verbatim. */
 export function uiText(language: UiLanguage, source: string, values: Readonly<Record<string, string | number>> = {}): string {
   const dictionary: Readonly<Record<string, string>> = zh
@@ -26,6 +30,12 @@ export function uiText(language: UiLanguage, source: string, values: Readonly<Re
     }
     return text
   }
-  const text = translate(source)
-  return text.replace(/\{(\w+)\}/gu, (token, key: string) => Object.hasOwn(values, key) ? String(values[key]) : token)
+  return interpolate(translate(source), values)
+}
+
+/** Translate fixed copy scoped to one surface so short words cannot match runtime data. */
+export function uiTextScoped(language: UiLanguage, scope: string, source: string, values: Readonly<Record<string, string | number>> = {}): string {
+  const key = `${scope}: ${source}`
+  const text = language === 'zh-CN' && Object.hasOwn(zh, key) ? (zh as Readonly<Record<string, string>>)[key]! : source
+  return interpolate(text, values)
 }

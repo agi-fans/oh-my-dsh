@@ -693,6 +693,37 @@ describe('session transcript boundaries', () => {
     }
   })
 
+  it('localizes label validation errors while retaining the rejected draft', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'omdsh-tree-label-error-'))
+    const f = await fixture(false, root)
+    try {
+      await f.runtime.start()
+      vi.spyOn(f.tui, 'prefs').mockReturnValue({ uiLanguage: 'zh-CN', theme: 'dark', colors: false })
+      const original = f.runtime.agent!
+      original.session.append('turn/start', { turn: 1 })
+      original.session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Important request' }] }), { surfaceOp: 'append' })
+      original.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      const long = 'x'.repeat(121)
+      const prompt = vi.spyOn(f.tui, 'prompt')
+      let step = 0
+      prompt.mockImplementation(async request => {
+        step += 1
+        if (step === 1) {
+          const turn = request.options?.find(option => option.submitLabel === '从此处编辑')
+          return `label:${turn?.value}`
+        }
+        if (step === 2) return long
+        return null
+      })
+      await f.runtime.openSessionTree(new AbortController().signal)
+      expect(prompt.mock.calls[2]![0].detail).toBe('标签最多 120 个字符。')
+      expect(prompt.mock.calls[2]![0].initialInput).toBe(long)
+    } finally {
+      await f.dispose()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('keeps recent chrome and resume completion in the active directory even when a model catalog fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'omdsh-session-directory-'))
     const f = await fixture(false, root, true)

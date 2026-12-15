@@ -68,4 +68,42 @@ describe('Session Tree projection', () => {
     expect(turnNode.preview).toContain('### 用户\n\nOriginal')
     expect(turnNode.preview).toContain('### 助手\n\nAnswer to Original')
   })
+
+  it('translates known turn outcomes and leaves unknown plugin reasons verbatim', () => {
+    const events = (kind: string): SessionEvent[] => [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Question' }] } },
+      { type: 'turn/end', data: { turn: 1, reason: { kind } } },
+    ] as unknown as SessionEvent[]
+    const expected: Record<string, string> = { completed: '已完成', aborted: '已中止', blocked: '已阻塞', error: '失败',
+      'max-tokens': '达到输出上限', interrupted: '已中断', forked: '已分叉', custom: 'custom' }
+    for (const [kind, label] of Object.entries(expected)) {
+      const nodes = buildSessionTree([{ id: 'branch', inheritedEventCount: 0, events: events(kind) }], 'branch', 'zh-CN')
+      const turnNode = nodes.find(node => node.kind === 'turn')!
+      expect(turnNode.description).toBe(label)
+      expect(turnNode.preview).toContain(`## 回合 1 · ${label}`)
+    }
+  })
+
+  it('localizes image-only placeholders while preserving literal user text', () => {
+    const image = { type: 'image', attachment: {} }
+    const events = (content: readonly unknown[]): SessionEvent[] => [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', data: { source: { kind: 'user' }, content } },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    ] as unknown as SessionEvent[]
+    const images = buildSessionTree([{ id: 'images', inheritedEventCount: 0, events: events([image, image]) }], 'images', 'zh-CN')
+    expect(images[0]?.label).toContain('对话 · 2 张图片')
+    const turnNode = images.find(node => node.kind === 'turn')!
+    expect(turnNode.label).toBe('回合 1 · 2 张图片')
+    expect(turnNode.preview).toContain('### 用户\n\n2 张图片')
+    expect(turnNode.preview).toContain('附件：2 张图片')
+    const literal = buildSessionTree([
+      { id: 'literal', inheritedEventCount: 0, events: events([{ type: 'text', text: '2 images' }]) },
+    ], 'literal', 'zh-CN')
+    expect(literal[0]?.label).toContain('对话 · 2 images')
+    const literalTurn = literal.find(node => node.kind === 'turn')!
+    expect(literalTurn.label).toBe('回合 1 · 2 images')
+    expect(literalTurn.preview).toContain('### 用户\n\n2 images')
+  })
 })

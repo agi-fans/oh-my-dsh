@@ -67,6 +67,10 @@ export interface SettingItem {
   keywords?: readonly string[]
   action?: string
   resettable?: boolean
+  /** Fields carrying runtime or plugin data; rendered verbatim instead of through the UI dictionary. */
+  rawLabel?: boolean
+  rawDescription?: boolean
+  rawValue?: boolean
 }
 
 /** Active plugin configuration available through the Settings overlay. */
@@ -82,6 +86,10 @@ export interface PluginSettingsEntry {
   fields?: readonly string[]
   summary?: string
   keywords?: readonly string[]
+  /** Fields carrying runtime or plugin data; rendered verbatim instead of through the UI dictionary. */
+  rawLabel?: boolean
+  rawDescription?: boolean
+  rawValue?: boolean
   /** Schema-derived choices and the revision actually displayed to the user. */
   inline?: {
     path: readonly string[]
@@ -871,8 +879,12 @@ export function renderSettings(
     if (selectedRow) cursorRow = lines.length
     const edge = start > 0 && row === 0 ? 'up'
       : start + visibleCount < rows.length && row === viewportHeight - 1 ? 'down' : undefined
+    const rowItem = entry.section === undefined ? item
+      : item.rawLabel === true
+        ? { ...item, label: `${item.label} · ${theme.text(entry.section)}` }
+        : { ...item, label: `${item.label} · ${entry.section}` }
     lines.push(framedRow(theme, renderSettingRow(
-      entry.section === undefined ? item : { ...item, label: `${item.label} · ${entry.section}` },
+      rowItem,
       selectedRow,
       theme,
       Math.max(1, width - 4),
@@ -881,7 +893,7 @@ export function renderSettings(
     ), width))
   }
   lines.push(divider(theme, width, selected === undefined ? undefined : theme.text(selected.behavior ?? 'Open to configure')))
-  const description = selected === undefined ? '' : theme.text(selected.description)
+  const description = selected === undefined ? '' : selected.rawDescription === true ? selected.description : theme.text(selected.description)
   const descriptionLines = wrapTextStable(description, Math.max(1, width - 8)).slice(0, descriptionRows)
   for (let row = 0; row < descriptionRows; row += 1) {
     const text = descriptionLines[row] ?? ''
@@ -919,10 +931,10 @@ function renderSettingRow(
   const displayValue = item.id === 'uiLanguage'
     ? ({ auto: 'Auto', 'zh-CN': '简体中文', en: 'English' } as Record<string, string>)[item.value] ?? item.value
     : item.id.startsWith('statusItem:') ? item.value === 'shown' ? 'on' : 'off' : item.value
-  const rawValue = theme.text(moving ? 'moving' : displayValue)
+  const rawValue = moving ? theme.text('moving') : item.rawValue === true ? displayValue : theme.text(displayValue)
   const value = selected || item.swatch === undefined ? rawValue : theme.fg(item.swatch, rawValue)
   const row: ListRow = {
-    label: theme.text(item.label),
+    label: item.rawLabel === true ? item.label : theme.text(item.label),
     ...(item.sample === undefined ? {} : { description: item.sample }),
     secondary: item.hidden === true,
     value,

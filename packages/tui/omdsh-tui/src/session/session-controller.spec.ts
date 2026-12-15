@@ -318,8 +318,20 @@ describe('conversationTurns', () => {
     ] as unknown as SessionEvent[]
 
     expect(conversationTurns(events)).toEqual([
-      { turn: 1, messageIndex: 2, branchIndex: 1, preview: 'First question', imageCount: 0 },
-      { turn: 2, messageIndex: 7, branchIndex: 5, preview: 'Second question', imageCount: 1 },
+      { turn: 1, messageIndex: 2, branchIndex: 1, preview: 'First question', imageCount: 0, imageOnly: false },
+      { turn: 2, messageIndex: 7, branchIndex: 5, preview: 'Second question', imageCount: 1, imageOnly: false },
+    ])
+  })
+
+  it('marks image-only turns as placeholder previews', () => {
+    const events = [
+      { type: 'turn/start', data: { turn: 1 } },
+      { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'image', attachment: {} }, { type: 'image', attachment: {} }] } },
+      { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    ] as unknown as SessionEvent[]
+
+    expect(conversationTurns(events)).toEqual([
+      { turn: 1, messageIndex: 1, branchIndex: 0, preview: '2 images', imageCount: 2, imageOnly: true },
     ])
   })
 

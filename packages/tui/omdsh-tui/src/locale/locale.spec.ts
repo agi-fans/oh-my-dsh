@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { resolveUiLanguage, uiText } from './index.ts'
+import { resolveUiLanguage, uiText, uiTextScoped } from './index.ts'
 import { localizePrompt } from './prompt.ts'
 import { zh } from './zh.ts'
 import { createTheme } from '../chrome/theme.ts'
@@ -23,6 +23,13 @@ describe('terminal languages', () => {
     expect(uiText('zh-CN', 'Allow {tool} once?', { tool: 'Cancel 🐳' })).toBe('允许执行一次 Cancel 🐳？')
     expect(uiText('zh-CN', 'Third-party wording')).toBe('Third-party wording')
     expect(uiText('zh-CN', 'Preferred language for replies, questions and plans. Saved in this profile; applies from the next turn.')).toBe('回复、提问和计划使用的首选语言。 保存在当前配置档案中，从下一回合生效。')
+  })
+
+  it('keeps short surface labels scoped away from runtime data', () => {
+    for (const word of ['User', 'Assistant', 'Branch', 'label', 'Shown', 'Hidden', 'Layout']) expect(uiText('zh-CN', word)).toBe(word)
+    expect(uiTextScoped('zh-CN', 'session-tree', 'User')).toBe('用户')
+    expect(uiTextScoped('en', 'session-tree', 'label')).toBe('label')
+    expect(uiTextScoped('zh-CN', 'session-tree', 'Turn {turn} · {preview}', { turn: 1, preview: 'User' })).toBe('回合 1 · User')
   })
 
   it('preserves model questions, tool details, previews and returned option values', () => {

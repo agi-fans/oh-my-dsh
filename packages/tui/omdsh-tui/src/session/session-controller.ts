@@ -37,7 +37,7 @@ import type { PermissionSelection } from '@deepseek-ai/dsh-permission-presets/ty
 import type {} from '@deepseek-ai/dsh-plan-mode'
 import type { PlanProjection } from '@deepseek-ai/dsh-plan-mode/types'
 import { isModelInvocable, isUserInvocable, type SkillSummary } from '@deepseek-ai/dsh-skill'
-import { resolveUiLanguage, uiText } from '../locale/index.ts'
+import { resolveUiLanguage, uiText, uiTextScoped } from '../locale/index.ts'
 import { BUILTIN_SLASH_COMMANDS } from '../views/autocomplete.ts'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -1454,7 +1454,7 @@ export class SessionRuntime {
     const agent = this.#requiredAgent()
     if (agent.status !== 'idle') return
     const language = resolveUiLanguage(this.#tui.prefs?.().uiLanguage)
-    const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
+    const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiTextScoped(language, 'session-tree', text, values)
     const persistence = this.#ctx.get('sessionPersistence')
     const snapshots = persistence === undefined ? [] : await persistence.list({ signal })
     const candidates = snapshots.filter(item => item.header.origin === undefined
@@ -1556,7 +1556,7 @@ export class SessionRuntime {
           signal.throwIfAborted()
           try { setSessionLabel(this.#libraryPath, id, label); break }
           catch (failure) {
-            error = failure instanceof Error ? failure.message : String(failure)
+            error = t(failure instanceof Error ? failure.message : String(failure))
             draft = label
           }
         }

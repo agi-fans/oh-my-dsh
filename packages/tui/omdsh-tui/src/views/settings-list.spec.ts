@@ -138,7 +138,24 @@ describe('tuiSettingItems / applySettingValue', () => {
     }
   })
 
-  it('hides Advanced when no plugin exposes unclaimed fields', () => {
+    it('renders runtime values and plugin data verbatim in Simplified Chinese', () => {
+    const zh = createTheme(true, 'truecolor', 'dark', undefined, 'zh-CN')
+    const action = { id: 'command:model', label: 'Model and reasoning', description: 'Session route', value: 'User · high', values: [], action: 'model', rawValue: true }
+    const state = createSettings(prefs, action.id, agent, undefined, [], undefined, [action])
+    const frame = renderSettings(state, zh, 100, 24).lines.join('\n')
+    expect(frame).toContain('User · high')
+    expect(frame).not.toContain('用户')
+    const plugin = { id: 'third-party', label: 'Model', description: 'Current · inherited', section: 'advanced' as const,
+      rawLabel: true, rawDescription: true, rawValue: true, summary: 'Current' }
+    const pluginState = createSettings(prefs, 'plugin:third-party', undefined, undefined, [plugin])
+    const pluginFrame = renderSettings(pluginState, zh, 120, 24).lines.join('\n')
+    expect(pluginFrame).toContain('Model')
+    expect(pluginFrame).toContain('Current · inherited')
+    expect(pluginFrame).not.toContain('模型')
+    expect(pluginFrame).not.toContain('当前')
+  })
+
+it('hides Advanced when no plugin exposes unclaimed fields', () => {
     const state = createSettings(prefs, 'theme', agent, defaultFeatureStates(), [])
     const rendered = renderSettings(state, createTheme(false, 'dark'), 100, 24)
     expect(rendered.lines.join('\n')).not.toContain('● Advanced')

@@ -210,12 +210,46 @@ describe('plugin configuration', () => {
     try {
       await config.resetSettingsControl(h.ctx, 'statusItem:context', undefined, new AbortController().signal, 'Context')
       expect(h.prompt.mock.calls[0]![0].detail).toBe('显示\n仅移除这些配置档案覆盖项。')
+      expect(h.notice).toHaveBeenCalledWith('已恢复继承设置。', { transient: true })
       await config.resetSettingsControl(h.ctx, 'statusReset', undefined, new AbortController().signal, 'Readable label')
       const reset = h.prompt.mock.calls[1]![0]
-      expect(reset.detail).toContain('上下文：')
+      expect(reset.title).toBe('恢复继承的设置')
+      expect(reset.detail).toContain('上下文：百分比')
       expect(reset.detail).toContain('遥测：')
       expect(reset.detail).toContain('标题栏：')
       expect(reset.detail).toContain('仅移除这些配置档案覆盖项。')
+      await config.resetSettingsControl(h.ctx, 'theme', undefined, new AbortController().signal, 'Readable label')
+      expect(h.prompt.mock.calls[2]![0].detail).toContain('Readable label: 未设置')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('keeps runtime keys and values verbatim in advanced plugin forms', async () => {
+    const h = await harness(['0', 'set', null], 'zh-CN')
+    h.section.ns = 'third-party'
+    h.section.schema = z.object({ label: z.union(['User', 'Branch']), other: z.string() }).toJSON()
+    h.section.value = { label: 'User', other: 'Branch' }
+    h.section.base = { label: 'Branch', other: 'Branch' }
+    h.section.user = { label: 'User' }
+    try {
+      await config.editPluginSettings(h.ctx, 'third-party', new AbortController().signal)
+      const selection = h.prompt.mock.calls[0]![0]
+      expect(selection.title).toBe('third-party')
+      expect(selection.localize).toBeUndefined()
+      expect(selection.options?.map(option => option.label)).toEqual(['label', 'other'])
+      expect(selection.options?.[0]?.description).toContain('User · 配置档案覆盖')
+      expect(selection.options?.[0]?.description).not.toContain('用户')
+      expect(selection.options?.[1]?.description).toContain('Branch · 继承')
+      expect(selection.options?.[1]?.description).not.toContain('分支')
+      const actionPrompt = h.prompt.mock.calls[1]![0]
+      expect(actionPrompt.title).toBe('label')
+      expect(actionPrompt.detail).toContain('当前：User')
+      expect(actionPrompt.detail).toContain('继承：Branch')
+      expect(actionPrompt.detail).not.toContain('用户')
+      expect(actionPrompt.detail).not.toContain('分支')
+      expect(actionPrompt.options?.map(option => option.label)).toEqual(['设置值', '恢复继承'])
+      const valuePrompt = h.prompt.mock.calls[2]![0]
+      expect(valuePrompt.title).toBe('label')
+      expect(valuePrompt.options?.map(option => option.label)).toEqual(['User', 'Branch'])
     } finally { await h.ctx.fiber.dispose() }
   })
 

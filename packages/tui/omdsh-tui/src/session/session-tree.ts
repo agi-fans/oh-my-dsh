@@ -1,7 +1,9 @@
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { blocksText } from './content-text.ts'
-import { conversationTurns } from './conversation-turns.ts'
-import { uiText, type UiLanguage } from '../locale/index.ts'
+import { conversationTurns, type ConversationTurn } from './conversation-turns.ts'
+import { uiTextScoped, type UiLanguage } from '../locale/index.ts'
+
+const KNOWN_OUTCOMES = new Set(['completed', 'aborted', 'blocked', 'error', 'max-tokens', 'interrupted', 'forked', 'unfinished'])
 
 export interface SessionTreeBranch {
   id: string
@@ -59,7 +61,9 @@ export function sessionTreeFamily(branches: readonly Pick<SessionTreeBranch, 'id
 
 /** Project immutable Harness fork prefixes into Turn nodes without repeating inherited turns. */
 export function buildSessionTree(branches: readonly SessionTreeBranch[], currentId: string, language: UiLanguage = 'en'): SessionTreeNode[] {
-  const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
+  const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiTextScoped(language, 'session-tree', text, values)
+  const previewOf = (turn: Pick<ConversationTurn, 'preview' | 'imageOnly' | 'imageCount'>): string =>
+    turn.imageOnly ? (turn.imageCount === 1 ? t('Image') : t('{count} images', { count: turn.imageCount })) : turn.preview
   const family = sessionTreeFamily(branches, currentId)
   const byId = new Map(branches.filter(branch => family.has(branch.id)).map(branch => [branch.id, branch]))
   const nodes: SessionTreeNode[] = []
@@ -75,7 +79,8 @@ export function buildSessionTree(branches: readonly SessionTreeBranch[], current
     const branchId = `session:${branch.id}`
     const turns = conversationTurns(branch.events)
     const own = turns.filter(turn => turn.messageIndex >= cut)
-    const title = branch.title ?? own[0]?.preview ?? turns[0]?.preview ?? t('Empty conversation')
+    const title = branch.title ?? (own[0] === undefined ? undefined : previewOf(own[0]))
+      ?? (turns[0] === undefined ? undefined : previewOf(turns[0])) ?? t('Empty conversation')
     const current = branch.id === currentId
     const branchPoint = parent === undefined ? undefined
       : cut <= parent.events.length ? inherited.at(-1)?.id ?? `session:${parent.id}` : `session:${parent.id}`
@@ -99,14 +104,15 @@ export function buildSessionTree(branches: readonly SessionTreeBranch[], current
         ? [blocksText(event.data.message.content)] : []).filter(text => text !== '')
       const end = tail.find(event => event.type === 'turn/end' && event.data.turn === turn.turn)
       const outcome = end?.type === 'turn/end' ? end.data.reason.kind : 'unfinished'
-      const outcomeLabel = t(outcome)
-      const content = message.type === 'user/message' ? blocksText(message.data.content) : turn.preview
+      const outcomeLabel = KNOWN_OUTCOMES.has(outcome) ? t(outcome) : outcome
+      const previewText = previewOf(turn)
+      const content = message.type === 'user/message' ? blocksText(message.data.content) : previewText
       const fileCount = message.type === 'user/message' ? message.data.content.filter(block => block.type === 'file').length : 0
       const attachments = [turn.imageCount > 0 ? t('{count} images', { count: turn.imageCount }) : '', fileCount > 0 ? t('{count} files', { count: fileCount }) : ''].filter(Boolean).join(' · ')
       nodes.push({
         id, parentId: previous, sessionId: branch.id, kind: 'turn', messageIndex: turn.messageIndex, turn: turn.turn,
-        label: t('Turn {turn} · {preview}', { turn: turn.turn, preview: turn.preview }), description: outcomeLabel, current: false,
-        preview: `## ${t('Turn {turn} · {outcome}', { turn: turn.turn, outcome: outcomeLabel })}\n\n### ${t('User')}\n\n${content || turn.preview}${attachments === '' ? '' : `\n\n${t('Attachments: {attachments}', { attachments })}`}\n\n### ${t('Assistant')}\n\n${replies.at(-1) ?? t('No final reply recorded.')}`,
+        label: t('Turn {turn} · {preview}', { turn: turn.turn, preview: previewText }), description: outcomeLabel, current: false,
+        preview: `## ${t('Turn {turn} · {outcome}', { turn: turn.turn, outcome: outcomeLabel })}\n\n### ${t('User')}\n\n${content || previewText}${attachments === '' ? '' : `\n\n${t('Attachments: {attachments}', { attachments })}`}\n\n### ${t('Assistant')}\n\n${replies.at(-1) ?? t('No final reply recorded.')}`,
         previewFormat: 'markdown' as const,
       })
       positions.push({ at: turn.branchIndex, id })

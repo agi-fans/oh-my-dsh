@@ -13,6 +13,8 @@ export interface ConversationTurn {
   preview: string
   /** Number of image blocks in the selected message. */
   imageCount: number
+  /** True when the message has no text and the preview is an image-count placeholder. */
+  imageOnly: boolean
 }
 
 /** Find direct human messages whose preceding log prefix is safe to seed into a fork. */
@@ -39,6 +41,7 @@ export function conversationTurns(events: readonly SessionEvent[]): Conversation
       branchIndex: open.branchIndex,
       preview: text === '' ? (imageCount === 1 ? 'Image' : `${imageCount} images`) : text,
       imageCount,
+      imageOnly: text === '',
     })
   }
   return turns
