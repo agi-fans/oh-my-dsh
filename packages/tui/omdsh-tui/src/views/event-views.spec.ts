@@ -2520,6 +2520,41 @@ describe('whether a list takes the screen', () => {
     expect(drawn.text).toContain('last words of the session')
   })
 
+  it.each([[80, 24], [60, 20]])('keeps a five-row summary settings card usable at %sx%s', (width, height) => {
+    const request: TuiPrompt = {
+      title: 'Computer use', question: '', allowCustom: false,
+      summary: [
+        { label: 'Status', value: 'Enabled', tone: 'success' },
+        { label: 'System mouse and keyboard', value: 'Blocked (default)', tone: 'muted' },
+        { label: 'Accessibility', value: 'Not granted', tone: 'warning' },
+        { label: 'Screen Recording', value: 'Allowed', tone: 'success' },
+        { label: 'Helper application', value: 'DSH Computer Use.app' },
+      ],
+      detail: 'Restart the helper after changing Screen Recording.',
+      options: [
+        { label: 'Request Accessibility permission', value: 'req', group: 'System permissions' },
+        { label: 'Open Accessibility settings', value: 'open', group: 'System permissions' },
+        { label: 'Open Screen Recording settings', value: 'screen', group: 'System permissions' },
+        { label: 'System mouse and keyboard', value: 'input', group: 'Access control', badge: { label: 'Blocked', tone: 'muted' } },
+        { label: 'Saved application permissions', value: 'apps', group: 'Access control', badge: { label: 'None', tone: 'muted' } },
+        { label: 'Refresh status', value: 'refresh', group: 'Access control' },
+        { label: 'Disable Computer use', value: 'toggle', group: 'Enable / disable', tone: 'danger', badge: { label: 'Unload tools', tone: 'error' } },
+        { label: 'Back', value: 'back', tone: 'muted' },
+      ],
+    }
+    const drawn = renderView(initialTranscript(), {
+      width, height, model: 'm', input: '', inputCursor: 0, colors: false, appName: 'omdsh',
+      promptSelector: { request, selected: 0, checked: new Set() },
+    })
+    expect(drawn.lines).toHaveLength(height)
+    expect(drawn.lines.every(line => visibleWidth(line) <= width)).toBe(true)
+    const text = drawn.lines.map(stripAnsi).join('\n')
+    expect(text).toContain('Status')
+    expect(text).toContain('System permissions')
+    const visibleOptions = request.options!.filter(option => text.includes(option.label))
+    expect(visibleOptions.length).toBeGreaterThanOrEqual(3)
+  })
+
   it('says why the list is empty and what to press instead', () => {
     // Demoting a list must not drop the sentence that explains the empty state.
     const drawn = frame({ presentation: 'card', options: [], emptyText: 'No archived sessions. Alt+V shows archived sessions.' })

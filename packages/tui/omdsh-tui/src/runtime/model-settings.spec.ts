@@ -256,7 +256,7 @@ describe('Models provider management', () => {
   it('refuses a stale draft without overwriting an external edit or its credential', async () => {
     const h = harness(['relay', 'key', 'sk-test', () => { h.replace({ revision: 8 }); return 'apply' }, request => {
       expect(request.detail).toContain('Load the latest settings')
-      expect(request.options?.find(row => row.value === 'key')?.description).toBe('New key ready to save')
+      expect(request.options?.find(row => row.value === 'key')?.badge?.label).toBe('New key ready to save')
       return 'cancel'
     }, null])
     try {
@@ -335,7 +335,7 @@ describe('Models provider management', () => {
   it('retains all edits after a rejected settings save and stores the key only after a successful retry', async () => {
     const h = harness(['relay', 'baseURL', 'https://changed.example/v1', 'key', 'sk-test', 'apply', request => {
       expect(request.detail).toContain('Host rejected the configuration')
-      expect(request.options?.find(row => row.value === 'baseURL')?.description).toBe('https://changed.example/v1')
+      expect(request.options?.find(row => row.value === 'baseURL')?.badge?.label).toBe('https://changed.example/v1')
       expect(h.set).not.toHaveBeenCalled()
       return 'apply'
     }, null])
@@ -444,7 +444,7 @@ it('requires a new credential draft after its reference changes during rebase', 
     return 'apply'
   }, 'reload', request => {
     expect(request.detail).toContain('credential reference changed')
-    expect(request.options?.find(row => row.value === 'key')?.description).not.toBe('New key ready to save')
+    expect(request.options?.find(row => row.value === 'key')?.badge?.label).not.toBe('New key ready to save')
     return 'cancel'
   }, null])
   try { await openModelSettings(h.ctx, h.signal); expect(h.set).not.toHaveBeenCalled() }

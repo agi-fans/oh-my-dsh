@@ -148,3 +148,20 @@ describe('renderListCounter', () => {
 function labelOf(line: string): string {
   return line.slice(LIST_CURSOR_CELLS).trimStart().split(/\s+/u)[0] ?? ''
 }
+
+
+describe('semantic row tones', () => {
+  it('paints valueTone once and keeps error values visible on the selected row', () => {
+    const value = renderListRow({ label: 'Disable Computer use', value: 'Unload tools', valueTone: 'error', tone: 'danger' }, color, 60, { selected: true })
+    expect(stripAnsi(value)).toContain('Disable Computer use')
+    expect(stripAnsi(value)).toContain('Unload tools')
+    expect(value).toContain(color.fg('error', 'Unload tools'))
+    expect(value).toContain(color.fg('error', 'Disable Computer use'))
+    const warning = renderListRow({ label: 'Server', value: 'Failed', valueTone: 'warning' }, color, 60, { selected: true })
+    expect(warning).toContain(color.fg('warning', 'Failed'))
+    const success = renderListRow({ label: 'Server', value: 'Connected', valueTone: 'success' }, color, 60, { selected: true })
+    expect(success).toContain(color.fg('accent', 'Connected'))
+    const muted = renderListRow({ label: 'Back', tone: 'muted' }, color, 40, { selected: false })
+    expect(muted).toContain(color.fg('muted', 'Back'))
+  })
+})

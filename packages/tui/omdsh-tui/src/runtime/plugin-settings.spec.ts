@@ -255,10 +255,10 @@ describe('plugin configuration', () => {
       expect(selection.title).toBe('third-party')
       expect(selection.localize).toBeUndefined()
       expect(selection.options?.map(option => option.label)).toEqual(['label', 'other'])
-      expect(selection.options?.[0]?.description).toContain('User · 配置档案覆盖')
-      expect(selection.options?.[0]?.description).not.toContain('用户')
-      expect(selection.options?.[1]?.description).toContain('Branch · 继承')
-      expect(selection.options?.[1]?.description).not.toContain('分支')
+      expect(selection.options?.[0]?.badge?.label).toContain('User · 配置档案覆盖')
+      expect(selection.options?.[0]?.badge?.label).not.toContain('用户')
+      expect(selection.options?.[1]?.badge?.label).toContain('Branch · 继承')
+      expect(selection.options?.[1]?.badge?.label).not.toContain('分支')
       const actionPrompt = h.prompt.mock.calls[1]![0]
       expect(actionPrompt.title).toBe('label')
       expect(actionPrompt.detail).toContain('当前：User')
@@ -309,8 +309,8 @@ describe('plugin configuration', () => {
       expect(config.pluginSettingsEntries(h.ctx).find(entry => entry.id === 'integration:codex')).toMatchObject({ label: 'Codex', section: 'integrations' })
       await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
       expect(setBundleEnabled).toHaveBeenCalledWith(row.name, true)
-      expect(h.prompt.mock.calls[0]![0].question).toBe('Disabled')
-      expect(h.prompt.mock.calls[1]![0].question).toBe('Enabled')
+      expect(h.prompt.mock.calls[0]![0].summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Disabled', tone: 'muted' }))
+      expect(h.prompt.mock.calls[1]![0].summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Enabled', tone: 'success' }))
       expect(listBundles).toHaveBeenCalledTimes(2)
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -379,7 +379,7 @@ describe('plugin configuration', () => {
       expect(h.prompt.mock.calls[1]![0].detail).toContain('| Profile | Enabled |')
       h.prompt.mockClear().mockResolvedValueOnce('guide').mockResolvedValueOnce(null).mockResolvedValueOnce(null)
       await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
-      expect(h.prompt.mock.calls[0]![0].detail).toContain('Bundled runtime')
+      expect(h.prompt.mock.calls[0]![0].summary).toContainEqual(expect.objectContaining({ label: 'Runtime', value: 'Bundled runtime · Codex' }))
       expect(h.prompt.mock.calls[0]![0].detail).not.toContain('scrubbed')
       expect(h.prompt.mock.calls[1]![0]).toMatchObject({ presentation: 'document', title: 'Codex · Usage notes' })
       expect(h.prompt.mock.calls[1]![0].detail).toContain('scrubbed')
@@ -405,7 +405,7 @@ describe('plugin configuration', () => {
     h.describe.mockReturnValue([h.section])
     expect(config.pluginSettingsEntries(h.ctx)[0]).toMatchObject({ id: 'advanced:third-party', section: 'advanced' })
     await config.editPluginSettings(h.ctx, 'third-party', new AbortController().signal)
-    expect(h.prompt.mock.calls[0]![0].options![0]!.description).toContain('Maximum wait in seconds')
+    expect(h.prompt.mock.calls[0]![0].options![0]!.preview).toContain('Maximum wait in seconds')
     await h.ctx.fiber.dispose()
   })
 
@@ -537,7 +537,7 @@ describe('plugin configuration', () => {
     h.ctx.provide('pluginManager', { listBundles: async () => [row] } as never)
     try {
       await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
-      expect(h.prompt.mock.calls[0]![0].options).toContainEqual({ label: 'Model', value: 'field:model' })
+      expect(h.prompt.mock.calls[0]![0].options).toContainEqual(expect.objectContaining({ label: 'Model', value: 'field:model' }))
       expect(h.prompt.mock.calls[1]![0]).toMatchObject({ title: 'Model', question: 'Enter a value', initialInput: 'old-model' })
       expect(h.mutate).toHaveBeenCalledWith('subagent-codex', [{ op: 'set', path: ['model'], value: 'new-model' }], 7)
     } finally { await h.ctx.fiber.dispose() }
@@ -547,7 +547,7 @@ describe('plugin configuration', () => {
     const h = await harness(['0', 'reset', null])
     await config.editPluginSettings(h.ctx, 'web-search-deepseek', new AbortController().signal)
     expect(h.mutate).toHaveBeenCalledWith('web-search-deepseek', [{ op: 'unset', path: ['timeout'] }], 7)
-    expect(h.prompt.mock.calls[0]![0].options![0]!.description).toContain('profile override')
+    expect(h.prompt.mock.calls[0]![0].options![0]!.badge?.label).toContain('profile override')
     await h.ctx.fiber.dispose()
   })
 
@@ -581,7 +581,7 @@ describe('plugin configuration', () => {
     Object.assign(h.section.value, { apiKeyEnv: 'SHARED_KEY' })
     Object.assign(h.section.user, { apiKeyEnv: 'SHARED_KEY' })
     await config.editPluginSettings(h.ctx, 'web-search-deepseek', new AbortController().signal)
-    expect(h.prompt.mock.calls[0]![0].options![3]!.description).toBe('secret · credential reference configured · profile override')
+    expect(h.prompt.mock.calls[0]![0].options![3]!.badge?.label).toBe('secret · credential reference configured · profile override')
     expect(h.mutate).toHaveBeenCalledWith('web-search-deepseek', [
       { op: 'unset', path: ['apiKey'] },
       { op: 'unset', path: ['apiKeyEnv'] },

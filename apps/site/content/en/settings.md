@@ -10,6 +10,7 @@ Run `/settings` (alias `/set`) to open the bottom-docked settings panel right ab
 - Press **`/`** (or start typing) to search across every tab; `Esc` clears search and then closes settings.
 - Press **`Ctrl+R`** on any item to restore its inherited default.
 - Appearance and status-line changes **apply and save immediately**, displaying a brief confirmation on the panel footer without cluttering the transcript. Multi-field forms (Shell, Subagents, Model providers, Web search/fetch) stage changes as a draft until you choose **`Apply`**.
+- Secondary settings pages share one hierarchy: a key-value status summary with semantic glyphs and colors at the top, grouped actions with right-aligned state badges, and a muted explanation for the selected row at the bottom. Status stays readable under `NO_COLOR` through text and glyphs.
 
 ## Five high-impact adjustments
 

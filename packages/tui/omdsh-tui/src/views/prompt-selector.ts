@@ -3,13 +3,13 @@
 import type { Frame } from '../chrome/renderer.ts'
 import { uiText, type UiLanguage } from '../locale/index.ts'
 import { imageSize, type ImageProtocol } from '../chrome/terminal-images.ts'
-import type { TuiDocumentPosition, TuiPrompt } from '../definition.ts'
+import type { PromptSummaryRow, TuiDocumentPosition, TuiPrompt } from '../definition.ts'
 import { documentLayout, documentMatches, documentModel, documentPosition, documentStart } from './document-reader.ts'
 import { promptTreeRows } from './prompt-tree.ts'
 import { rankSearchResults } from '../input/fuzzy-search.ts'
 import { renderEditor, renderFramedBlock } from '../chrome/box.ts'
 import { renderMarkdown } from '../chrome/markdown.ts'
-import { BOX, SYMBOL, type Theme } from '../chrome/theme.ts'
+import { BOX, SYMBOL, type Theme, type ThemeColor } from '../chrome/theme.ts'
 import { expandTabs, padToWidth, sliceCells, stripAnsi, truncateToWidth, visibleWidth, wrapTextStable } from '../chrome/width.ts'
 import { formatHotkeyKeys, formatOverlayHint, type HotkeyRow } from './hotkey-format.ts'
 import { renderListRow, type ListRow } from './list-view.ts'
@@ -293,8 +293,14 @@ function optionRow(
   // The multi-select marker is part of the label so the shared row keeps one
   // cursor cell and one description gap for every prompt, checked or not.
   if (option.disabled === true) {
-    // Same reason as the tree: focusable, dimmed, and not a value.
-    const row: ListRow = { label: option.label, ...(option.description === undefined ? {} : { description: option.description }), secondary: true }
+    // Same reason as the tree: focusable, dimmed, and not a value. Keep the
+    // badge so a read-only or locked page still shows its current value.
+    const row: ListRow = {
+      label: option.label,
+      ...(option.description === undefined ? {} : { description: option.description }),
+      ...(option.badge?.label === undefined ? {} : { value: option.badge.label, valueTone: option.badge.tone ?? 'muted' }),
+      secondary: true,
+    }
     return renderListRow(row, theme, Math.max(1, width), { selected: index === state.selected })
   }
   const checked = state.checked.has(identity)
@@ -305,8 +311,10 @@ function optionRow(
     label: marker + option.label,
     ...(option.description === undefined ? {} : { description: option.description }),
     // A badge is part of what the row says — a session's status, a command's
-    // kind. The paged list drew it, so the card must draw it too.
-    ...(option.badge?.label === undefined ? {} : { value: theme.fg(option.badge.tone ?? 'muted', option.badge.label) }),
+    // kind. The paged list drew it, so the card must draw it too. Keep the
+    // label plain and let the shared row apply the tone once.
+    ...(option.badge?.label === undefined ? {} : { value: option.badge.label, valueTone: option.badge.tone ?? 'muted' }),
+    ...(option.tone === 'danger' ? { tone: 'danger' as const } : option.tone === 'muted' ? { tone: 'muted' as const } : {}),
   }
   return renderListRow(row, theme, Math.max(1, width), { selected: index === state.selected })
 }
@@ -697,6 +705,34 @@ function quote(text: string): string {
   return `“${text}”`
 }
 
+const SUMMARY_TONE: Record<NonNullable<PromptSummaryRow['tone']>, { color?: ThemeColor; glyph?: string }> = {
+  default: {},
+  success: { color: 'success', glyph: SYMBOL.success },
+  warning: { color: 'warning', glyph: SYMBOL.warning },
+  error: { color: 'error', glyph: SYMBOL.error },
+  muted: { color: 'muted', glyph: SYMBOL.pending },
+}
+
+function renderSummaryLines(rows: readonly PromptSummaryRow[], theme: Theme, width: number): string[] {
+  if (rows.length === 0 || width <= 0) return []
+  const keyWidth = Math.min(Math.max(1, Math.floor(width * 0.38)), Math.max(...rows.map(row => visibleWidth(row.label))))
+  const lines: string[] = []
+  for (const row of rows) {
+    const tone = SUMMARY_TONE[row.tone ?? 'default']
+    const valueBody = tone.glyph === undefined ? row.value : `${tone.glyph} ${row.value}`
+    const colored = tone.color === undefined ? valueBody : theme.fg(tone.color, valueBody)
+    if (width >= 36) {
+      const label = padToWidth(theme.fg('muted', truncateToWidth(row.label, keyWidth)), keyWidth)
+      const line = label + '  ' + colored
+      if (visibleWidth(line) <= width) { lines.push(line); continue }
+    }
+    const fallback = `${row.label}: ${valueBody}`
+    const wrapped = wrapTextStable(fallback, width)
+    for (const part of wrapped) lines.push(tone.color === undefined ? part : theme.fg(tone.color, part))
+  }
+  return lines
+}
+
 /** Render the prompt card and its answer editor as one bottom-of-screen overlay. */
 export function renderPromptSelector(
   state: PromptSelectorState,
@@ -710,10 +746,26 @@ export function renderPromptSelector(
   const options = filteredPromptOptions(state.request, input, state.collapsed)
   const filtering = input !== ''
   const contentWidth = Math.max(1, width - 4)
-  const body = [state.request.question]
+  const finiteHeight = Number.isFinite(maxHeight)
+  const hasGroups = options.some(option => option.group !== undefined && option.group !== '')
+  const complexCard = (state.request.summary?.length ?? 0) > 0 || hasGroups
+  const tight = finiteHeight && complexCard && maxHeight <= 16
+  const compact = finiteHeight && complexCard && maxHeight < 20
+  let summaryLines = renderSummaryLines(state.request.summary ?? [], theme, contentWidth)
+  const summaryLimit = finiteHeight ? Math.max(2, tight ? Math.min(3, maxHeight - 9) : Math.min(6, maxHeight - 11)) : Number.POSITIVE_INFINITY
+  let hiddenSummaryLines: string[] = []
+  if (summaryLines.length > summaryLimit) {
+    const shown = summaryLines.slice(0, Math.max(1, summaryLimit - 1))
+    hiddenSummaryLines = summaryLines.slice(shown.length)
+    summaryLines = [...shown, theme.fg('dim', `  … ${hiddenSummaryLines.length} more`)]
+  }
+  const summaryRows = summaryLines.reduce((count, line) => count + wrapTextStable(expandTabs(line, 8, 2), contentWidth).length, 0)
+  const bodyStart = summaryLines.length > 0 ? 2 + summaryRows : 1
+  const question = state.request.question
+  const body = question === '' ? [] : [theme.bold(question)]
   const choices: NonNullable<PromptSelectorFrame['choices']>[number][] = []
   const actions: NonNullable<PromptSelectorFrame['actions']>[number][] = []
-  const bodyRow = () => 1 + body.reduce((count, line) => count + wrapTextStable(expandTabs(line, 8, 2), contentWidth).length, 0)
+  const bodyRow = () => bodyStart + body.reduce((count, line) => count + wrapTextStable(expandTabs(line, 8, 2), contentWidth).length, 0)
   if (state.request.wait !== undefined) {
     const remaining = Math.max(0, Math.ceil((state.request.wait.deadline - Date.now()) / 1_000))
     body.push(theme.fg('dim', state.waitHeld === true
@@ -721,13 +773,27 @@ export function renderPromptSelector(
       : theme.text('Continues in {seconds}s · {key} take time', { seconds: remaining, key: formatHotkeyKeys(HOTKEY_TAKE_TIME) })))
   }
   const detail = state.request.detail ?? ''
+  const detailTextLines = detail === '' ? []
+    : wrapTextStable(expandTabs(detail, 8, 2), contentWidth).map(line => theme.fg('muted', line))
+  const scrollableDetailLines: string[] = hiddenSummaryLines.length === 0 ? detailTextLines
+    : detailTextLines.length === 0 ? [...hiddenSummaryLines]
+      : [...hiddenSummaryLines, '', ...detailTextLines]
   const detailIndex = body.length
   const detailRow = bodyRow()
   if (options.length > 0) {
     const { start, end } = promptSelectorVisibleRange(options.length, state.selected, maxVisible)
-    body.push('')
+    if (!compact && body.length > 0) body.push('')
+    let previousGroup: string | undefined
     for (let index = start; index < end; index++) {
       const option = options[index]!
+      const group = option.group?.trim()
+      if (group !== undefined && group !== '' && (index === start || group !== previousGroup)) {
+        if (!compact && index > start && previousGroup !== undefined) body.push('')
+        body.push(theme.fg('dim', `  ─ ${group}`))
+      } else if ((group === undefined || group === '') && previousGroup !== undefined && !compact) {
+        body.push('')
+      }
+      previousGroup = group === undefined || group === '' ? undefined : group
       choices.push({ row: bodyRow(), column: 2, width: contentWidth, index, value: option.value ?? option.label })
       body.push(optionRow(option, index, state, theme, contentWidth, (state.request.options ?? []).indexOf(option)))
     }
@@ -735,17 +801,19 @@ export function renderPromptSelector(
       body.push(theme.fg('dim', `  ${state.selected + 1}/${options.length} · ${theme.text('scroll for more')}`))
     }
     // The paged list draws the selected row's preview beside the rows; the card
-    // gives it three lines underneath, so demoting a previewed list keeps the
-    // content it was being browsed for.
+    // gives it a few lines underneath, so demoting a previewed list keeps the
+    // content it was being browsed for. On short cards it yields its rows to
+    // the choices first.
+    const previewLimit = tight ? 0 : compact ? 1 : CARD_PREVIEW_LINES
     const preview = options[state.selected]?.preview
-    if (preview !== undefined && preview !== '') {
+    if (previewLimit > 0 && preview !== undefined && preview !== '') {
       const previewWidth = Math.max(1, contentWidth - 2)
       const wrapped = options[state.selected]?.previewFormat === 'markdown'
         ? renderMarkdown(preview, theme, previewWidth)
         : wrapTextStable(expandTabs(preview, 8, 4), previewWidth)
-      body.push('', ...wrapped.slice(0, CARD_PREVIEW_LINES).map(line => theme.fg('dim', '  ' + line)))
-      if (wrapped.length > CARD_PREVIEW_LINES) {
-        body.push(theme.fg('dim', `  … ${wrapped.length - CARD_PREVIEW_LINES} more lines`))
+      body.push(...(compact ? [] : ['']), ...wrapped.slice(0, previewLimit).map(line => theme.fg('muted', '  ' + line)))
+      if (!compact && wrapped.length > previewLimit) {
+        body.push(theme.fg('muted', `  … ${wrapped.length - previewLimit} more lines`))
       }
     }
   } else if (state.request.options !== undefined) {
@@ -798,7 +866,8 @@ export function renderPromptSelector(
   const hintRows = wrapTextStable(theme.text(hints.join(' · ')), contentWidth)
   const noticeRows = state.notice === undefined ? hintRows
     : [truncateToWidth(state.notice, contentWidth), ...Array.from({ length: hintRows.length - 1 }, () => '')]
-  body.push('', ...noticeRows.map(line => theme.fg('dim', line)))
+  if (!compact && body.length > 0) body.push('')
+  body.push(...noticeRows.map(line => theme.fg('dim', line)))
   if (state.request.options !== undefined) {
     const buttons = [...(options.length === 0 ? [] : [{ key: 'enter', label: submit }]), ...(state.request.actions ?? []).filter(action => options.length > 0 || action.scope === 'list')]
     let line = ''
@@ -815,7 +884,7 @@ export function renderPromptSelector(
   const hasEditor = state.request.allowCustom !== false && state.request.presentation !== 'progress'
   const secret = state.request.secret === true
   const displayInput = secret ? maskPromptSecret(input) : input
-  const separateEditor = hasEditor && (options.length > 0 || detail !== '' || state.request.wait !== undefined)
+  const separateEditor = hasEditor && (options.length > 0 || detail !== '' || (state.request.summary?.length ?? 0) > 0 || state.request.wait !== undefined)
     ? renderEditor({
       width,
       input: displayInput,
@@ -825,8 +894,8 @@ export function renderPromptSelector(
     }, theme) : undefined
   let detailWindow: PromptSelectorFrame['document']
   let detailRows = 0
-  if (detail !== '') {
-    const rows = wrapTextStable(expandTabs(detail, 8, 2), contentWidth)
+  if (scrollableDetailLines.length > 0) {
+    const rows = scrollableDetailLines
     const available = maxHeight - bodyRow() - 1 - (separateEditor === undefined ? 0 : separateEditor.lines.length + 1)
     let visible = rows
     let label = ''
@@ -841,8 +910,12 @@ export function renderPromptSelector(
         preview: { row: detailRow, column: 2, height: visible.length + 1 },
       }
     }
-    body.splice(detailIndex, 0, label, ...visible)
-    detailRows = visible.length + 1
+    let insert: string[]
+    if (label !== '') insert = [label, ...visible]
+    else if (detailIndex === 0) insert = compact || options.length === 0 ? [...visible] : [...visible, '']
+    else insert = ['', ...visible]
+    body.splice(detailIndex, 0, ...insert)
+    detailRows = insert.length
     for (const choice of choices) if (choice.row >= detailRow) choice.row += detailRows
     for (const action of actions) if (action.row >= detailRow) action.row += detailRows
   }
@@ -853,7 +926,7 @@ export function renderPromptSelector(
   const card = renderFramedBlock({
     header: state.request.title,
     state: cardState,
-    lines: body,
+    ...(summaryLines.length > 0 ? { sections: [{ lines: summaryLines }, { label: '', lines: body }] } : { lines: body }),
     width,
     applyBg: false,
   }, theme)

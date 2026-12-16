@@ -14,10 +14,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Unified the settings hierarchy across `/settings` and its secondary panels: semantic status summaries with color and glyphs, grouped actions with right-aligned state badges, selected-row explanations in previews, danger/muted emphasis, and plugin summary tones in the main settings overlay.
 - Improved streaming responsiveness in long sessions by reusing the rendered transcript prefix before the active tail and caching painted sticky prompt labels.
 
 ### Fixed
 
+- Let an empty composer highlight the Timeline progress bar with `Up` and open the Timeline controls with `Enter`, while keeping `Alt+T` and bare `/timeline`.
 - Improved Simplified Chinese localization for Session Tree labels, actions, and outcomes, status-line visibility labels, restored-setting summaries and notices, plugin settings entries, and Agent preset labels while keeping model, preset, plugin, and field names verbatim; open settings now refresh immediately when the UI language changes.
 
 ## [0.33.0] - 2026-12-15

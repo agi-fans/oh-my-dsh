@@ -83,7 +83,11 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
   }
   const restore = async (): Promise<void> => {
     const choice = await ctx.tui.prompt({ ...list, title, question: 'Choose a setting to restore', detail: text('Restoring inheritance changes the draft. Apply saves it.'), initialValue: focused,
-      options: fields.map(field => ({ label: text(field.label), value: field.key, description: summary(field), preview: text(field.help) })), signal })
+      options: fields.map(field => ({
+        label: text(field.label), value: field.key,
+        badge: { label: summary(field), tone: changes.has(field.key) ? 'warning' as const : 'muted' as const },
+        preview: text(field.help),
+      })), dismissLabel: text('Back'), signal })
     const field = fields.find(field => field.key === choice)
     if (field !== undefined && !signal.aborted) { changes.set(field.key, undefined); focused = field.key; diagnostic = '' }
   }
@@ -105,10 +109,17 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
   while (!signal.aborted) {
     const writable = ctx.settings.writable
     const choice = await ctx.tui.prompt({ ...list, title, question: 'Edit the draft, then Apply to save', detail: [settingsDraftSummary(ctx, changes.size), text(diagnostic)].filter(Boolean).join('\n'), initialValue: focused,
-      options: [...fields.map(field => ({ label: text(field.label), value: field.key, description: summary(field), preview: text(field.help), disabled: !writable })),
-        { label: text('Restore inherited setting…'), value: '@restore', disabled: !writable },
-        ...(stale ? [{ label: text('Load latest and keep draft'), value: '@reload' }] : []),
-        { label: text('Apply'), value: '@apply', disabled: !writable || !changes.size }, { label: text('Cancel'), value: '@cancel' }], signal })
+      options: [
+        ...fields.map(field => ({
+          label: text(field.label), value: field.key,
+          badge: { label: summary(field), tone: changes.has(field.key) ? 'warning' as const : 'muted' as const },
+          preview: text(field.help), disabled: !writable,
+        })),
+        { label: text('Restore inherited setting…'), value: '@restore', group: text('Actions'), disabled: !writable },
+        ...(stale ? [{ label: text('Load latest and keep draft'), value: '@reload', group: text('Actions') }] : []),
+        { label: text('Apply'), value: '@apply', group: text('Actions'), submitLabel: text('Apply'), disabled: !writable || !changes.size },
+        { label: text('Cancel'), value: '@cancel', tone: 'muted' as const },
+      ], dismissLabel: text('Back'), signal })
     if (choice === null || choice === '@cancel' || signal.aborted) return
     if (!ctx.settings.writable) continue
     const field = fields.find(field => field.key === choice)

@@ -72,8 +72,8 @@ describe('Web search and fetch settings', () => {
         return null
       },
       request => {
-        expect(request.options?.find(row => row.value === 'searchBilling')?.description).toBe('DeepSeek account · Draft')
-        expect(request.options?.find(row => row.value === 'fetchBilling')?.description).toBe('Automatic · Inherited')
+        expect(request.options?.find(row => row.value === 'searchBilling')?.badge?.label).toBe('DeepSeek account · Draft')
+        expect(request.options?.find(row => row.value === 'fetchBilling')?.badge?.label).toBe('Automatic · Inherited')
         return 'apply'
       },
     ])
@@ -245,7 +245,7 @@ it('keeps the original Web draft when conflict resolution is cancelled', async (
     h.sections[1]!.revision++; h.sections[1]!.value = { count: 30 }; h.sections[1]!.user = { count: 30 }
     return 'apply'
   }, 'reload', null, request => {
-    expect(request.options?.find(row => row.value === 'count')?.description).toContain('20')
+    expect(request.options?.find(row => row.value === 'count')?.badge?.label).toContain('20')
     return 'reload'
   }, 'mine', 'apply'])
   try {

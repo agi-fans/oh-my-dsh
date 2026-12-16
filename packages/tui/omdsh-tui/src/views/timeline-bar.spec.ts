@@ -21,6 +21,17 @@ describe('Timeline bar', () => {
     expect(visibleWidth(rows[0]!)).toBeLessThanOrEqual(80)
   })
 
+  it('highlights the bar and swaps the hint to Enter open when selected', () => {
+    const rows = renderTimelineBar({
+      treeId: 'tree-1', title: 'Refactor', progress: 0.625, completed: 5, total: 8, activeTask: 'Run tests',
+    }, createTheme(true), 60, true)
+    expect(rows).toHaveLength(1)
+    expect(stripAnsi(rows[0]!)).toContain('Enter open')
+    expect(stripAnsi(rows[0]!)).not.toContain('Alt+T')
+    expect(rows[0]).toContain('\x1b[7m')
+    expect(visibleWidth(rows[0]!)).toBe(60)
+  })
+
   it('never reports 100% for unfinished work and degrades on narrow terminals', () => {
     const almost = renderTimelineBar({ treeId: 't', title: 'T', progress: 0.9999, completed: 7, total: 8 }, theme, 80)
     expect(stripAnsi(almost[0]!)).toContain('99%')

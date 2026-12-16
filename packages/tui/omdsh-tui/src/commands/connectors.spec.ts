@@ -69,7 +69,7 @@ describe('/plugins connectors', () => {
       expect(result?.result).toEqual({ kind: 'success' })
       expect(h.requests[0]?.options).toContainEqual(expect.objectContaining({ label: 'Connectors', value: 'connectors' }))
       expect(h.requests[1]?.options).toEqual(expect.arrayContaining([
-        expect.objectContaining({ label: 'Feishu', value: '@deepseek-ai/dsh-feishu', description: expect.stringContaining('Not installed') }),
+        expect.objectContaining({ label: 'Feishu', value: '@deepseek-ai/dsh-feishu', badge: expect.objectContaining({ label: expect.stringContaining('Not installed'), tone: 'muted' }) }),
       ]))
       expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.2', undefined, expect.any(AbortSignal))
       expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.2', expect.objectContaining({ saveExact: true }))

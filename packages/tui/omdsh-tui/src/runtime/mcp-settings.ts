@@ -9,7 +9,7 @@ import type {
 } from '@deepseek-ai/dsh-mcp-manager'
 import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
 import { openExternal } from '../commands/open-external.ts'
-import type { TuiPrompt } from '../definition.ts'
+import type { PromptSummaryRow, TuiPrompt } from '../definition.ts'
 import type { PluginSettingsEntry } from '../views/settings-list.ts'
 import { askPrompt, choosePrompt, confirmPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
@@ -194,27 +194,51 @@ export function parseMcpKeyValues(raw: string, kind: 'env' | 'headers'): Record<
   return result
 }
 
-function summarizeEntry(entry: Partial<McpManagedServerEntry> | undefined, t: TranslateFn): string[] {
+function entrySummaryRows(entry: Partial<McpManagedServerEntry> | undefined, t: TranslateFn): PromptSummaryRow[] {
   if (entry === undefined) return []
   if (entry.transport === 'streamable-http') {
     const headerKeys = isRecord(entry.headers) ? Object.keys(entry.headers) : []
     return [
-      `${t('Transport')}: streamable-http`,
-      ...(entry.url ? [`URL: ${entry.url}`] : []),
-      ...(headerKeys.length > 0 ? [`${t('Headers')}: ${headerKeys.join(', ')}`] : []),
+      { label: t('Transport'), value: 'streamable-http' },
+      ...(entry.url ? [{ label: 'URL', value: entry.url }] : []),
+      ...(headerKeys.length > 0 ? [{ label: t('Headers'), value: headerKeys.join(', ') }] : []),
     ]
   }
   if (entry.transport === 'stdio') {
     const args = Array.isArray(entry.args) && entry.args.length > 0 ? ` ${entry.args.join(' ')}` : ''
     const envKeys = isRecord(entry.env) ? Object.keys(entry.env) : []
     return [
-      `${t('Transport')}: stdio`,
-      ...(entry.command ? [`${t('Command')}: ${entry.command}${args}`] : []),
-      ...(entry.cwd ? [`cwd: ${entry.cwd}`] : []),
-      ...(envKeys.length > 0 ? [`env: ${envKeys.join(', ')}`] : []),
+      { label: t('Transport'), value: 'stdio' },
+      ...(entry.command ? [{ label: t('Command'), value: `${entry.command}${args}` }] : []),
+      ...(entry.cwd ? [{ label: 'cwd', value: entry.cwd }] : []),
+      ...(envKeys.length > 0 ? [{ label: 'env', value: envKeys.join(', ') }] : []),
     ]
   }
   return []
+}
+
+function statusTone(status: McpManagedServerStatus | undefined): NonNullable<PromptSummaryRow['tone']> {
+  if (status === undefined) return 'muted'
+  switch (status.state) {
+    case 'connected': return 'success'
+    case 'failed': return 'error'
+    case 'disabled': return 'muted'
+    default: return 'warning'
+  }
+}
+
+function statusBadge(status: McpManagedServerStatus | undefined, t: TranslateFn): { label: string; tone: 'success' | 'warning' | 'error' | 'muted' } {
+  if (status === undefined) return { label: t('Not loaded'), tone: 'muted' }
+  switch (status.state) {
+    case 'connected': return { label: `${t('Connected')} · ${status.toolCount}`, tone: 'success' }
+    case 'connecting': return { label: t('Connecting'), tone: 'warning' }
+    case 'reconnecting': return { label: t('Reconnecting'), tone: 'warning' }
+    case 'waiting-credentials': return { label: t('Needs credentials'), tone: 'warning' }
+    case 'waiting-authorization': return { label: t('Needs authorization'), tone: 'warning' }
+    case 'disabled': return { label: t('Disabled'), tone: 'muted' }
+    case 'closed': return { label: t('Closed'), tone: 'muted' }
+    case 'failed': return { label: t('Failed'), tone: 'error' }
+  }
 }
 
 function managerSummary(ctx: Context): string {
@@ -226,8 +250,11 @@ function managerSummary(ctx: Context): string {
 }
 
 export function mcpSettingsEntry(ctx: Context): PluginSettingsEntry[] {
-  if (ctx.get('mcpManager') === undefined && describeManager(ctx) === undefined) return []
+  const views = ctx.get('mcpManager')?.list()
+  if (views === undefined && describeManager(ctx) === undefined) return []
   const writable = ctx.get('settings')?.writable === true
+  const summaryTone = views === undefined ? 'muted' : views.length === 0 ? 'muted'
+    : views.some(view => view.status.state === 'connected') ? 'success' : 'warning'
   return [{
     id: MCP_SETTINGS_ID,
     label: 'MCP servers',
@@ -236,6 +263,7 @@ export function mcpSettingsEntry(ctx: Context): PluginSettingsEntry[] {
     fields: [],
     behavior: writable ? 'Profile · Saves immediately · Live' : 'Profile · Read only',
     summary: managerSummary(ctx),
+    summaryTone,
     keywords: ['mcp', 'servers', 'stdio', 'streamable-http', 'tools'],
     description: 'Add, enable, probe, restart, or remove live MCP servers. Static mcp.json servers continue to mount alongside them.',
   }]
@@ -295,8 +323,8 @@ export async function promptAddMcpServer(
     title: t('Add MCP server'),
     question: t('Choose transport for {name}', { name }),
     options: [
-      { label: t('Local process (stdio)'), value: 'stdio', description: t('Spawn a local command over stdin/stdout.') },
-      { label: t('Remote endpoint (Streamable HTTP)'), value: 'streamable-http', description: t('Connect to an HTTP/SSE MCP endpoint.') },
+      { label: t('Local process (stdio)'), value: 'stdio', preview: t('Spawn a local command over stdin/stdout.') },
+      { label: t('Remote endpoint (Streamable HTTP)'), value: 'streamable-http', preview: t('Connect to an HTTP/SSE MCP endpoint.') },
     ],
     signal,
   }))
@@ -656,56 +684,77 @@ export async function manageMcpServer(
     const authAttempt = view?.authorization
     const authRunning = authAttempt !== undefined && OAUTH_ACTIVE_PHASES.has(authAttempt.phase)
     const hasOAuth = entry?.oauth !== undefined || authAttempt !== undefined || view?.status.state === 'waiting-authorization'
-    const authLines = authAttempt === undefined ? [] : [
-      `${t('Authorization')}: ${t(authAttempt.phase)}${authAttempt.lastError ? ` · ${authAttempt.lastError}` : ''}`,
-      ...(authAttempt.authorizationUrl ? [authAttempt.authorizationUrl] : []),
+    const summary: PromptSummaryRow[] = [
+      { label: t('Status'), value: `${formatMcpStatus(view?.status, t)} · ${origin}`, tone: statusTone(view?.status) },
+      ...(authAttempt === undefined ? [] : [{
+        label: t('Authorization'),
+        value: `${t(authAttempt.phase)}${authAttempt.lastError ? ` · ${authAttempt.lastError}` : ''}`,
+        tone: authAttempt.phase === 'authorized' ? 'success' as const
+          : authAttempt.phase === 'failed' ? 'error' as const
+            : authAttempt.phase === 'cancelled' ? 'muted' as const : 'warning' as const,
+      }]),
+      ...(authAttempt?.authorizationUrl ? [{ label: 'URL', value: authAttempt.authorizationUrl }] : []),
+      ...entrySummaryRows(entry, t),
     ]
-
     const detail = [
-      `${t('Status')}: ${formatMcpStatus(view?.status, t)} · ${origin}`,
-      ...authLines,
-      ...summarizeEntry(entry, t),
       diagnostic,
       extraDetail?.() ?? '',
     ].filter(Boolean).join('\n\n')
 
+    const authGroup = t('Authorization')
+    const serverGroup = t('Server')
     const options: NonNullable<TuiPrompt['options']> = [
       ...(hasOAuth && manager !== undefined && authRunning && typeof manager.cancelAuthorization === 'function' ? [{
         label: t('Cancel authorization'),
         value: 'cancel-auth',
-        description: t('Withdraw the in-progress browser authorization attempt.'),
+        group: authGroup,
+        preview: t('Withdraw the in-progress browser authorization attempt.'),
       }] : []),
       ...(hasOAuth && manager !== undefined && !authRunning && typeof manager.startAuthorization === 'function' ? [{
         label: t(view?.status.state === 'waiting-authorization' ? 'Authorize in browser' : 'Re-authorize in browser'),
         value: 'authorize',
-        description: t('Start browser OAuth authorization for this MCP server.'),
+        group: authGroup,
+        preview: t('Start browser OAuth authorization for this MCP server.'),
       }] : []),
       ...(hasOAuth && manager !== undefined && !authRunning && view?.status.state !== 'waiting-authorization' && typeof manager.signOut === 'function' ? [{
         label: t('Sign out'),
         value: 'sign-out',
-        description: t('Remove the stored OAuth grant for this MCP server.'),
+        group: authGroup,
+        preview: t('Remove the stored OAuth grant for this MCP server.'),
+        tone: 'danger' as const,
       }] : []),
       ...(hasConfig && writable ? [{
         label: t(enabled ? 'Disable server' : 'Enable server'),
         value: 'toggle',
+        group: serverGroup,
+        preview: t(enabled ? 'Disable this server in the profile without removing its configuration.' : 'Enable this server in the profile.'),
+        submitLabel: t(enabled ? 'Disable' : 'Enable'),
       }] : []),
       ...(manager !== undefined && (view?.configured ?? hasConfig) ? [
-        { label: t('Probe connection'), value: 'probe', description: t('Connect once, list tools, and close without touching the live instance.') },
-        { label: t('Restart server'), value: 'restart', description: t('Reconnect from scratch with a fresh retry budget.') },
+        { label: t('Probe connection'), value: 'probe', group: serverGroup, preview: t('Connect once, list tools, and close without touching the live instance.') },
+        { label: t('Restart server'), value: 'restart', group: serverGroup, preview: t('Reconnect from scratch with a fresh retry budget.') },
       ] : []),
+      { label: t('Refresh'), value: 'refresh', group: serverGroup, preview: t('Re-read the server status and configuration.') },
       ...(hasOverride && writable ? [{
         label: t(hasInherited ? 'Restore inherited configuration' : 'Remove server'),
         value: 'unset',
+        group: serverGroup,
+        preview: hasInherited
+          ? t('Removes your profile override for "{name}" and restores the inherited server definition.', { name })
+          : t('Removes "{name}" from your profile and unmounts its tools.', { name }),
+        tone: 'danger' as const,
+        submitLabel: t(hasInherited ? 'Restore' : 'Remove'),
       }] : []),
-      { label: t('Refresh'), value: 'refresh' },
-      { label: t('Back'), value: 'back' },
+      { label: t('Back'), value: 'back', tone: 'muted' },
     ]
 
     const action = await tui.prompt({
       title: name,
       question: t('Manage MCP server'),
+      summary,
       detail,
       options,
+      dismissLabel: t('Back'),
       allowCustom: false,
       notify: false,
       ...(initialValue === undefined ? {} : { initialValue }),
@@ -824,12 +873,14 @@ export async function openMcpSettings(ctx: Context, signal: AbortSignal, resetOn
         return {
           label: name,
           value: `server:${name}`,
-          description: formatMcpStatus(view?.status, t),
+          group: t('Servers'),
+          badge: statusBadge(view?.status, t),
+          preview: formatMcpStatus(view?.status, t),
         }
       }),
-      ...(!resetOnly && writable ? [{ label: t('Add server…'), value: 'add', description: t('Configure a stdio or Streamable HTTP server.') }] : []),
-      { label: t('Refresh'), value: 'refresh' },
-      { label: t('Back'), value: 'back' },
+      ...(!resetOnly && writable ? [{ label: t('Add server…'), value: 'add', group: t('Manage'), preview: t('Configure a stdio or Streamable HTTP server.') }] : []),
+      { label: t('Refresh'), value: 'refresh', group: t('Manage'), preview: t('Re-read live server status and configuration.') },
+      { label: t('Back'), value: 'back', tone: 'muted' },
     ]
   }
 
@@ -842,6 +893,7 @@ export async function openMcpSettings(ctx: Context, signal: AbortSignal, resetOn
         refreshDocument: details,
         options: options(),
         refreshOptions: options,
+        dismissLabel: t('Back'),
         filterable: true,
         allowCustom: false,
         notify: false,

@@ -12,7 +12,7 @@
  * @module @agi-fans/dsh-tui
  */
 
-import type { Theme } from '../chrome/theme.ts'
+import type { Theme, ThemeColor } from '../chrome/theme.ts'
 import { padToWidth, truncateToWidth, visibleWidth } from '../chrome/width.ts'
 
 /** The two cells every row reserves so selection does not shift its text. */
@@ -38,7 +38,9 @@ export interface ListRow {
    * A list that mixes kinds — slash commands among file paths — needs to say so
    * without relying on the reader's eye catching a leading character.
    */
-  readonly tone?: 'accent' | 'muted'
+  readonly tone?: 'accent' | 'muted' | 'danger'
+  /** Paint a plain-text value with this semantic tone instead of nesting ANSI. */
+  readonly valueTone?: ThemeColor
 }
 
 export interface ListRowOptions {
@@ -120,12 +122,16 @@ export function renderListRow(row: ListRow, theme: Theme, width: number, options
   }
   const cursor = listCursorCell(theme, options)
   const label = options.selected
-    ? theme.bold(theme.fg('accent', row.label))
-    : row.tone === 'accent' ? theme.fg('accent', row.label)
-      : row.secondary === true ? theme.fg('dim', row.label) : row.label
+    ? theme.bold(theme.fg(row.tone === 'danger' ? 'error' : 'accent', row.label))
+    : row.tone === 'danger' ? theme.fg('error', row.label)
+      : row.tone === 'accent' ? theme.fg('accent', row.label)
+        : row.tone === 'muted' ? theme.fg('muted', row.label)
+          : row.secondary === true ? theme.fg('dim', row.label) : row.label
   const value = row.value === undefined || row.value === ''
     ? ''
-    : theme.fg(options.selected ? 'accent' : 'muted', row.value)
+    : row.valueTone === undefined
+      ? theme.fg(options.selected ? 'accent' : 'muted', row.value)
+      : theme.fg(options.selected && row.valueTone !== 'warning' && row.valueTone !== 'error' ? 'accent' : row.valueTone, row.value)
   // Reserve the status once, then fit the label and description into the
   // remaining cells. Measuring the finished left side keeps every status on
   // the same right edge, including when either side is truncated.
@@ -204,11 +210,15 @@ export function renderListRowWithValue(
   const primaryCells = Math.min(desiredLabel, available - (valueCells > 0 ? valueCells + 1 : 0))
   const labelText = truncateToWidth(row.label, primaryCells)
   const label = options.selected
-    ? theme.bold(theme.fg('accent', labelText))
-    : row.tone === 'accent' ? theme.fg('accent', labelText)
-      : row.secondary === true ? theme.fg('dim', labelText) : labelText
+    ? theme.bold(theme.fg(row.tone === 'danger' ? 'error' : 'accent', labelText))
+    : row.tone === 'danger' ? theme.fg('error', labelText)
+      : row.tone === 'accent' ? theme.fg('accent', labelText)
+        : row.tone === 'muted' ? theme.fg('muted', labelText)
+          : row.secondary === true ? theme.fg('dim', labelText) : labelText
   const primary = padToWidth(label, primaryCells)
-  const value = valueCells === 0 ? '' : theme.fg(options.selected ? 'accent' : 'muted', valueText)
+  const value = valueCells === 0 ? '' : row.valueTone === undefined
+    ? theme.fg(options.selected ? 'accent' : 'muted', valueText)
+    : theme.fg(options.selected && row.valueTone !== 'warning' && row.valueTone !== 'error' ? 'accent' : row.valueTone, valueText)
   const descriptionRoom = room - LIST_CURSOR_CELLS - primaryCells - COLUMN_GAP - valueCells
   const descriptionText = row.description === undefined || row.description === '' || descriptionRoom <= MIN_DESCRIPTION_WIDTH
     ? ''

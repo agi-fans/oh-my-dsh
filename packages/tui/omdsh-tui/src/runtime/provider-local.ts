@@ -731,6 +731,7 @@ export class LocalTui implements TuiService {
    * second stop on the way to the same transcript.
    */
   #subagentSelection: number | undefined
+  #timelineSelected = false
   #inspected: TuiInspectedSubagent | undefined
   #promptActions: NonNullable<Frame['promptActions']> = []
   #promptActionPress: (NonNullable<Frame['promptActions']>[number] & { selectedValue: string | undefined }) | undefined
@@ -1669,6 +1670,9 @@ export class LocalTui implements TuiService {
         this.#render()
       } else {
         const lines = [request.question]
+        if (request.summary !== undefined && request.summary.length > 0) {
+          lines.push('', ...request.summary.map(row => `${row.label}: ${row.value}`))
+        }
         if (request.documentSource !== undefined) lines.push('', request.documentSource.text)
         if (request.detail !== undefined && request.detail !== '') lines.push('', request.detail)
         if (request.options !== undefined && request.options.length > 0) {
@@ -2239,6 +2243,7 @@ export class LocalTui implements TuiService {
   }
 
   #openTimeline(): void {
+    this.#timelineSelected = false
     if (this.#inspected !== undefined) return
     if (this.#timelineHandler === undefined) { this.notice('Timeline is unavailable in this profile.'); return }
     if (this.#timelineAbort !== undefined) return
@@ -2591,6 +2596,7 @@ export class LocalTui implements TuiService {
     this.#draftError = false
     this.#search = null
     this.#ac = null
+    this.#timelineSelected = false
     this.#restoreDraft({ editor: { text: '', cursor: 0, pastes: [] }, images: [], files: { entries: [], next: 0 }, literal: false })
     let restoreError: unknown
     if (id !== undefined) {
@@ -2616,6 +2622,9 @@ export class LocalTui implements TuiService {
     if (this.#deferInitialRender) return
     // Rows committed to scrollback are immutable; the first real paint waits for the probe so it already uses the reported colors.
     if (this.#probeGate) return
+    if (this.#timelineSelected && (this.#prompt !== null || this.#settings !== null || this.#search !== null
+      || this.#trajectory !== null || this.#fileBrowser !== null || this.#inspected !== undefined
+      || this.#sessionControls?.timeline === undefined)) this.#timelineSelected = false
     // Multi-step settings flows transition directly between prompts without flashing Settings or the composer in between.
     if (this.#prompt === null && (this.#suspendedSettings !== null || this.#pendingSettingsRestore !== null)) return
     const width = this.#term.width()
@@ -2695,6 +2704,7 @@ export class LocalTui implements TuiService {
         ...(this.#sessionControls === undefined ? {} : { sessionControls: this.#sessionControls }),
         ...(this.#subagents === undefined ? {} : { subagents: this.#subagents }),
         ...(this.#subagentSelection === undefined ? {} : { subagentSelection: this.#subagentSelection }),
+        ...(this.#timelineSelected ? { timelineSelected: true } : {}),
         ...(this.#inspected === undefined ? {} : { inspected: this.#inspected }),
         ...(this.#trajectory === null ? {} : { trajectory: this.#trajectory }),
         ...(this.#fileBrowser === null ? {} : { fileBrowser: this.#fileBrowser.state }),
@@ -3914,6 +3924,7 @@ export class LocalTui implements TuiService {
       if (event.type === 'key' && event.id === 'escape' && this.#prompt === null) this.#abortFileReview()
       return
     }
+    if (this.#handleTimelineBar(event)) return
     // Escape is the one key that gives back exactly one layer, so it is resolved
     // here — after the overlays and the autocomplete have had their turn — and
     // not with the other actions above.
@@ -4475,6 +4486,40 @@ export class LocalTui implements TuiService {
 
   #openInspect(id: string): void {
     for (const listener of this.#inspects) listener(id)
+  }
+
+  #handleTimelineBar(event: KeyEvent): boolean {
+    const available = this.#sessionControls?.timeline !== undefined && this.#inspected === undefined
+    if (this.#timelineSelected) {
+      if (!available) { this.#timelineSelected = false; return false }
+      if (event.type === 'key' && event.id === 'enter') {
+        this.#timelineSelected = false
+        this.#render()
+        this.#openTimeline()
+        return true
+      }
+      if (event.type === 'key' && event.id === 'up' && this.#history.length > 0) {
+        this.#timelineSelected = false
+        this.#render()
+        return false
+      }
+      if (event.type === 'key' && (event.id === 'escape' || event.id === 'up' || event.id === 'down')) {
+        this.#timelineSelected = false
+        this.#render()
+        return true
+      }
+      this.#timelineSelected = false
+      this.#render()
+      return false
+    }
+    if (!available || event.type !== 'key' || event.id !== 'up') return false
+    if (this.#timelineHandler === undefined) return false
+    if (this.#editor.text !== '' || this.#images.count > 0 || this.#historyIndex !== 0 || this.#ac !== null) return false
+    if (this.#queuedSubmissions.length > 0 || this.#queueEditNewer !== null || this.#queueEditPending) return false
+    if (this.#aside !== undefined || this.#processSelection !== undefined || this.#fileReviewAbort !== undefined || this.#pasteInFlight > 0) return false
+    this.#timelineSelected = true
+    this.#render()
+    return true
   }
 
   #handleSubagentLauncher(event: KeyEvent): boolean {

@@ -46,7 +46,7 @@ description: omdsh 快捷键与鼠标操作参考：最常用的 10 个快捷键
 | `Alt+C` / `Ctrl+Alt+C` | 复制选中文本（无选区时复制整条提示）/ 复制当前行 |
 | `Cmd+Enter`（macOS）/ `Ctrl+Enter` | 繁忙时使用与 `Enter` 相反的发送方式（排队 ↔ 插话）；空闲时正常发送 |
 | `Alt+↑` | 输入框为空时，撤回最近一条排队消息到输入框修改 |
-| `Alt+Q` / `Alt+G` / `Alt+T` | 打开消息队列面板 / 长期目标面板 / Timeline 任务树面板（保留当前草稿） |
+| `Alt+Q` / `Alt+G` / `Alt+T` | 打开消息队列面板 / 长期目标面板 / Timeline 任务树面板（保留当前草稿）。Timeline 条可见且输入框为空时，按 `↑` 高亮 Timeline 条，再按 `Enter` 打开。 |
 
 > 粘贴保护（`Paste protection`）默认开启，会在终端未标记括号粘贴时防止多行粘贴被误提前发送；如影响正常打字，可在 `/settings` → **`终端` → `输入`** 中关闭。
 

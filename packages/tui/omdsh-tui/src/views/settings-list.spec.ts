@@ -13,7 +13,7 @@ import {
 import { createTheme } from '../chrome/theme.ts'
 import { defaultFeatureStates } from '../session/feature-toggles.ts'
 import type { KeyEvent } from '../input/keys.ts'
-import { visibleWidth } from '../chrome/width.ts'
+import { stripAnsi, visibleWidth } from '../chrome/width.ts'
 import { resolveStatusBarConfig, STATUS_ITEM_IDS } from '../chrome/status-config.ts'
 
 const theme = createTheme(false)
@@ -770,4 +770,22 @@ it.each(['en', 'zh-CN'] as const)('groups General, presets, plugins and Advanced
   expect(applySettingsEvent(current, key('enter'))).toEqual({ kind: 'open-command', name: 'agent' })
   const feature = createSettings(config, 'feature:workspace-changes', agent, features, plugins, undefined, actions)
   expect(applySettingsEvent(feature, key('right'))).toMatchObject({ kind: 'apply', domain: 'features' })
+})
+
+
+describe('settings panel hierarchy', () => {
+  it('paints plugin summary tones when unselected and anchors group headings', () => {
+    const entries = [
+      { id: 'cua', label: 'Computer use', description: 'Desktop control', section: 'tools' as const, fields: [], summary: 'Enabled', summaryTone: 'success' as const },
+      { id: 'mcp', label: 'MCP servers', description: 'Server status', section: 'integrations' as const, fields: [], summary: 'None configured', summaryTone: 'warning' as const },
+    ]
+    const current = createTheme(true)
+    const state = createSettings(prefs, 'plugin:mcp', undefined, undefined, entries)
+    const frame = renderSettings(state, current, 90, 24)
+    const text = frame.lines.map(stripAnsi).join('\n')
+    expect(text).toContain('─ Tools')
+    expect(text).toContain('─ Integrations')
+    const line = frame.lines.find(row => stripAnsi(row).includes('Computer use'))
+    expect(line).toContain(current.fg('success', 'Enabled'))
+  })
 })

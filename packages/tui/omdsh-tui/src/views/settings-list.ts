@@ -71,6 +71,8 @@ export interface SettingItem {
   rawLabel?: boolean
   rawDescription?: boolean
   rawValue?: boolean
+  /** Tone of the right-aligned value when the row is not selected. */
+  summaryTone?: 'success' | 'warning' | 'error' | 'muted'
   /** Search terms that are field paths or other raw data; never translated. */
   rawKeywords?: readonly string[]
 }
@@ -87,6 +89,8 @@ export interface PluginSettingsEntry {
   namespace?: string
   fields?: readonly string[]
   summary?: string
+  /** Tone of the right-aligned summary when the row is not selected. */
+  summaryTone?: 'success' | 'warning' | 'error' | 'muted'
   keywords?: readonly string[]
   /** Fields carrying runtime or plugin data; rendered verbatim instead of through the UI dictionary. */
   rawLabel?: boolean
@@ -366,6 +370,7 @@ function featureSettingItems(features: FeatureStates): SettingItem[] {
     description: `${feature.description} Saved in profile; applies live when supported.`, behavior: 'Profile · Applies after reload or restart',
     value: features[feature.id] === false ? 'off' : 'on',
     values: COLOR_VALUES,
+    summaryTone: features[feature.id] === false ? 'muted' : 'success',
   }))
 }
 
@@ -504,6 +509,7 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
       const group = entry.subgroup ?? heading
       return { ...entry, id: `plugin:${entry.id}`, value: entry.inline?.value ?? entry.summary ?? 'Configure',
         values: entry.inline?.choices.map(choice => choice.label) ?? [], resettable: (entry.fields?.length ?? 0) > 0,
+        ...(entry.summaryTone === undefined ? {} : { summaryTone: entry.summaryTone }),
         ...(group === undefined ? {} : { group }) }
     })
   const actions = (group: string): SettingItem[] => (state.actions ?? []).filter(item => item.group === group)
@@ -871,6 +877,10 @@ export function renderSettings(
     lines.push(framedRow(theme, searchText, width))
   }
   lines.push(divider(theme, width))
+  const displayedItems = matches === undefined ? sectionItems : matches.map(entry => entry.item)
+  const sampleItems = displayedItems.filter(item => item.sample !== undefined)
+  const samplePrimary = sampleItems.length === 0 ? undefined
+    : Math.max(...sampleItems.map(item => visibleWidth(item.rawLabel === true ? item.label : theme.text(item.label))))
   let cursorRow = SETTINGS_ITEM_ROW + searchRows
   for (let row = 0; row < viewportHeight; row += 1) {
     const entry = visibleItems[row]
@@ -878,7 +888,7 @@ export function renderSettings(
       lines.push(framedRow(theme, row === 0 && matches?.length === 0 ? theme.fg('muted', theme.text('No matching settings')) : '', width))
       continue
     }
-    if ('group' in entry) { lines.push(framedRow(theme, theme.fg('dim', ` ${theme.text(entry.group)}`), width)); continue }
+    if ('group' in entry) { lines.push(framedRow(theme, theme.fg('dim', truncateToWidth(` ─ ${theme.text(entry.group)}`, Math.max(1, width - 4))), width)); continue }
     const item = entry.item
     const selectedRow = entry.index === index
     if (selectedRow) cursorRow = lines.length
@@ -895,6 +905,7 @@ export function renderSettings(
       Math.max(1, width - 4),
       edge,
       false,
+      item.sample === undefined ? undefined : samplePrimary,
     ), width))
   }
   lines.push(divider(theme, width, selected === undefined ? undefined : theme.text(selected.behavior ?? 'Open to configure')))
@@ -930,6 +941,7 @@ function renderSettingRow(
   width: number,
   edge?: 'up' | 'down',
   moving = false,
+  primaryWidth?: number,
 ): string {
   // A colour value keeps its swatch tone only when the row is not selected;
   // selection has to win, or the reader cannot tell which row the cursor is on.
@@ -937,14 +949,15 @@ function renderSettingRow(
     ? ({ auto: 'Auto', 'zh-CN': '简体中文', en: 'English' } as Record<string, string>)[item.value] ?? item.value
     : item.id.startsWith('statusItem:') ? item.value === 'shown' ? 'on' : 'off' : item.value
   const rawValue = moving ? theme.text('moving') : item.rawValue === true ? displayValue : theme.text(displayValue)
-  const value = selected || item.swatch === undefined ? rawValue : theme.fg(item.swatch, rawValue)
+  const valueTone = item.summaryTone ?? (selected ? undefined : item.swatch)
   const row: ListRow = {
     label: item.rawLabel === true ? item.label : theme.text(item.label),
     ...(item.sample === undefined ? {} : { description: item.sample }),
     secondary: item.hidden === true,
-    value,
+    value: rawValue,
+    ...(valueTone === undefined ? {} : { valueTone }),
   }
-  return renderListRowWithValue(row, theme, width, visibleWidth(row.label), {
+  return renderListRowWithValue(row, theme, width, primaryWidth ?? visibleWidth(row.label), {
     selected,
     ...(edge === undefined ? {} : { edge }),
     ...(moving ? { moving } : {}),

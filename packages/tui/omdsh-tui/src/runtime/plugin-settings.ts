@@ -21,7 +21,7 @@ import { WEB_SETTINGS_FIELDS, openWebSettings, webSettingsEntry } from './web-se
 import { formatAgentPreset } from '../session/session-configuration.ts'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-permission-presets'
-import type { TuiDocumentPosition, TuiService } from '../definition.ts'
+import type { TuiDocumentPosition, TuiPrompt, TuiService } from '../definition.ts'
 import { externalAgentDiagnostic, externalAgentGuide, externalAgentSummary } from '../session/external-agents.ts'
 import { resolveUiLanguage, uiText, uiTextScoped, type UiLanguage } from '../locale/index.ts'
 import { readReference } from './reference-reader.ts'
@@ -209,7 +209,7 @@ function credentialPath(field: ConfigField, fields: ConfigField[]): string[] | u
   return field.secret && field.path.at(-1) === 'apiKey' && fields.some(item => item.path.join('.') === path.join('.')) ? path : undefined
 }
 
-function fieldDescription(section: SettingsDescriptor, field: ConfigField, fields: ConfigField[], human = false, language: UiLanguage = 'en'): string {
+function fieldSummary(section: SettingsDescriptor, field: ConfigField, fields: ConfigField[], human = false, language: UiLanguage = 'en'): string {
   const refPath = credentialPath(field, fields)
   const reference = refPath === undefined ? undefined : configValue(section.value, refPath)
   const inline = section.secrets?.find(secret => secret.path.join('.') === field.path.join('.'))?.set
@@ -218,8 +218,17 @@ function fieldDescription(section: SettingsDescriptor, field: ConfigField, field
     : field.protected ? `${scoped(language, 'protected')} · ${scoped(language, 'use /login or the owner configuration')}`
       : fieldValueLabel(field, configValue(section.value, field.path), human, language)
   const override = hasOverride(section.user, field.path) || refPath !== undefined && hasOverride(section.user, refPath)
+  return `${value} · ${override ? scoped(language, 'profile override') : scoped(language, 'inherited')}`
+}
+
+function fieldHelp(field: ConfigField): string | undefined {
   const help = field.schema.meta.description
-  return `${value} · ${override ? scoped(language, 'profile override') : scoped(language, 'inherited')}${typeof help === 'string' && help !== '' ? ` · ${help}` : ''}`
+  return typeof help === 'string' && help !== '' ? help : undefined
+}
+
+function fieldDescription(section: SettingsDescriptor, field: ConfigField, fields: ConfigField[], human = false, language: UiLanguage = 'en'): string {
+  const help = fieldHelp(field)
+  return `${fieldSummary(section, field, fields, human, language)}${help === undefined ? '' : ` · ${help}`}`
 }
 
 export function parseConfigValue(field: ConfigField, text: string): unknown {
@@ -304,7 +313,7 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
         description: `${form.effect === undefined ? '' : `${t(form.effect)} `}${field === undefined ? '' : `${fieldDescription(section, field, fields, false, language)} · `}${t(formEffect)}` }]),
       ...(advanced.length === 0 ? [] : [{ id: `advanced:${ns}`, namespace: ns, rawLabel: true, rawDescription: true, rawValue: true,
         label: String(section.ns).replace(/[-_]+/gu, ' ').replace(/^./u, first => first.toUpperCase()), section: 'advanced' as const, subgroup: form === undefined ? 'Plugin configuration' : 'Additional fields', fields: advanced,
-        behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only', summary: s('{count} fields', { count: advanced.length }), keywords: [], rawKeywords: advanced,
+        behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only', summary: s('{count} fields', { count: advanced.length }), summaryTone: 'muted' as const, keywords: [], rawKeywords: advanced,
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })
@@ -312,6 +321,7 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
     const bundle = bundles?.find(bundle => bundle.name === item.bundle)
     return { id: item.id, label: item.label, section: 'integrations' as const, subgroup: 'Agents', fields: [],
       summary: bundles === undefined ? 'Details' : bundle === undefined || bundle.availability === 'missing' ? 'Unavailable' : bundle.error !== undefined ? 'Load error' : bundle.enabled ? 'Enabled' : 'Disabled',
+      summaryTone: (bundles === undefined ? 'muted' : bundle === undefined || bundle.availability === 'missing' ? 'warning' : bundle.error !== undefined ? 'error' : bundle.enabled ? 'success' : 'muted') as 'success' | 'warning' | 'error' | 'muted',
       description: 'Provider model, permissions and profile enablement. Native login has not been checked; Installation status reports registration.' }
   }))
   return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries]
@@ -352,10 +362,22 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
       const ns = row.rows.find(item => item.moduleName === row.name)?.rowId
       const configurable = ns !== undefined && ctx.get('settings')?.describe({ redactSecrets: true }).some(section => section.ns === ns)
       const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
-      const action = await ctx.tui.prompt({ localize: true, allowCustom: false, title: native.label, question: row.enabled ? 'Enabled' : 'Disabled',
-        ...(selected === undefined ? {} : { initialValue: selected }),
-        detail: [outcome, row.error === undefined ? undefined : uiText(language, 'Load error. Open Installation status for details.'), externalAgentSummary(row.name, language)].filter(Boolean).join('\n\n'), options: [{ label: row.enabled ? 'Disable integration' : 'Enable integration', value: 'toggle' },
-          ...(configurable ? [{ label: 'Model', value: 'field:model' }, { label: 'Permissions', value: 'field:permissionMode' }] : []), ...(configurable ? [{ label: 'Restore inherited model or permissions…', value: 'restore' }] : []), { label: 'Installation status', value: 'check' }, { label: 'Usage notes', value: 'guide' }], notify: false, signal })
+      const runtimeLines = externalAgentSummary(row.name, language)?.split('\n') ?? []
+      const initialAction = selected ?? (row.enabled ? 'check' : 'toggle')
+      const action = await ctx.tui.prompt({ localize: true, allowCustom: false, title: native.label, question: '',
+        initialValue: initialAction,
+        summary: [
+          { label: 'Status', value: row.enabled ? 'Enabled' : 'Disabled', tone: row.enabled ? 'success' : 'muted' },
+          ...(runtimeLines[0] === undefined ? [] : [{ label: 'Runtime', value: runtimeLines[0], tone: 'muted' as const }]),
+        ],
+        detail: [outcome, runtimeLines[1], row.error === undefined ? undefined : uiText(language, 'Load error. Open Installation status for details.')].filter(Boolean).join('\n\n'),
+        options: [
+          { label: row.enabled ? 'Disable integration' : 'Enable integration', value: 'toggle', group: 'Enablement', ...(row.enabled ? { tone: 'danger' as const } : {}), preview: uiText(language, row.enabled ? 'Unload the native provider and withdraw its subagent tool. Saved configuration is kept.' : 'Load the native provider and expose its subagent tool without restarting.'), submitLabel: row.enabled ? 'Disable' : 'Enable' },
+          ...(configurable ? [{ label: 'Model', value: 'field:model', group: 'Configuration', preview: uiText(language, 'Choose the native model route used by delegated tasks.') }, { label: 'Permissions', value: 'field:permissionMode', group: 'Configuration', preview: uiText(language, 'Choose how the native child agent asks for or applies permissions.') }] : []),
+          ...(configurable ? [{ label: 'Restore inherited model or permissions…', value: 'restore', group: 'Configuration', preview: uiText(language, 'Remove a profile override for the model or permission mode.') }] : []),
+          { label: 'Installation status', value: 'check', group: 'Diagnostics', preview: uiText(language, 'Inspect package registration and component mount state.') },
+          { label: 'Usage notes', value: 'guide', group: 'Diagnostics', preview: uiText(language, 'Read how delegation, login, and permissions work.') },
+        ], dismissLabel: 'Back', notify: false, signal })
       if (action === null || signal.aborted) return
       selected = action
       if (action === 'toggle') {
@@ -469,17 +491,25 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
       return product === undefined ? field.path.join('.') : t(product)
     }
     const title = presentation?.label === undefined ? String(section.ns) : t(presentation.label)
-    const fieldOptions = () => fields.map((field, index) => ({
-      label: fieldLabel(field), value: String(index),
-      description: fieldDescription(section, field, fields, presentation !== undefined, language),
-    }))
+    const fieldOptions = (): NonNullable<TuiPrompt['options']> => fields.map((field, index) => {
+      const help = fieldHelp(field)
+      const refPath = credentialPath(field, fields)
+      const override = hasOverride(section.user, field.path) || refPath !== undefined && hasOverride(section.user, refPath)
+      return {
+        label: fieldLabel(field), value: String(index),
+        badge: { label: fieldSummary(section, field, fields, presentation !== undefined, language), tone: override ? 'warning' as const : 'muted' as const },
+        ...(help === undefined ? {} : { preview: help }),
+      }
+    })
     let selected = directField && !resetOnly ? '0' : await ctx.tui.prompt({ ...list, ...(currentIndex < 0 ? {} : { initialValue: String(currentIndex) }), title,
       question: t(resetOnly ? 'Choose a setting to restore' : 'Choose a setting'),
-      options: fieldOptions().concat(presentation !== undefined && !resetOnly ? [{ label: t('Restore inherited setting…'), value: 'restore', description: t('Remove a selected Profile override.') }] : []), signal })
+      options: fieldOptions().concat(presentation !== undefined && !resetOnly
+        ? [{ label: t('Restore inherited setting…'), value: 'restore', group: t('Actions'), preview: t('Remove a selected Profile override.') }]
+        : []), dismissLabel: t('Back'), signal })
     if (selected === null) break
     const restore = resetOnly || selected === 'restore'
     if (selected === 'restore') selected = await ctx.tui.prompt({ ...list, title, question: t('Choose a setting to restore'),
-      options: fieldOptions(), signal })
+      options: fieldOptions(), dismissLabel: t('Back'), signal })
     if (selected === null || signal.aborted) continue
     const field = fields[Number(selected)]
     if (field === undefined || field.protected) continue
@@ -512,8 +542,8 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
           detail: t('The current session keeps its access level.'), initialValue: catalog.defaultPreset,
           options: catalog.defaultOptions.map(option => ({
             label: t(option.name), value: option.value,
-            description: option.description === undefined ? option.value : t(option.description),
-          })), signal })
+            preview: option.description === undefined ? option.value : t(option.description),
+          })), dismissLabel: t('Back'), signal })
         if (chosen === null || signal.aborted) return
         if (!permissions.catalog().defaultOptions.some(option => option.value === chosen)) throw new Error('That default access level is unavailable.')
         await saveValue(ctx, section, field, chosen)
@@ -526,8 +556,8 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
           detail: t('Existing sessions keep their preset.'), ...(registry.defaultId === undefined ? {} : { initialValue: registry.defaultId }),
           options: presets.map(preset => ({
             label: preset.name ?? formatAgentPreset(preset.id), value: preset.id,
-            description: preset.description ?? preset.id,
-          })), signal })
+            preview: preset.description ?? preset.id,
+          })), dismissLabel: t('Back'), signal })
         if (chosen === null || signal.aborted) return
         if (!presets.some(preset => preset.id === chosen)) throw new Error('That Agent preset is unavailable.')
         await saveValue(ctx, section, field, chosen)

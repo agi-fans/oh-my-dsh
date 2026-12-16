@@ -254,8 +254,12 @@ export async function editModelCatalog(ctx: Context, options: CatalogOptions, si
   while (!signal.aborted) {
     const choice = await ctx.tui.prompt({ ...list, title: 'Model list', question: 'Edit models, then keep the list in the provider draft',
       detail: text(ctx, 'Apply in Provider settings saves the draft. Cancel discards this list edit.'), presentation: 'card', filterable: true, initialValue: selected,
-      options: [...rows.map((row, index) => ({ label: string(row.id), value: `model:${index}`, description: string(row.name) })),
-        { label: text(ctx, 'Add model'), value: '@add' }, { label: text(ctx, 'Keep list'), value: '@keep' }, { label: text(ctx, 'Cancel'), value: '@cancel' }],
+      options: [
+        ...rows.map((row, index) => ({ label: string(row.id), value: `model:${index}`, ...(string(row.name) === '' ? {} : { preview: string(row.name) }) })),
+        { label: text(ctx, 'Add model'), value: '@add', group: text(ctx, 'Actions') },
+        { label: text(ctx, 'Keep list'), value: '@keep', group: text(ctx, 'Actions') },
+        { label: text(ctx, 'Cancel'), value: '@cancel', tone: 'muted' as const },
+      ], dismissLabel: text(ctx, 'Back'),
       actions: [{ key: 'Alt+Up', label: 'Move up', valuePrefix: 'up:' }, { key: 'Alt+Down', label: 'Move down', valuePrefix: 'down:' }], signal })
     if (choice === null || choice === '@cancel') return null
     if (choice === '@keep') return changed ? rows : undefined
@@ -289,16 +293,20 @@ async function editModel(ctx: Context, original: Model, others: readonly Model[]
   while (!signal.aborted) {
     const hasCompat = (options.compatFields?.length ?? 0) > 0 || Object.keys(cleanCompat(draft.compat)).length > 0
     const choice = await ctx.tui.prompt({ ...list, title: 'Model settings', question: 'Edit this model', detail: string(draft.id),
-      options: [...fields.map(([key, label]) => ({ label: text(ctx, label), value: key, description: draft[key] === undefined ? text(ctx, 'Inherited') : String(draft[key]) })),
-        { label: text(ctx, 'Input types'), value: 'input', description: Array.isArray(draft[options.inputField]) ? (draft[options.inputField] as string[]).join(', ') : text(ctx, 'Inherited') },
-        ...(options.reasoningLevels.length ? [{ label: text(ctx, 'Reasoning levels'), value: 'reasoning', description: draft.reasoningEfforts === false ? text(ctx, 'Disabled') : Object.keys(object(draft.reasoningEfforts)).join(', ') || text(ctx, 'Inherited') }] : []),
-        ...(hasCompat ? [{ label: text(ctx, 'Compatibility overrides'), value: 'compat', description: compatSummary(ctx, draft.compat) }] : []),
-        { label: text(ctx, 'Keep model'), value: 'keep' }, { label: text(ctx, 'Delete model'), value: 'delete' }, { label: text(ctx, 'Cancel'), value: 'cancel' }], signal })
+      options: [
+        ...fields.map(([key, label]) => ({ label: text(ctx, label), value: key, group: text(ctx, 'Model'), badge: { label: draft[key] === undefined ? text(ctx, 'Inherited') : String(draft[key]), tone: 'muted' as const } })),
+        { label: text(ctx, 'Input types'), value: 'input', group: text(ctx, 'Capabilities'), badge: { label: Array.isArray(draft[options.inputField]) ? (draft[options.inputField] as string[]).join(', ') : text(ctx, 'Inherited'), tone: 'muted' as const } },
+        ...(options.reasoningLevels.length ? [{ label: text(ctx, 'Reasoning levels'), value: 'reasoning', group: text(ctx, 'Capabilities'), badge: { label: draft.reasoningEfforts === false ? text(ctx, 'Disabled') : Object.keys(object(draft.reasoningEfforts)).join(', ') || text(ctx, 'Inherited'), tone: 'muted' as const } }] : []),
+        ...(hasCompat ? [{ label: text(ctx, 'Compatibility overrides'), value: 'compat', group: text(ctx, 'Capabilities'), badge: { label: compatSummary(ctx, draft.compat), tone: 'muted' as const } }] : []),
+        { label: text(ctx, 'Keep model'), value: 'keep', group: text(ctx, 'Actions') },
+        { label: text(ctx, 'Delete model'), value: 'delete', group: text(ctx, 'Actions'), tone: 'danger' as const, submitLabel: text(ctx, 'Delete') },
+        { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },
+      ], dismissLabel: text(ctx, 'Back'), signal })
     if (choice === null || choice === 'cancel') return null
     if (choice === 'keep') return draft
     if (choice === 'delete') {
       const confirm = await ctx.tui.prompt({ ...list, title: 'Delete model', question: 'Remove this model from the draft?', detail: string(draft.id), initialValue: 'cancel',
-        options: [{ label: text(ctx, 'Cancel'), value: 'cancel' }, { label: text(ctx, 'Delete model'), value: 'delete' }], signal })
+        options: [{ label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const }, { label: text(ctx, 'Delete model'), value: 'delete', tone: 'danger' as const, submitLabel: text(ctx, 'Delete') }], dismissLabel: text(ctx, 'Back'), signal })
       if (confirm === 'delete') return 'delete'
       continue
     }
@@ -345,10 +353,14 @@ async function editReasoning(ctx: Context, initial: unknown, levels: readonly st
   while (!signal.aborted) {
     const entries = object(value)
     const choice = await ctx.tui.prompt({ ...list, title: 'Reasoning levels', question: 'Configure levels and API values', detail: text(ctx, error),
-      options: [{ label: text(ctx, 'Choose levels'), value: '@levels' },
-        ...Object.entries(entries).map(([level, wire]) => ({ label: level, value: `level:${level}`, description: level === 'off' ? text(ctx, 'Disables reasoning') : String(wire), disabled: level === 'off' })),
-        { label: text(ctx, 'Disable reasoning'), value: '@disable' }, { label: text(ctx, 'Restore inheritance'), value: '@inherit' },
-        { label: text(ctx, 'Done'), value: '@done' }, { label: text(ctx, 'Cancel'), value: '@cancel' }], signal })
+      options: [
+        { label: text(ctx, 'Choose levels'), value: '@levels', group: text(ctx, 'Levels') },
+        ...Object.entries(entries).map(([level, wire]) => ({ label: level, value: `level:${level}`, group: text(ctx, 'Levels'), preview: level === 'off' ? text(ctx, 'Disables reasoning') : String(wire), disabled: level === 'off' })),
+        { label: text(ctx, 'Disable reasoning'), value: '@disable', group: text(ctx, 'Actions') },
+        { label: text(ctx, 'Restore inheritance'), value: '@inherit', group: text(ctx, 'Actions') },
+        { label: text(ctx, 'Done'), value: '@done', group: text(ctx, 'Actions'), submitLabel: text(ctx, 'Done') },
+        { label: text(ctx, 'Cancel'), value: '@cancel', tone: 'muted' as const },
+      ], dismissLabel: text(ctx, 'Back'), signal })
     if (choice === null || choice === '@cancel') return null
     if (choice === '@disable') return { value: false }
     if (choice === '@inherit') return { value: undefined }
@@ -444,17 +456,19 @@ export async function editCompatOverrides(
           return {
             label: descriptor.key,
             value: `field:${descriptor.key}`,
-            description: scope === '' ? summary : `${summary} · ${scope}`,
+            badge: { label: summary, tone: 'muted' as const },
+            ...(scope === '' ? {} : { preview: text(ctx, 'Protocols: {protocols}', { protocols: scope }) }),
           }
         }),
         ...staleKeys.map(key => ({
           label: key,
           value: `stale:${key}`,
-          description: `${compatFieldValueDescription(ctx, draft[key])} · ${text(ctx, 'Unsupported for this protocol')}`,
+          badge: { label: compatFieldValueDescription(ctx, draft[key]), tone: 'warning' as const },
+          preview: text(ctx, 'Unsupported for this protocol'),
         })),
-        { label: text(ctx, 'Keep overrides'), value: '@keep' },
-        ...(Object.keys(draft).length > 0 ? [{ label: text(ctx, 'Reset all'), value: '@reset' }] : []),
-        { label: text(ctx, 'Cancel'), value: '@cancel' },
+        { label: text(ctx, 'Keep overrides'), value: '@keep', group: text(ctx, 'Actions') },
+        ...(Object.keys(draft).length > 0 ? [{ label: text(ctx, 'Reset all'), value: '@reset', group: text(ctx, 'Actions') }] : []),
+        { label: text(ctx, 'Cancel'), value: '@cancel', tone: 'muted' as const },
       ],
       signal,
     })

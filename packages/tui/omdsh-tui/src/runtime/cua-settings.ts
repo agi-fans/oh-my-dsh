@@ -7,6 +7,7 @@ import type {
   CuaSystemPermissionState,
 } from '@deepseek-ai/dsh-cua/types'
 import type { SettingsDescriptor } from '@deepseek-ai/dsh-settings'
+import type { PromptSummaryRow } from '../definition.ts'
 import type { PluginSettingsEntry } from '../views/settings-list.ts'
 import { choosePrompt, confirmPrompt, type PromptChoice } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
@@ -66,29 +67,26 @@ export function cuaSettingsEntry(ctx: Context): PluginSettingsEntry[] {
     fields: [],
     behavior: ctx.settings.writable ? 'Profile · Saves immediately · Applies now' : 'Profile · Read only',
     summary,
+    summaryTone: !enabled ? 'muted' : input.blocked ? 'success' : 'warning',
     keywords: ['computer use', 'cua', 'desktop', 'accessibility', 'screen recording', 'system input'],
     description: 'Observe and operate local desktop applications on macOS and Windows. Manage enablement, system mouse/keyboard access, OS permissions, and saved app grants.',
   }]
 }
 
-function formatSystemStatus(ctx: Context, status: CuaSystemPermissionState): string[] {
+function systemStatusSummary(ctx: Context, status: CuaSystemPermissionState): PromptSummaryRow[] {
   if (status.platform === 'darwin') {
     const helper = status.launchApplication?.name ?? status.helper.name
     return [
-      `${t(ctx, 'Accessibility')}: ${t(ctx, status.accessibility ? 'Allowed' : 'Not granted')}`,
-      `${t(ctx, 'Screen Recording')}: ${t(ctx, status.screenRecording ? 'Allowed' : 'Not granted')}`,
-      ...(helper === undefined || helper === '' ? [] : [`${t(ctx, 'Helper application')}: ${helper}`]),
+      { label: t(ctx, 'Accessibility'), value: t(ctx, status.accessibility ? 'Allowed' : 'Not granted'), tone: status.accessibility ? 'success' : 'warning' },
+      { label: t(ctx, 'Screen Recording'), value: t(ctx, status.screenRecording ? 'Allowed' : 'Not granted'), tone: status.screenRecording ? 'success' : 'warning' },
+      ...(helper === undefined || helper === '' ? [] : [{ label: t(ctx, 'Helper application'), value: helper }]),
     ]
   }
-  const sessionState = status.sessionLocked === true
-    ? 'Locked'
-    : status.sessionLocked === false
-      ? 'Unlocked'
-      : 'Unknown'
+  const sessionState = status.sessionLocked === true ? 'Locked' : status.sessionLocked === false ? 'Unlocked' : 'Unknown'
   return [
-    `${t(ctx, 'Desktop session')}: ${t(ctx, sessionState)}`,
-    `${t(ctx, 'Window capture')}: ${t(ctx, status.captureAvailable ? 'Available' : 'Unavailable')}`,
-    `${t(ctx, 'Privilege')}: ${t(ctx, status.elevated ? 'Elevated' : 'Standard')}`,
+    { label: t(ctx, 'Desktop session'), value: t(ctx, sessionState), tone: status.sessionLocked === false ? 'success' : status.sessionLocked === true ? 'warning' : 'muted' },
+    { label: t(ctx, 'Window capture'), value: t(ctx, status.captureAvailable ? 'Available' : 'Unavailable'), tone: status.captureAvailable ? 'success' : 'warning' },
+    { label: t(ctx, 'Privilege'), value: t(ctx, status.elevated ? 'Elevated' : 'Standard'), tone: status.elevated ? 'warning' : 'default' },
   ]
 }
 
@@ -111,12 +109,10 @@ async function manageSavedApplications(ctx: Context, access: CuaAccess, signal: 
       ...entries.map((item, index) => ({
         label: item.app.name,
         value: `app:${index}`,
-        description: [
-          t(ctx, item.kind === 'allowed' ? 'Always allow' : 'Always deny'),
-          item.app.executablePath,
-        ].filter(Boolean).join(' · '),
+        badge: { label: t(ctx, item.kind === 'allowed' ? 'Always allow' : 'Always deny'), tone: item.kind === 'allowed' ? 'success' as const : 'error' as const },
+        ...(item.app.executablePath === undefined ? {} : { preview: item.app.executablePath }),
       })),
-      { label: t(ctx, 'Back'), value: 'back' },
+      { label: t(ctx, 'Back'), value: 'back', tone: 'muted' as const },
     ]
 
     const choice = await ctx.tui.prompt(choosePrompt({
@@ -190,34 +186,32 @@ async function runSetupGuidance(
       if (status.accessibility && status.screenRecording) {
         return { outcome: t(ctx, 'Computer use enabled. macOS permissions are ready.') }
       }
-      const detailLines = [
-        ...(note === '' ? [] : [note, '']),
-        ...formatSystemStatus(ctx, status),
-        ...(!status.screenRecording ? ['', screenRecordingRestartTip(ctx)] : []),
-      ]
       const options: PromptChoice[] = []
       if (!status.accessibility) {
         options.push({
           label: t(ctx, 'Grant Accessibility permission now'),
           value: 'req:accessibility',
-          description: t(ctx, 'Open macOS guidance to grant Accessibility access to the helper app.'),
+          group: t(ctx, 'Permissions'),
+          preview: t(ctx, 'Open macOS guidance to grant Accessibility access to the helper app.'),
         })
       }
       if (!status.screenRecording) {
         options.push({
           label: t(ctx, 'Grant Screen Recording permission now'),
           value: 'req:screenRecording',
-          description: t(ctx, 'Open macOS guidance to grant Screen Recording access for window screenshots.'),
+          group: t(ctx, 'Permissions'),
+          preview: t(ctx, 'Open macOS guidance to grant Screen Recording access for window screenshots.'),
         })
       }
       options.push(
-        { label: t(ctx, 'Refresh status'), value: 'refresh', description: t(ctx, 'Re-check OS permissions and saved app decisions.') },
-        { label: t(ctx, 'Later'), value: 'later' },
+        { label: t(ctx, 'Refresh status'), value: 'refresh', group: t(ctx, 'Actions'), preview: t(ctx, 'Re-check OS permissions and saved app decisions.') },
+        { label: t(ctx, 'Later'), value: 'later', tone: 'muted' as const },
       )
       const choice = await ctx.tui.prompt(choosePrompt({
         title: t(ctx, 'Set up Computer use'),
         question: t(ctx, 'macOS permissions are required before Computer use can inspect or capture apps'),
-        detail: detailLines.join('\n'),
+        summary: systemStatusSummary(ctx, status),
+        detail: [note, !status.screenRecording ? screenRecordingRestartTip(ctx) : ''].filter(Boolean).join('\n\n'),
         options,
         signal,
       }))
@@ -253,10 +247,11 @@ async function runSetupGuidance(
     const choice = await ctx.tui.prompt(choosePrompt({
       title: t(ctx, 'Set up Computer use'),
       question: t(ctx, 'Windows desktop attention required'),
-      detail: [reason, '', ...formatSystemStatus(ctx, status)].join('\n'),
+      summary: systemStatusSummary(ctx, status),
+      detail: reason,
       options: [
-        { label: t(ctx, 'Refresh status'), value: 'refresh', description: t(ctx, 'Re-check OS permissions and saved app decisions.') },
-        { label: t(ctx, 'Continue'), value: 'done' },
+        { label: t(ctx, 'Refresh status'), value: 'refresh', group: t(ctx, 'Actions'), preview: t(ctx, 'Re-check OS permissions and saved app decisions.') },
+        { label: t(ctx, 'Continue'), value: 'done', group: t(ctx, 'Actions'), submitLabel: t(ctx, 'Continue') },
       ],
       signal,
     }))
@@ -302,101 +297,140 @@ export async function openCuaSettings(ctx: Context, signal: AbortSignal): Promis
       else appsError = errorText(appsResult.reason)
     }
 
-    const detailLines: string[] = []
-    if (outcome !== '') detailLines.push(outcome, '')
-    detailLines.push(`${t(ctx, 'Status')}: ${t(ctx, enabled ? 'Enabled' : 'Disabled')}`)
-    detailLines.push(
-      `${t(ctx, 'System mouse and keyboard')}: ${t(ctx, input.blocked ? 'Blocked (default)' : 'Allowed')}`
-      + (input.overriddenByProvider ? ` · ${t(ctx, 'Overridden by native provider config')}` : ''),
-    )
-    if (enabled && access === undefined) {
-      detailLines.push(t(ctx, 'Native Computer use provider is not active on this host.'))
-    }
-    if (status !== undefined) {
-      detailLines.push(...formatSystemStatus(ctx, status))
-      if (status.platform === 'darwin' && !status.screenRecording) {
-        detailLines.push(screenRecordingRestartTip(ctx))
-      }
-    }
-    if (statusError !== '') detailLines.push(`${t(ctx, 'System permissions')}: ${statusError}`)
-    if (apps !== undefined) {
-      const total = apps.allowedApps.length + apps.blockedApps.length
-      detailLines.push(
-        total === 0
-          ? `${t(ctx, 'Saved application permissions')}: ${t(ctx, 'None')}`
-          : `${t(ctx, 'Saved application permissions')}: ${t(ctx, '{allowed} allowed · {blocked} blocked', { allowed: apps.allowedApps.length, blocked: apps.blockedApps.length })}`,
-      )
-    } else if (appsError !== '') {
-      detailLines.push(`${t(ctx, 'Saved application permissions')}: ${appsError}`)
-    }
-
-    const options: (PromptChoice & { disabled?: boolean })[] = [
+    const summary: PromptSummaryRow[] = [
+      { label: t(ctx, 'Status'), value: t(ctx, enabled ? 'Enabled' : 'Disabled'), tone: enabled ? 'success' : 'muted' },
       {
-        label: t(ctx, enabled ? 'Disable Computer use' : 'Enable Computer use'),
-        value: 'toggle-enabled',
-        description: t(ctx, enabled
-          ? 'Unload the native provider and withdraw Computer use tools. Saved app grants stay intact.'
-          : 'Load the native macOS/Windows provider now without restarting.'),
-        ...(canWriteProfile ? {} : { disabled: true }),
-      },
-      {
-        label: t(ctx, input.blocked ? 'Allow system mouse and keyboard' : 'Block system mouse and keyboard'),
-        value: 'toggle-system-input',
-        description: input.overriddenByProvider
-          ? t(ctx, 'Controlled by explicit blockSystemInput on the native provider entry.')
-          : t(ctx, 'Off by default. Lets the model request explicit system pointer/keyboard input when background automation is insufficient.'),
-        ...(canEditInput ? {} : { disabled: true }),
+        label: t(ctx, 'System mouse and keyboard'),
+        value: t(ctx, input.blocked ? 'Blocked (default)' : 'Allowed')
+          + (input.overriddenByProvider ? ` · ${t(ctx, 'Overridden by native provider config')}` : ''),
+        tone: input.blocked ? 'muted' : 'warning',
       },
     ]
+    if (status !== undefined) {
+      if (status.platform === 'darwin') {
+        const helper = status.launchApplication?.name ?? status.helper.name
+        summary.push(
+          { label: t(ctx, 'Accessibility'), value: t(ctx, status.accessibility ? 'Allowed' : 'Not granted'), tone: status.accessibility ? 'success' : 'warning' },
+          { label: t(ctx, 'Screen Recording'), value: t(ctx, status.screenRecording ? 'Allowed' : 'Not granted'), tone: status.screenRecording ? 'success' : 'warning' },
+          ...(helper === undefined || helper === '' ? [] : [{ label: t(ctx, 'Helper application'), value: helper }]),
+        )
+      } else {
+        const sessionState = status.sessionLocked === true ? 'Locked' : status.sessionLocked === false ? 'Unlocked' : 'Unknown'
+        summary.push(
+          { label: t(ctx, 'Desktop session'), value: t(ctx, sessionState), tone: status.sessionLocked === false ? 'success' : status.sessionLocked === true ? 'warning' : 'muted' },
+          { label: t(ctx, 'Window capture'), value: t(ctx, status.captureAvailable ? 'Available' : 'Unavailable'), tone: status.captureAvailable ? 'success' : 'warning' },
+          { label: t(ctx, 'Privilege'), value: t(ctx, status.elevated ? 'Elevated' : 'Standard'), tone: status.elevated ? 'warning' : 'default' },
+        )
+      }
+    }
+    const detailLines: string[] = [
+      outcome,
+      ...(enabled && access === undefined ? [t(ctx, 'Native Computer use provider is not active on this host.')] : []),
+      ...(status !== undefined && status.platform === 'darwin' && !status.screenRecording ? [screenRecordingRestartTip(ctx)] : []),
+      ...(statusError !== '' ? [`${t(ctx, 'System permissions')}: ${statusError}`] : []),
+      ...(appsError !== '' ? [`${t(ctx, 'Saved application permissions')}: ${appsError}`] : []),
+    ].filter(Boolean)
 
+    const options: PromptChoice[] = []
     if (enabled && access !== undefined && status?.platform === 'darwin') {
+      const group = t(ctx, 'System permissions')
       if (!status.accessibility) {
         options.push({
           label: t(ctx, 'Request Accessibility permission'),
           value: 'req:accessibility',
-          description: t(ctx, 'Open macOS guidance to grant Accessibility access to the helper app.'),
+          group,
+          preview: t(ctx, 'Open macOS guidance to grant Accessibility access to the helper app.'),
         })
       }
       options.push({
         label: t(ctx, 'Open Accessibility settings'),
         value: 'open:accessibility',
-        description: t(ctx, 'Open System Settings → Privacy & Security → Accessibility.'),
+        group,
+        preview: t(ctx, 'Open System Settings → Privacy & Security → Accessibility.'),
       })
       if (!status.screenRecording) {
         options.push({
           label: t(ctx, 'Request Screen Recording permission'),
           value: 'req:screenRecording',
-          description: t(ctx, 'Open macOS guidance to grant Screen Recording access for window screenshots.'),
+          group,
+          preview: t(ctx, 'Open macOS guidance to grant Screen Recording access for window screenshots.'),
         })
       }
       options.push({
         label: t(ctx, 'Open Screen Recording settings'),
         value: 'open:screenRecording',
-        description: t(ctx, 'Open System Settings → Privacy & Security → Screen Recording.'),
+        group,
+        preview: t(ctx, 'Open System Settings → Privacy & Security → Screen Recording.'),
       })
     }
 
+    const accessGroup = t(ctx, 'Access control')
+    options.push({
+      label: t(ctx, 'System mouse and keyboard'),
+      value: 'toggle-system-input',
+      group: accessGroup,
+      badge: { label: t(ctx, input.blocked ? 'Blocked' : 'Allowed'), tone: input.blocked ? 'muted' : 'warning' },
+      preview: input.overriddenByProvider
+        ? t(ctx, 'Controlled by explicit blockSystemInput on the native provider entry.')
+        : t(ctx, 'Off by default. Lets the model request explicit system pointer/keyboard input when background automation is insufficient.'),
+      submitLabel: t(ctx, input.blocked ? 'Allow' : 'Block'),
+      ...(canEditInput ? {} : { disabled: true }),
+    })
     if (enabled && access !== undefined) {
-      const savedDesc = apps === undefined
-        ? t(ctx, 'Inspect or clear saved application grants and denials.')
-        : apps.allowedApps.length + apps.blockedApps.length === 0
-          ? t(ctx, 'None')
-          : t(ctx, '{allowed} allowed · {blocked} blocked', { allowed: apps.allowedApps.length, blocked: apps.blockedApps.length })
+      const total = apps === undefined ? undefined : apps.allowedApps.length + apps.blockedApps.length
       options.push(
-        { label: t(ctx, 'Saved application permissions'), value: 'apps', description: savedDesc },
-        { label: t(ctx, 'Refresh status'), value: 'refresh', description: t(ctx, 'Re-check OS permissions and saved app decisions.') },
+        {
+          label: t(ctx, 'Saved application permissions'),
+          value: 'apps',
+          group: accessGroup,
+          preview: t(ctx, 'Inspect or clear saved application grants and denials.'),
+          ...(apps === undefined ? {} : {
+            badge: {
+              label: total === 0 ? t(ctx, 'None') : t(ctx, '{allowed} allowed · {blocked} blocked', { allowed: apps.allowedApps.length, blocked: apps.blockedApps.length }),
+              tone: 'muted' as const,
+            },
+          }),
+        },
+        {
+          label: t(ctx, 'Refresh status'),
+          value: 'refresh',
+          group: accessGroup,
+          preview: t(ctx, 'Re-check OS permissions and saved app decisions.'),
+        },
       )
     }
 
-    options.push({ label: t(ctx, 'Back'), value: 'back' })
+    options.push(
+      {
+        label: t(ctx, enabled ? 'Disable Computer use' : 'Enable Computer use'),
+        value: 'toggle-enabled',
+        group: t(ctx, 'Enable / disable'),
+        preview: t(ctx, enabled
+          ? 'Unload the native provider and withdraw Computer use tools. Saved app grants stay intact.'
+          : 'Load the native macOS/Windows provider now without restarting.'),
+        submitLabel: t(ctx, enabled ? 'Disable' : 'Enable'),
+        ...(enabled ? { tone: 'danger' as const, badge: { label: t(ctx, 'Unload tools'), tone: 'error' as const } } : {}),
+        ...(canWriteProfile ? {} : { disabled: true }),
+      },
+      { label: t(ctx, 'Back'), value: 'back', tone: 'muted' },
+    )
+    const defaultSelection = !enabled ? 'toggle-enabled'
+      : status?.platform === 'darwin' && !status.accessibility ? 'req:accessibility'
+        : status?.platform === 'darwin' && !status.screenRecording ? 'req:screenRecording'
+          : canEditInput ? 'toggle-system-input'
+            : access !== undefined ? 'apps' : 'toggle-enabled'
+    const initialValue = selected !== undefined && options.some(option => option.value === selected)
+      ? selected : defaultSelection
 
     const choice = await ctx.tui.prompt({
       ...choosePrompt({
         title: t(ctx, 'Computer use'),
-        question: t(ctx, enabled ? 'Enabled' : 'Disabled'),
-        detail: detailLines.join('\n'),
+        question: '',
+        summary,
+        detail: detailLines.join('\n\n'),
         options,
-        ...(selected === undefined ? {} : { initialValue: selected }),
+        initialValue,
+        dismissLabel: t(ctx, 'Back'),
         signal,
       }),
     })
@@ -409,6 +443,7 @@ export async function openCuaSettings(ctx: Context, signal: AbortSignal): Promis
         const next = !enabled
         await ctx.settings.mutate(CUA_SETTINGS_NS, [{ op: 'set', path: ['enabled'], value: next }], section.revision)
         await waitForLoader(ctx)
+        selected = undefined
         if (next) {
           const liveAccess = ctx.get('cuaAccess')
           if (liveAccess !== undefined) {

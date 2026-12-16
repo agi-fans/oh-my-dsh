@@ -168,6 +168,8 @@ export interface ViewOptions {
   subagents?: TuiSubagentRoster
   /** Roster row the reader is pointing at, when the bar owns the keyboard. */
   subagentSelection?: number
+  /** Whether the Timeline bar owns the keyboard highlight. */
+  timelineSelected?: boolean
   /** Descendant whose transcript is currently filling the viewport. */
   inspected?: TuiInspectedSubagent
   /** Visible groups, order, and label style for the status line. */
@@ -3192,10 +3194,15 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
       promptHeight,
     ))
   // Make room for the footer and for details that can fit by windowing choices.
+  // A scrollable detail region must not keep shrinking the option window once
+  // the card already fits: options stay usable while PgUp/PgDn pages the copy.
   while (documentPanel === undefined && treeRows === undefined && options.promptSelector !== undefined
     && promptSelector !== undefined && promptVisibleRows > 1) {
     const hiddenDetailRows = promptSelector.document?.maxStart ?? 0
-    if (promptSelector.lines.length <= promptHeight && (hiddenDetailRows === 0 || hiddenDetailRows >= promptVisibleRows)) break
+    const structuredCard = (options.promptSelector.request.summary?.length ?? 0) > 0
+      || (options.promptSelector.request.options?.some(option => option.group !== undefined && option.group !== '') ?? false)
+    if (structuredCard ? promptSelector.lines.length <= promptHeight
+      : promptSelector.lines.length <= promptHeight && (hiddenDetailRows === 0 || hiddenDetailRows >= promptVisibleRows)) break
     promptSelector = renderPromptSelector(options.promptSelector, theme, width, options.input, options.inputCursor, --promptVisibleRows, promptHeight)
   }
   const settings = promptSelector !== undefined || options.settings === undefined
@@ -3238,7 +3245,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     : renderGoalBar(options.sessionControls.goal, theme, width)
   const timeline = editor === undefined || options.inspected !== undefined || options.sessionControls?.timeline === undefined
     ? []
-    : renderTimelineBar(options.sessionControls.timeline, theme, width)
+    : renderTimelineBar(options.sessionControls.timeline, theme, width, options.timelineSelected === true)
   const pendingCount = options.sessionControls?.pendingQuestions ?? 0
   const questions = editor === undefined || options.inspected !== undefined || pendingCount === 0
     ? []

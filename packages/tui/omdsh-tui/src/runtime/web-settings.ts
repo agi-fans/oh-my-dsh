@@ -4,7 +4,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
 import z from '@deepseek-ai/schemastery'
-import type { TuiPrompt, WebSettingsProvider } from '../definition.ts'
+import type { PromptSummaryRow, TuiPrompt, WebSettingsProvider } from '../definition.ts'
 import { askPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
 import { parseBaseURL } from '../commands/auth-input.ts'
@@ -97,6 +97,11 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
     const state = id === '' ? '' : provider === undefined ? 'Not loaded' : !provider.available ? 'Unavailable' : ''
     return providerLabel(id) + (state ? ' · ' + text(ctx, state) : '')
   }
+  const selectionTone = (kind: 'search' | 'fetch'): NonNullable<PromptSummaryRow['tone']> => {
+    const id = selected(kind), provider = catalog[kind].find(row => row.id === id)
+    if (id === '') return 'muted'
+    return provider === undefined || !provider.available ? 'warning' : 'default'
+  }
   const check = (draft: Draft): void => {
     signal.throwIfAborted()
     if (!ctx.settings.writable) throw new Error('This profile is read-only.')
@@ -128,8 +133,8 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
       rows = [...(base === '' ? [{ label: text(ctx, 'Automatic'), value: '@automatic', description: text(ctx, 'Use the deployment or environment selection; multiple usable providers can be ambiguous.') }] : []),
         ...ids.map(id => {
           const provider = providers.find(item => item.id === id)
-          return { label: providerLabel(id), value: 'provider:' + id, description: id, preview: providerDescription(id),
-            badge: { label: provider === undefined ? text(ctx, 'Not loaded') : !provider.available ? text(ctx, 'Unavailable') : id === base ? text(ctx, 'Deployment default') : '', tone: 'muted' as const } }
+          return { label: providerLabel(id), value: 'provider:' + id, preview: providerDescription(id), group: text(ctx, 'Providers'),
+            badge: { label: provider === undefined ? text(ctx, 'Not loaded') : !provider.available ? text(ctx, 'Unavailable') : id === base ? text(ctx, 'Deployment default') : '', tone: provider === undefined || !provider.available ? 'warning' as const : 'muted' as const } }
         }), { label: text(ctx, 'Refresh'), value: '@refresh' }]
       if (loadError) rows = [{ label: text(ctx, 'Load error'), value: '@error', description: text(ctx, loadError), disabled: true }, ...rows]
       return rows
@@ -180,11 +185,11 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
     const answer = await ctx.tui.prompt({ ...list, title: 'Web search and fetch', question: label,
       initialValue: current,
       options: [
-        { label: text(ctx, 'Automatic'), value: 'auto', description: text(ctx, 'Follow the conversation’s model provider, falling back to the other DeepSeek credential when available.') },
-        { label: text(ctx, 'DeepSeek account'), value: 'account', description: text(ctx, 'Bill only the signed-in DeepSeek account; never fall back to an API key.') },
-        { label: text(ctx, 'API key'), value: 'api-key', description: text(ctx, 'Bill only the DeepSeek API key; never fall back to the signed-in account.') },
-        ...(hasOverride ? [{ label: text(ctx, 'Restore inheritance'), value: '@inherit', description: text(ctx, 'Restoring inheritance changes the draft. Apply saves it.') }] : []),
-      ], signal })
+        { label: text(ctx, 'Automatic'), value: 'auto', preview: text(ctx, 'Follow the conversation’s model provider, falling back to the other DeepSeek credential when available.') },
+        { label: text(ctx, 'DeepSeek account'), value: 'account', preview: text(ctx, 'Bill only the signed-in DeepSeek account; never fall back to an API key.') },
+        { label: text(ctx, 'API key'), value: 'api-key', preview: text(ctx, 'Bill only the DeepSeek API key; never fall back to the signed-in account.') },
+        ...(hasOverride ? [{ label: text(ctx, 'Restore inheritance'), value: '@inherit', preview: text(ctx, 'Restoring inheritance changes the draft. Apply saves it.') }] : []),
+      ], dismissLabel: text(ctx, 'Back'), signal })
     if (answer === null) return
     if (answer === '@inherit') {
       if (Object.hasOwn(object(draft.section.user), field)) draft.changes.set(field, undefined)
@@ -209,26 +214,34 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
         } catch { credential = 'Credential status unavailable' }
       }
       if (signal.aborted) return
+      const summary: PromptSummaryRow[] = [
+        { label: text(ctx, 'Search provider'), value: selectionSummary('search'), tone: selectionTone('search') },
+        { label: text(ctx, 'Fetch provider'), value: selectionSummary('fetch'), tone: selectionTone('fetch') },
+      ]
+      const draftSummary = settingsDraftSummary(ctx, [...drafts.values()].reduce((count, draft) => count + draft.changes.size, key ? 1 : 0))
       const answer = await ctx.tui.prompt({ ...list, title: 'Web search and fetch', question: 'Edit the draft, then Apply to save',
-        detail: [settingsDraftSummary(ctx, [...drafts.values()].reduce((count, draft) => count + draft.changes.size, key ? 1 : 0)), ...[diagnostic, loadError].filter(Boolean).map(message => text(ctx, message))].join('\n'),
+        summary,
+        detail: [draftSummary, ...[diagnostic, loadError].filter(Boolean).map(message => text(ctx, message))].join('\n'),
         options: [
-          { label: text(ctx, 'Search provider'), value: 'search', description: selectionSummary('search'), preview: providerDescription(selected('search')), disabled: !writable || !!diagnostic },
-          { label: text(ctx, 'Fetch provider'), value: 'fetch', description: selectionSummary('fetch'), preview: providerDescription(selected('fetch')), disabled: !writable || !!diagnostic },
+          { label: text(ctx, 'Search provider'), value: 'search', group: text(ctx, 'Providers'), badge: { label: selectionSummary('search'), tone: selectionTone('search') === 'warning' ? 'warning' : 'muted' }, preview: providerDescription(selected('search')), disabled: !writable || !!diagnostic },
+          { label: text(ctx, 'Fetch provider'), value: 'fetch', group: text(ctx, 'Providers'), badge: { label: selectionSummary('fetch'), tone: selectionTone('fetch') === 'warning' ? 'warning' : 'muted' }, preview: providerDescription(selected('fetch')), disabled: !writable || !!diagnostic },
           ...(apiSearch ? [
-            { label: text(ctx, 'Results per search'), value: 'count', description: fieldSummary('web-deepseek-api', 'count'), disabled: !writable },
-            { label: text(ctx, 'Search billing'), value: 'searchBilling', description: fieldSummary('web-deepseek-api', 'searchBilling'), disabled: !writable },
+            { label: text(ctx, 'Results per search'), value: 'count', group: text(ctx, 'Options'), badge: { label: fieldSummary('web-deepseek-api', 'count'), tone: 'muted' as const }, disabled: !writable },
+            { label: text(ctx, 'Search billing'), value: 'searchBilling', group: text(ctx, 'Options'), badge: { label: fieldSummary('web-deepseek-api', 'searchBilling'), tone: 'muted' as const }, preview: text(ctx, 'Follow the conversation’s model provider, falling back to the other DeepSeek credential when available.'), disabled: !writable },
           ] : []),
           ...(apiFetch ? [
-            { label: text(ctx, 'Fetch billing'), value: 'fetchBilling', description: fieldSummary('web-deepseek-api', 'fetchBilling'), disabled: !writable },
+            { label: text(ctx, 'Fetch billing'), value: 'fetchBilling', group: text(ctx, 'Options'), badge: { label: fieldSummary('web-deepseek-api', 'fetchBilling'), tone: 'muted' as const }, preview: text(ctx, 'Follow the conversation’s model provider, falling back to the other DeepSeek credential when available.'), disabled: !writable },
           ] : []),
           ...(legacy ? [
-            { label: text(ctx, 'API key'), value: 'key', description: text(ctx, key ? 'New key ready to save' : credential), disabled: !writable },
-            { label: text(ctx, 'Base URL'), value: 'baseURL', description: fieldSummary('web-search-deepseek', 'baseURL'), disabled: !writable },
-            { label: text(ctx, 'Maximum searches per request'), value: 'maxUses', description: fieldSummary('web-search-deepseek', 'maxUses'), disabled: !writable },
+            { label: text(ctx, 'API key'), value: 'key', group: text(ctx, 'Options'), badge: { label: text(ctx, key ? 'New key ready to save' : credential), tone: key ? 'warning' as const : credential === text(ctx, 'Key not configured') ? 'warning' as const : 'success' as const }, preview: text(ctx, 'Leave empty to keep the saved credential. Stored keys are never displayed.'), disabled: !writable },
+            { label: text(ctx, 'Base URL'), value: 'baseURL', group: text(ctx, 'Options'), badge: { label: fieldSummary('web-search-deepseek', 'baseURL'), tone: 'muted' as const }, disabled: !writable },
+            { label: text(ctx, 'Maximum searches per request'), value: 'maxUses', group: text(ctx, 'Options'), badge: { label: fieldSummary('web-search-deepseek', 'maxUses'), tone: 'muted' as const }, disabled: !writable },
           ] : []),
-          ...([...drafts.values()].some(draft => describe(ctx, draft.section.ns)?.revision !== draft.section.revision) ? [{ label: text(ctx, 'Load latest and keep draft'), value: 'reload' }] : []),
-          { label: text(ctx, 'Refresh'), value: 'refresh' }, { label: text(ctx, 'Apply'), value: 'apply', disabled: !writable }, { label: text(ctx, 'Cancel'), value: 'cancel' },
-        ], signal })
+          ...([...drafts.values()].some(draft => describe(ctx, draft.section.ns)?.revision !== draft.section.revision) ? [{ label: text(ctx, 'Load latest and keep draft'), value: 'reload', group: text(ctx, 'Draft') }] : []),
+          { label: text(ctx, 'Refresh'), value: 'refresh', group: text(ctx, 'Draft') },
+          { label: text(ctx, 'Apply'), value: 'apply', group: text(ctx, 'Draft'), submitLabel: text(ctx, 'Apply'), disabled: !writable },
+          { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },
+        ], dismissLabel: text(ctx, 'Back'), signal })
       if (answer === null || answer === 'cancel') return
       if (answer === 'refresh') { dirty = true; diagnostic = ''; continue }
       if (!writable) continue

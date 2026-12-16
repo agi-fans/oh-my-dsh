@@ -644,26 +644,30 @@ async function browseConnectors(ctx: Context, outerSignal: AbortSignal, onSupers
         t('Official connectors are installed on demand. Installing may download a native CLI and store account data outside the workspace.'),
         changeFeedback(result).detail,
       ].filter(Boolean).join('\n\n')
-      const options = (): { label: string; value: string; description?: string; preview?: string }[] => {
+      const options = (): NonNullable<TuiPrompt['options']> => {
         const entries = accounts?.entries() ?? []
         return OFFICIAL_CONNECTOR_CATALOG.map(entry => {
           const row = bundles.find(bundle => bundle.name === entry.packageName)
           const account = entries.find(candidate => candidate.packageName === entry.packageName)
+          const status = [
+            row === undefined ? t('Not installed') : uiText(language, bundleStatus(row)),
+            account === undefined ? '' : connectorText(account.display.status, language),
+          ].filter(Boolean).join(' · ')
           return {
             label: connectorTitle(entry, language), value: entry.packageName,
-            description: [
-              row === undefined ? t('Not installed') : uiText(language, bundleStatus(row)),
-              account === undefined ? '' : connectorText(account.display.status, language),
-            ].filter(Boolean).join(' · '),
+            badge: {
+              label: status,
+              tone: row === undefined ? 'muted' as const : row.error !== undefined ? 'error' as const : row.enabled ? 'success' as const : 'muted' as const,
+            },
             preview: connectorDescription(entry, language),
           }
         })
       }
-      const selected = await browse({ localize: ['title', 'question', 'actions'], ...list, ...feedback,
+      const selected = await browse({ localize: ['actions'], ...list, ...feedback,
         title: t('Connectors'),
         question: t('Choose a connector to install or manage'),
         detail: detail(), refreshDocument: detail,
-        options: options(), refreshOptions: options, signal })
+        options: options(), refreshOptions: options, dismissLabel: t('Back'), signal })
       if (selected === null || signal.aborted) return
       if (selected === 'result:') { await readChangeDetails(ctx, result, signal, prompt); continue }
       const catalog = OFFICIAL_CONNECTOR_CATALOG.find(entry => entry.packageName === selected)
@@ -759,32 +763,54 @@ async function manageConnector(
         if (diagnostic !== '') lines.push('', diagnostic)
         return lines.join('\n')
       }
-      const options = (): { label: string; value: string; description?: string }[] => {
+      const options = (): NonNullable<TuiPrompt['options']> => {
         const account = currentAccount()
         const buttons = connectorAccountButtons(account)
         const authUrl = account?.operation?.authorizationUrl
-        const list: { label: string; value: string; description?: string }[] = []
+        const connectorGroup = t('Connector')
+        const accountGroup = t('Account')
+        const actionGroup = t('Actions')
+        const list: Array<NonNullable<TuiPrompt['options']>[number]> = []
         if (platformSupported && row?.installed !== true && row?.availability !== 'installation') {
-          list.push({ label: t('Install'), value: 'install', description: `${catalog.packageName}@${getDshRuntimeVersion()}` })
+          list.push({
+            label: t('Install'), value: 'install', group: connectorGroup,
+            preview: `${catalog.packageName}@${getDshRuntimeVersion()}`,
+            submitLabel: t('Install'),
+          })
         }
         if (row !== undefined) {
-          if (row.availability !== 'missing' || row.enabled) list.push({ label: t(row.enabled ? 'Disable' : 'Enable'), value: 'toggle' })
-          if (row.readOnlyReason === undefined && typeof ctx.pluginManager.readBundleDetail === 'function') list.push({ label: t('Details'), value: 'detail' })
-          if (row.removable) list.push({ label: t(row.installed ? 'Uninstall' : 'Remove from profile'), value: 'remove' })
+          if (row.availability !== 'missing' || row.enabled) {
+            list.push({
+              label: t(row.enabled ? 'Disable' : 'Enable'), value: 'toggle', group: connectorGroup,
+              preview: t(row.enabled ? 'Unload this connector and withdraw its tools without removing the package.' : 'Load this connector and expose its tools.'),
+              submitLabel: t(row.enabled ? 'Disable' : 'Enable'),
+            })
+          }
+          if (row.readOnlyReason === undefined && typeof ctx.pluginManager.readBundleDetail === 'function') {
+            list.push({ label: t('Details'), value: 'detail', group: connectorGroup, preview: t('Read the bundle documentation.') })
+          }
+          if (row.removable) {
+            list.push({
+              label: t(row.installed ? 'Uninstall' : 'Remove from profile'), value: 'remove', group: connectorGroup,
+              tone: 'danger' as const,
+              preview: t(row.installed ? 'Unload this connector and remove its package from this profile.' : 'Remove this connector from the profile selection.'),
+              submitLabel: t(row.installed ? 'Uninstall' : 'Remove'),
+            })
+          }
         }
         buttons.forEach((button, index) => {
-          list.push({ label: connectorText(button.label, language), value: `account:${index}` })
+          list.push({ label: connectorText(button.label, language), value: `account:${index}`, group: accountGroup })
         })
         if (authUrl !== undefined) {
-          list.push({ label: t('Open authorization page'), value: 'open-link' })
-          if (ctx.tui.copyText !== undefined) list.push({ label: t('Copy authorization link'), value: 'copy-link' })
+          list.push({ label: t('Open authorization page'), value: 'open-link', group: accountGroup, preview: authUrl })
+          if (ctx.tui.copyText !== undefined) list.push({ label: t('Copy authorization link'), value: 'copy-link', group: accountGroup, preview: authUrl })
         }
-        if (accounts !== undefined) list.push({ label: t('Refresh'), value: 'refresh' })
+        if (accounts !== undefined) list.push({ label: t('Refresh'), value: 'refresh', group: actionGroup, preview: t('Re-read connector status and account state.') })
         return list
       }
-      const chosen = await browse({ localize: ['title', 'question', 'actions'], ...list, ...changeFeedback(result),
+      const chosen = await browse({ localize: ['actions'], ...list, ...changeFeedback(result),
         title, question: t('Manage this connector'), detail: detail(), refreshDocument: detail,
-        options: options(), refreshOptions: options, signal })
+        options: options(), refreshOptions: options, dismissLabel: t('Back'), signal })
       if (chosen === null || signal.aborted) return result
       if (chosen === 'result:') { await readChangeDetails(ctx, result, signal, prompt); continue }
       if (chosen === 'install') {

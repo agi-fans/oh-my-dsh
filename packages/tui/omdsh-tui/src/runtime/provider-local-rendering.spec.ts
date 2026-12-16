@@ -60,6 +60,24 @@ describe('LocalTui (plain)', () => {
     tui.dispose()
   })
 
+  it('prints prompt summaries in plain mode', async () => {
+    const term = new FakeTerminal()
+    term.input.isTTY = false
+    term.output.isTTY = false
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      const pending = tui.prompt({
+        title: 'Computer use', question: '', allowCustom: false,
+        summary: [{ label: 'Status', value: 'Enabled', tone: 'success' }],
+        detail: 'Ready.',
+        options: [{ label: 'Back', value: 'back' }],
+      })
+      expect(term.captured).toContain('Status: Enabled')
+      press(term, '1\n')
+      await expect(pending).resolves.toBe('back')
+    } finally { tui.dispose() }
+  })
+
   it('prints settled blocks only', async () => {
     const term = new FakeTerminal()
     term.input.isTTY = false

@@ -112,7 +112,7 @@ describe('Computer use settings', () => {
       ops: [{ op: 'set', path: ['enabled'], value: true }],
     })
     expect(harness.loaderAwait).toHaveBeenCalledTimes(1)
-    expect(harness.prompts[1]?.question).toBe('Enabled')
+    expect(harness.prompts[1]?.summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Enabled', tone: 'success' }))
     expect(harness.prompts[1]?.detail).toContain('Computer use enabled.')
   })
 
@@ -147,7 +147,7 @@ describe('Computer use settings', () => {
     expect(setSystemInputBlocked).toHaveBeenCalledWith(false)
     expect(requestPermission).toHaveBeenCalledWith('accessibility', 'zh-CN')
     expect(openSettings).toHaveBeenCalledWith('screenRecording', 'zh-CN')
-    expect(harness.prompts[0]?.detail).toContain('DSH Computer Use.app')
+    expect(harness.prompts[0]?.summary).toContainEqual(expect.objectContaining({ label: '助手应用', value: 'DSH Computer Use.app' }))
     expect(harness.prompts[0]?.options?.some(opt => opt.value === 'req:accessibility')).toBe(true)
     expect(harness.prompts[0]?.options?.some(opt => opt.value === 'req:screenRecording')).toBe(false)
   })
@@ -172,9 +172,9 @@ describe('Computer use settings', () => {
 
     await openCuaSettings(harness.ctx, new AbortController().signal)
     const prompt = harness.prompts[0]!
-    expect(prompt.detail).toContain('Desktop session: Unlocked')
-    expect(prompt.detail).toContain('Window capture: Available')
-    expect(prompt.detail).toContain('Overridden by native provider config')
+    expect(prompt.summary).toContainEqual(expect.objectContaining({ label: 'Desktop session', value: 'Unlocked', tone: 'success' }))
+    expect(prompt.summary).toContainEqual(expect.objectContaining({ label: 'Window capture', value: 'Available', tone: 'success' }))
+    expect(prompt.summary).toContainEqual(expect.objectContaining({ label: 'System mouse and keyboard', value: expect.stringContaining('Overridden by native provider config') }))
     expect(prompt.options?.find(opt => opt.value === 'toggle-system-input')?.disabled).toBe(true)
     expect(prompt.options?.some(opt => opt.value?.startsWith('req:'))).toBe(false)
   })
@@ -205,6 +205,35 @@ describe('Computer use settings', () => {
     expect(harness.prompts[0]?.detail).toContain('helper offline')
     expect(revoke).toHaveBeenCalledWith(allowedId)
     expect(retryApproval).toHaveBeenCalledWith(blockedId)
+  })
+
+  it('summarizes status, groups actions, and avoids defaulting to Disable when enabled', async () => {
+    const status: CuaSystemPermissionState = {
+      platform: 'darwin',
+      accessibility: true,
+      screenRecording: true,
+      helper: { pid: 1, name: 'DSH Computer Use' },
+      parent: { pid: 2, name: 'node' },
+    }
+    const harness = makeHarness({
+      enabled: true,
+      access: {
+        systemInputConfiguration: () => ({ blocked: true, writable: true }),
+        systemStatus: vi.fn(async () => status),
+        applications: vi.fn(async () => ({ allowedApps: [], blockedApps: [], persistentAvailable: true })),
+      },
+      answers: [null],
+    })
+    await openCuaSettings(harness.ctx, new AbortController().signal)
+    const prompt = harness.prompts[0]!
+    expect(prompt.question).toBe('')
+    expect(prompt.initialValue).toBe('toggle-system-input')
+    expect(prompt.summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Enabled', tone: 'success' }))
+    const disable = prompt.options?.find(option => option.value === 'toggle-enabled')
+    expect(disable).toMatchObject({ group: 'Enable / disable', tone: 'danger', submitLabel: 'Disable', badge: { label: 'Unload tools', tone: 'error' } })
+    expect(prompt.options?.[0]).toMatchObject({ group: 'System permissions' })
+    expect(prompt.options?.at(-1)).toMatchObject({ label: 'Back', tone: 'muted' })
+    expect(prompt.options?.every(option => option.description === undefined)).toBe(true)
   })
 
   it('automatically enters macOS permission setup right after enabling when permissions are missing', async () => {

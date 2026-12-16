@@ -42,6 +42,17 @@ describe('terminal languages', () => {
     expect(selectedPromptAnswer({ request: translated, selected: 0, checked: new Set() })).toBe('Cancel')
   })
 
+  it('localizes summary rows and option groups when owned', () => {
+    const translated = localizePrompt({
+      localize: ['title', 'question', 'summary', 'options'], title: 'Computer use', question: '',
+      summary: [{ label: 'Status', value: 'Enabled', tone: 'success' }],
+      options: [{ label: 'Back', group: 'Access control', preview: 'literal' }],
+    }, 'zh-CN')
+    expect(translated.summary?.[0]).toMatchObject({ label: '状态', value: '已启用', tone: 'success' })
+    expect(translated.options?.[0]?.group).toBe('访问控制')
+    expect(translated.options?.[0]?.preview).toBe('literal')
+  })
+
   it('localizes catalog chrome without changing user names that match dictionary entries', () => {
     const translated = localizePrompt({
       localize: ['title', 'question', 'actions'], title: 'Session Library', question: '',

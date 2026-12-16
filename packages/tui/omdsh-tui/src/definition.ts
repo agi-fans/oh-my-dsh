@@ -147,13 +147,22 @@ export interface TuiDocumentPosition {
   column?: number
 }
 
+/** Read-only key-value status shown above a prompt's body. */
+export interface PromptSummaryRow {
+  readonly label: string
+  readonly value: string
+  readonly tone?: 'default' | 'success' | 'warning' | 'error' | 'muted'
+}
+
 /** One terminal-owned human prompt used by approval and question adapters. */
 export interface TuiPrompt {
   /** Product-owned fixed copy; external questions and arbitrary option text opt out. Values are never translated. */
-  localize?: boolean | readonly ('title' | 'question' | 'options' | 'actions' | 'detail')[]
+  localize?: boolean | readonly ('title' | 'question' | 'summary' | 'options' | 'actions' | 'detail')[]
   title: string
   question: string
   detail?: string
+  /** Optional aligned status summary rendered above the prompt body. */
+  summary?: readonly PromptSummaryRow[]
   /**
    * Text for an empty option list. Callers that own the domain supply their own
    * wording; the selector otherwise falls back to a generic line, which used to
@@ -191,6 +200,10 @@ export interface TuiPrompt {
     disabled?: boolean
     /** Optional semantic badge painted after the description. */
     badge?: { label: string; tone: 'success' | 'warning' | 'error' | 'muted' }
+    /** Non-focusable section heading printed when consecutive options change group. */
+    group?: string
+    /** Visual emphasis for the option label; never changes key semantics. */
+    tone?: 'default' | 'danger' | 'muted'
   }[]
   /** Text actions require an empty filter; a card list and a tree also accept key chords. */
   actions?: readonly {

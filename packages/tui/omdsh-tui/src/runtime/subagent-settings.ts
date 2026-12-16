@@ -204,7 +204,11 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
     const entries = fields()
     const selected = await ctx.tui.prompt({ ...list, title: 'Subagents', question: 'Choose a setting to restore',
       detail: text(ctx, 'Restoring inheritance changes the draft. Apply saves it.'),
-      options: entries.map(({ ns, field, draft }) => ({ label: text(ctx, labels[field]!), value: field, description: summary(ns, field, draft) })), signal })
+      options: entries.map(({ ns, field, draft }) => ({
+        label: text(ctx, labels[field]!), value: field,
+        badge: { label: summary(ns, field, draft), tone: draft.changes.has(field) ? 'warning' as const : 'muted' as const },
+        preview: text(ctx, help[field]!),
+      })), dismissLabel: text(ctx, 'Back'), signal })
     const entry = entries.find(entry => entry.field === selected)
     if (entry !== undefined && !signal.aborted) { entry.draft.changes.set(entry.field, undefined); entry.draft.error = '' }
   }
@@ -246,10 +250,18 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
       const writable = ctx.settings.writable
       const answer = await ctx.tui.prompt({ ...list, title: 'Subagents', question: 'Edit the draft, then Apply to save',
         detail: detail(), refreshDocument: detail,
-        options: [...fields().map(({ ns, field, draft }) => ({ label: text(ctx, labels[field]!), value: field, description: summary(ns, field, draft), preview: text(ctx, help[field]!), disabled: !writable })),
-          { label: text(ctx, 'Restore inherited setting…'), value: 'restore', disabled: !writable },
-          ...(drafts.has(MODELS) ? [{ label: text(ctx, 'Refresh models'), value: 'refresh' }] : []),
-          { label: text(ctx, 'Apply'), value: 'apply', disabled: !writable || !drafts.size }, { label: text(ctx, 'Cancel'), value: 'cancel' }], signal })
+        options: [
+          ...fields().map(({ ns, field, draft }) => ({
+            label: text(ctx, labels[field]!), value: field,
+            group: text(ctx, ns === LIMITS ? 'Delegation limits' : 'Subagent models'),
+            badge: { label: summary(ns, field, draft), tone: draft.changes.has(field) ? 'warning' as const : 'muted' as const },
+            preview: text(ctx, help[field]!), disabled: !writable,
+          })),
+          { label: text(ctx, 'Restore inherited setting…'), value: 'restore', group: text(ctx, 'Actions'), disabled: !writable },
+          ...(drafts.has(MODELS) ? [{ label: text(ctx, 'Refresh models'), value: 'refresh', group: text(ctx, 'Actions') }] : []),
+          { label: text(ctx, 'Apply'), value: 'apply', group: text(ctx, 'Actions'), submitLabel: text(ctx, 'Apply'), disabled: !writable || !drafts.size },
+          { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },
+        ], dismissLabel: text(ctx, 'Back'), signal })
       if (answer === null || answer === 'cancel' || signal.aborted) return
       if (answer === 'refresh') { reload(); continue }
       if (!ctx.settings.writable) continue

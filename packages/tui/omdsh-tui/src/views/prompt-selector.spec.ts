@@ -707,3 +707,125 @@ it('omits a leading document title or section heading that duplicates the reader
   expect(render('Changelog · v0.1.0', '', '## [0.1.0] - 2026-04-01\n\n### Added\n- Item')[1]).toContain('2026-04-01')
   expect(render('Same', '', '# Same')[1]).toContain('Same')
 })
+
+
+describe('settings card safety details', () => {
+  it('keeps disabled badges visible in read-only and locked rows', () => {
+    const state: PromptSelectorState = {
+      request: { title: 'Read only', question: '', allowCustom: false, options: [
+        { label: 'Search provider', value: 'search', disabled: true, badge: { label: 'Direct fetch', tone: 'muted' } },
+        { label: 'System mouse and keyboard', value: 'input', disabled: true, badge: { label: 'Allowed', tone: 'warning' } },
+      ] },
+      selected: 0, checked: new Set(),
+    }
+    const frame = renderPromptSelector(state, createTheme(false), 70, '', 0, 10, 20)
+    const text = stripAnsi(frame.lines.join('\n'))
+    expect(text).toContain('Direct fetch')
+    expect(text).toContain('Allowed')
+  })
+
+  it('keeps the summary when a free-text prompt also allows custom input', () => {
+    const frame = renderPromptSelector({
+      request: { title: 'Note', question: 'Type a note', allowCustom: true, summary: [{ label: 'Status', value: 'Enabled', tone: 'success' }] },
+      selected: 0, checked: new Set(),
+    }, createTheme(false), 70, '', 0, 10, 24)
+    const text = stripAnsi(frame.lines.join('\n'))
+    expect(text).toContain('Status')
+    expect(text).toContain('Enabled')
+    expect(text).toContain('Type a note')
+    expect(frame.cursorVisible).toBe(true)
+  })
+
+  it('keeps overflow summary rows reachable through the detail scroll window', () => {
+    const state: PromptSelectorState = {
+      request: {
+        title: 'Computer use', question: '', allowCustom: false,
+        summary: [
+          { label: 'Status', value: 'Enabled', tone: 'success' },
+          { label: 'System mouse and keyboard', value: 'Blocked (default)', tone: 'muted' },
+          { label: 'Accessibility', value: 'Not granted', tone: 'warning' },
+          { label: 'Screen Recording', value: 'Allowed', tone: 'success' },
+          { label: 'Helper application', value: 'DSH Computer Use.app' },
+        ],
+        detail: 'Restart the helper after changing Screen Recording.',
+        options: [
+          { label: 'Request Accessibility permission', value: 'req', group: 'System permissions' },
+          { label: 'Open Accessibility settings', value: 'open', group: 'System permissions' },
+        ],
+      },
+      selected: 0, checked: new Set(),
+    }
+    const first = renderPromptSelector(state, createTheme(false), 60, '', 0, 2, 15)
+    expect(stripAnsi(first.lines.join('\n'))).toContain('… 3 more')
+    expect(first.document?.maxStart).toBeGreaterThan(0)
+    const scrolled = [0, 1, 2].map(scroll => stripAnsi(renderPromptSelector({ ...state, documentScroll: scroll }, createTheme(false), 60, '', 0, 2, 15).lines.join('\n')))
+    expect(scrolled[0]).toContain('Accessibility')
+    expect(scrolled[1]).toContain('Screen Recording')
+    expect(scrolled[2]).toContain('Helper application')
+  })
+})
+
+describe('structured settings cards', () => {
+  const makeState = (): PromptSelectorState => ({
+    request: {
+      title: 'Computer use',
+      question: '',
+      allowCustom: false,
+      summary: [
+        { label: 'Status', value: 'Enabled', tone: 'success' },
+        { label: 'Accessibility', value: 'Not granted', tone: 'warning' },
+      ],
+      options: [
+        { label: 'Request Accessibility permission', value: 'req', group: 'System permissions', preview: 'Open macOS guidance to grant Accessibility access.', badge: { label: 'Not granted', tone: 'warning' } },
+        { label: 'Open Accessibility settings', value: 'open', group: 'System permissions', preview: 'Open System Settings.' },
+        { label: 'Disable Computer use', value: 'toggle', group: 'Enable / disable', tone: 'danger', submitLabel: 'Disable', badge: { label: 'Unload tools', tone: 'error' }, preview: 'Unload the native provider.' },
+        { label: 'Back', value: 'back', tone: 'muted' },
+      ],
+    },
+    selected: 0,
+    checked: new Set(),
+  })
+
+  it.each([false, true])('draws aligned summary rows, group headings, and selected previews (colors=%s)', colors => {
+    const frame = renderPromptSelector(makeState(), createTheme(colors), 80, '', 0, 10, 24)
+    const text = stripAnsi(frame.lines.join('\n'))
+    expect(text).toContain('Status')
+    expect(text).toContain('Enabled')
+    expect(text).toContain('Not granted')
+    expect(text).toContain('─ System permissions')
+    expect(text).toContain('─ Enable / disable')
+    expect(text).toContain('Open macOS guidance')
+    expect(text).toContain('❯ Request Accessibility permission')
+    expect(text).toContain('[ Enter select ]')
+    expect(frame.choices).toHaveLength(4)
+    const options = makeState().request.options!
+    for (const choice of frame.choices!) expect(stripAnsi(frame.lines[choice.row]!)).toContain(options[choice.index]!.label)
+    const action = frame.actions![0]!
+    expect(stripAnsi(frame.lines[action.row]!)).toContain('Enter')
+    expect(frame.lines.every(line => visibleWidth(line) <= 80)).toBe(true)
+  })
+
+  it('hides groups emptied by filtering and keeps status values intact on narrow cards', () => {
+    const state = makeState()
+    state.request = { ...state.request, filterable: true }
+    const filtered = renderPromptSelector(state, createTheme(false), 80, 'Disable', 7, 10, 24)
+    const text = stripAnsi(filtered.lines.join('\n'))
+    expect(text).not.toContain('System permissions')
+    expect(text).toContain('Enable / disable')
+    expect(text).toContain('Disable Computer use')
+    const narrow = renderPromptSelector(makeState(), createTheme(false), 32, '', 0, 10, 24)
+    const narrowText = stripAnsi(narrow.lines.join('\n'))
+    expect(narrowText).toContain('Enabled')
+    expect(narrowText).toContain('Not granted')
+    expect(narrow.lines.every(line => visibleWidth(line) <= 32)).toBe(true)
+  })
+
+  it('trims preview and window rows on short structured cards without losing the summary', () => {
+    const frame = renderPromptSelector(makeState(), createTheme(false), 60, '', 0, 3, 15)
+    const text = stripAnsi(frame.lines.join('\n'))
+    expect(frame.lines.length).toBeLessThanOrEqual(15)
+    expect(text).toContain('Status')
+    expect(text).toContain('System permissions')
+    expect(frame.lines.every(line => visibleWidth(line) <= 60)).toBe(true)
+  })
+})

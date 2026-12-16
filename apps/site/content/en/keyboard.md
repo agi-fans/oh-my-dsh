@@ -46,7 +46,7 @@ You do not need to memorize everything—these ten cover 90% of daily use:
 | `Alt+C` / `Ctrl+Alt+C` | Copy selection (or whole prompt when nothing is selected) / copy current line |
 | `Cmd+Enter` (macOS) / `Ctrl+Enter` | Use the alternate busy-send mode (queue ↔ steer) while busy; normal send at idle |
 | `Alt+↑` | Recall the latest queued message into an empty input box for editing |
-| `Alt+Q` / `Alt+G` / `Alt+T` | Open the queue manager / goal manager / Timeline task tree while keeping your draft |
+| `Alt+Q` / `Alt+G` / `Alt+T` | Open the queue manager / goal manager / Timeline task tree while keeping your draft. With the Timeline bar visible and an empty composer, `Up` highlights the bar and `Enter` opens it. |
 
 > **Paste protection** (on by default) detects unmarked multi-line pastes so embedded newlines do not submit early; disable under `/settings` → **`Terminal` → `Input`** if it affects typing in your terminal.
 

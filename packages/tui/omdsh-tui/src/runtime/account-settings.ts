@@ -85,9 +85,9 @@ async function inspectAccountNotifications(
           ...visible.map(item => ({
             label: item.title,
             value: `item:${item.id}`,
-            description: item.body.replace(/\s+/gu, ' ').trim().slice(0, 96),
+            preview: item.body.replace(/\s+/gu, ' ').trim().slice(0, 192),
           })),
-          { label: t('Back'), value: 'back' },
+          { label: t('Back'), value: 'back', tone: 'muted' as const },
         ],
         allowCustom: false,
         notify: false,
@@ -225,20 +225,25 @@ export async function openAccountSettings(ctx: Context, signal: AbortSignal, con
     const key = `${resolveUiLanguage(ctx.tui.prefs().uiLanguage)}:${state?.status}:${running(state)}:${activeNotices.map(item => item.id).join(',')}`
     if (key === optionsKey) return cachedOptions
     optionsKey = key
+    const accountGroup = t('Account')
+    const actionGroup = t('Actions')
     cachedOptions = [
       ...(state?.status === 'credential-stored' ? [
-        { label: t('Use account route'), value: 'use', description: t('Choose an account model') },
+        { label: t('Use account route'), value: 'use', group: accountGroup, preview: t('Choose an account model') },
         ...(activeNotices.length > 0 ? [{
           label: `${t('Notifications')} (${activeNotices.length})`,
           value: 'notifications',
-          description: activeNotices[0]!.title,
+          group: accountGroup,
+          badge: { label: `${activeNotices.length}`, tone: 'warning' as const },
+          preview: activeNotices[0]!.title,
         }] : []),
-        { label: t('Sign out'), value: 'out' },
+        { label: t('Sign out'), value: 'out', group: accountGroup, tone: 'danger' as const, preview: t('Sign out of the shared DeepSeek account on this profile.') },
       ] : state === undefined ? [] : running(state) ? [
-        { label: t('Continue sign-in'), value: 'in' },
-        { label: t('Cancel authorization'), value: 'cancel-auth' },
-      ] : [{ label: t('Sign in'), value: 'in' }]),
-      { label: t('Refresh'), value: 'refresh' }, { label: t('Back'), value: 'back' },
+        { label: t('Continue sign-in'), value: 'in', group: accountGroup, preview: t('Continue the in-progress browser authorization.') },
+        { label: t('Cancel authorization'), value: 'cancel-auth', group: accountGroup, preview: t('Withdraw the in-progress browser authorization attempt.') },
+      ] : [{ label: t('Sign in'), value: 'in', group: accountGroup, preview: t('Sign in with the shared DeepSeek account.') }]),
+      { label: t('Refresh'), value: 'refresh', group: actionGroup, preview: t('Reload account state, profile, and balances.') },
+      { label: t('Back'), value: 'back', tone: 'muted' as const },
     ]
     return cachedOptions
   }
@@ -274,7 +279,8 @@ export async function openAccountSettings(ctx: Context, signal: AbortSignal, con
     subscribe()
     while (!live.aborted) {
       const action = await ctx.tui.prompt({ localize: ['title', 'question', 'actions'], title: 'DeepSeek account', question: 'Manage the account shared with DSH',
-        detail: details(), refreshDocument: details, options: options(), refreshOptions: options, allowCustom: false, notify: false, signal: live })
+        detail: details(), refreshDocument: details, options: options(), refreshOptions: options,
+        dismissLabel: 'Back', allowCustom: false, notify: false, signal: live })
       if (action == null || action === 'back' || live.aborted) return
       if (action === 'refresh') { await reload(); subscribe(); continue }
       if (action === 'notifications') {

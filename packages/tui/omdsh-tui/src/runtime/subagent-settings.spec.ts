@@ -104,7 +104,7 @@ describe('combined subagent settings', () => {
     try {
       await editSettingsEntry(h.ctx, 'subagents:settings', h.signal, true)
       expect(h.prompt.mock.calls[0]![0].question).toBe('Choose a setting to restore')
-      expect(h.prompt.mock.calls[1]![0].options?.find(row => row.value === 'allowedModels')?.description).toContain('Draft')
+      expect(h.prompt.mock.calls[1]![0].options?.find(row => row.value === 'allowedModels')?.badge?.label).toContain('Draft')
       expect(h.mutate).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -228,7 +228,7 @@ describe('combined subagent settings', () => {
       expect(options.some(row => row.value === key('official', 'flash'))).toBe(true)
       return key('official', 'flash')
     }, request => {
-      expect(request.options?.find(row => row.value === 'defaultModel')?.description).toContain('flash · official · Draft')
+      expect(request.options?.find(row => row.value === 'defaultModel')?.badge?.label).toContain('flash · official · Draft')
       return 'apply'
     }])
     try {

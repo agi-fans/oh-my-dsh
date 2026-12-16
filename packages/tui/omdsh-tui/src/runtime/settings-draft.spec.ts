@@ -37,7 +37,7 @@ describe('staged Shell and tool parallelism settings', () => {
   it.each(['bash', 'pwsh'])('saves %s fields with converted units in one owner mutation', async ns => {
     const h = harness(['timeoutMs', '30s', 'maxOutputBytes', '2 MiB', request => {
       expect(request.initialValue).toBe('maxOutputBytes')
-      expect(request.options?.find(row => row.value === 'timeoutMs')?.description).toBe('30s · Draft')
+      expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toBe('30s · Draft')
       expect(h.mutate).not.toHaveBeenCalled(); return '@apply'
     }], ns)
     try {
@@ -54,7 +54,7 @@ describe('staged Shell and tool parallelism settings', () => {
 
   it('uses unset for empty inputs and Ctrl+R, showing composed defaults without pinning them', async () => {
     const h = harness(['timeoutMs', 'maxOutputBytes', '', request => {
-      expect(request.options?.find(row => row.value === 'timeoutMs')?.description).toBe('45s · Draft')
+      expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toBe('45s · Draft')
       return '@apply'
     }])
     h.section.base = { timeoutMs: 45000 }; h.section.user = { timeoutMs: 120000 }
@@ -96,7 +96,7 @@ describe('staged Shell and tool parallelism settings', () => {
     const h = harness(['timeoutMs', '20s', '@apply', request => {
       expect(request.detail).toContain('disk full')
       expect(request.detail).toContain('1 pending change')
-      expect(request.options?.find(row => row.value === 'timeoutMs')?.description).toContain('20s · Draft')
+      expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toContain('20s · Draft')
       return '@apply'
     }])
     h.mutate.mockRejectedValueOnce(new Error('disk full'))
@@ -121,8 +121,8 @@ describe('staged Shell and tool parallelism settings', () => {
       h.section.user = { ...h.section.user, graceMs: 4000 }
       return '@apply'
     }, '@reload', request => {
-      expect(request.options?.find(row => row.value === 'timeoutMs')?.description).toContain('20s · Draft')
-      expect(request.options?.find(row => row.value === 'graceMs')?.description).toContain('4s')
+      expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toContain('20s · Draft')
+      expect(request.options?.find(row => row.value === 'graceMs')?.badge?.label).toContain('4s')
       return '@apply'
     }])
     try {
@@ -142,7 +142,7 @@ describe('staged Shell and tool parallelism settings', () => {
       expect(request.options?.map(row => row.description)).toEqual(['20s', '40s'])
       return choice
     }, request => {
-      const value = request.options?.find(row => row.value === 'timeoutMs')?.description
+      const value = request.options?.find(row => row.value === 'timeoutMs')?.badge?.label
       expect(value).toContain(choice === 'mine' ? '20s · Draft' : '40s · Profile override')
       return choice === 'mine' ? '@apply' : '@cancel'
     }])
@@ -159,7 +159,7 @@ describe('staged Shell and tool parallelism settings', () => {
       h.section.value = { ...h.section.value, timeoutMs: 40000 }
       return '@apply'
     }, '@reload', null, request => {
-      expect(request.options?.find(row => row.value === 'timeoutMs')?.description).toContain('20s · Draft')
+      expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toContain('20s · Draft')
       return '@reload'
     }, 'mine', () => { h.section.revision++; return '@apply' }, '@cancel'])
     try { await h.run(); expect(h.mutate).not.toHaveBeenCalled() }

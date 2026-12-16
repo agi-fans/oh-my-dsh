@@ -78,7 +78,7 @@ describe('model catalog drafts', () => {
   })
 
   it('localizes chrome while leaving model names literal', async () => {
-    await edit([request => { expect(request.options?.[0]?.label).toBe('Settings'); expect(request.options?.[0]?.description).toBe('Apply'); expect(request.options?.find(row => row.value === '@add')?.label).toBe('添加模型'); return '@cancel' }], [{ id: 'Settings', name: 'Apply' }], { language: 'zh-CN' })
+    await edit([request => { expect(request.options?.[0]?.label).toBe('Settings'); expect(request.options?.[0]?.preview).toBe('Apply'); expect(request.options?.find(row => row.value === '@add')?.label).toBe('添加模型'); return '@cancel' }], [{ id: 'Settings', name: 'Apply' }], { language: 'zh-CN' })
   })
 
   it('does not return an edit after interruption', async () => {
@@ -145,7 +145,7 @@ describe('model catalog drafts', () => {
     const ctx = new Context()
     const answers: Answer[] = [
       'model:0',
-      request => { expect(request.options?.find(row => row.value === 'compat')?.description).toBe('Inherited'); return 'compat' },
+      request => { expect(request.options?.find(row => row.value === 'compat')?.badge?.label).toBe('Inherited'); return 'compat' },
       'field:supportsStore', 'false', '@keep',
       'keep', '@keep',
     ]
@@ -213,7 +213,7 @@ describe('model catalog drafts', () => {
     const answers: Answer[] = [
       request => {
         expect(request.options?.find(option => option.value === 'field:supportsStore')).toBeUndefined()
-        expect(request.options?.find(option => option.value === 'stale:supportsStore')?.description).toContain('Unsupported for this protocol')
+        expect(request.options?.find(option => option.value === 'stale:supportsStore')?.preview).toContain('Unsupported for this protocol')
         return 'stale:supportsStore'
       },
       '@inherit',

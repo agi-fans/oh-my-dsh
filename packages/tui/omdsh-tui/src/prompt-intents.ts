@@ -19,7 +19,7 @@
  * @module @agi-fans/dsh-tui/prompt-intents
  */
 
-import type { TuiDocumentPosition, TuiDocumentSource, TuiPrompt } from './definition.ts'
+import type { PromptSummaryRow, TuiDocumentPosition, TuiDocumentSource, TuiPrompt } from './definition.ts'
 
 /** One choice a {@link choose} offers. */
 export interface PromptChoice {
@@ -35,6 +35,12 @@ export interface PromptChoice {
   submitLabel?: string
   /** Semantic badge painted after the description. */
   badge?: { label: string; tone: 'success' | 'warning' | 'error' | 'muted' }
+  /** Focusable but not submittable. */
+  disabled?: boolean
+  /** Non-focusable section heading printed when consecutive options change group. */
+  group?: string
+  /** Visual emphasis for the option label; never changes key semantics. */
+  tone?: 'default' | 'danger' | 'muted'
 }
 
 /** One keyboard chord a {@link choose} list accepts besides Enter and the arrows. */
@@ -102,6 +108,10 @@ export function choosePrompt<const T extends PromptChoice>(request: {
   title: string
   question: string
   detail?: string
+  /** Optional aligned status summary rendered above the prompt body. */
+  summary?: readonly PromptSummaryRow[]
+  /** Label for the dismiss hint; the Esc key itself is unchanged. */
+  dismissLabel?: string
   options: readonly T[]
   /** Value selected when the list opens. */
   initialValue?: string
@@ -127,6 +137,8 @@ export function choosePrompt<const T extends PromptChoice>(request: {
     title: request.title,
     question: request.question,
     ...(request.detail === undefined ? {} : { detail: request.detail }),
+    ...(request.summary === undefined ? {} : { summary: request.summary }),
+    ...(request.dismissLabel === undefined ? {} : { dismissLabel: request.dismissLabel }),
     options: request.options,
     ...(request.initialValue === undefined ? {} : { initialValue: request.initialValue }),
     ...(request.filterable === true ? { filterable: true } : {}),

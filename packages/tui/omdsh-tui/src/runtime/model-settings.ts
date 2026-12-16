@@ -101,14 +101,15 @@ async function providerRows(ctx: Context): Promise<NonNullable<TuiPrompt['option
       const count = active.has(entry.provider) ? (await llm(ctx).listModels(entry.provider)).length : models(profile(section, entry).models).length
       detail += ' · ' + text(ctx, '{count} models', { count })
     } catch (cause) { error = errorText(cause) }
-    return { label: entry.displayName, value: entry.provider, description: entry.provider,
-      preview: error ?? detail, badge: { label: error === undefined ? detail : 'Load error', tone: error === undefined ? 'muted' as const : 'warning' as const } }
+    return { label: entry.displayName, value: entry.provider, preview: error ?? detail,
+      group: text(ctx, 'Providers'),
+      badge: { label: error === undefined ? detail : text(ctx, 'Load error'), tone: error === undefined ? 'muted' as const : 'error' as const } }
   }))
   rows.sort((a, b) => Number(b.value === 'deepseek-official') - Number(a.value === 'deepseek-official'))
   if (active.has('deepseek-account')) {
     try {
       const count = (await llm(ctx).listModels('deepseek-account')).length
-      if (count > 0) rows.unshift({ label: text(ctx, 'DeepSeek Account'), value: 'deepseek-account', description: 'deepseek-account', preview: text(ctx, 'Manage account sign-in, profile and balances.'), badge: { label: text(ctx, '{count} models', { count }), tone: 'muted' } })
+      if (count > 0) rows.unshift({ label: text(ctx, 'DeepSeek Account'), value: 'deepseek-account', preview: text(ctx, 'Manage account sign-in, profile and balances.'), group: text(ctx, 'Providers'), badge: { label: text(ctx, '{count} models', { count }), tone: 'muted' } })
     } catch { /* The account owns its unavailable catalog and sign-in diagnostics. */ }
   }
   return rows
@@ -126,12 +127,12 @@ export async function openModelSettings(ctx: Context, signal: AbortSignal): Prom
       if (version === generation && !closed && !signal.aborted) {
         const adapter = describe(ctx, 'llm-pi-ai')
         const add = ctx.settings.writable && adapter !== undefined && (protocols(adapter).length > 0 || llm(ctx).listConfigurableProviders().some(entry => entry.settingsNs === adapter.ns && entry.declared !== true && walkPath(adapter.value, entry.settingsPath) === undefined))
-        rows = [...next, ...(add ? [{ label: text(ctx, 'Add model provider'), value: '@add' }] : []), { label: text(ctx, 'Refresh'), value: '@refresh' }]
+        rows = [...next, ...(add ? [{ label: text(ctx, 'Add model provider'), value: '@add', group: text(ctx, 'Manage') }] : []), { label: text(ctx, 'Refresh'), value: '@refresh', group: text(ctx, 'Manage') }]
       }
     } catch (error) {
       if (version === generation && !closed && !signal.aborted) rows = [
-        { label: text(ctx, 'Load error'), value: '@error', description: errorText(error), disabled: true },
-        { label: text(ctx, 'Refresh'), value: '@refresh' },
+        { label: text(ctx, 'Load error'), value: '@error', preview: errorText(error), disabled: true },
+        { label: text(ctx, 'Refresh'), value: '@refresh', group: text(ctx, 'Manage') },
       ]
     } finally { if (version === generation) loading = false }
   }
@@ -144,7 +145,7 @@ export async function openModelSettings(ctx: Context, signal: AbortSignal): Prom
       await reload()
       if (signal.aborted) return
       const answer = await ctx.tui.prompt({ ...list, localize: ['title', 'question', 'actions'], title: 'Model providers', question: 'Choose a provider to configure', filterable: true,
-        options: options(), refreshOptions: options, signal })
+        options: options(), refreshOptions: options, dismissLabel: 'Back', signal })
       if (answer === null) return
       if (answer === '@refresh') continue
       if (answer === 'deepseek-account') {
@@ -219,21 +220,30 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
     const hasCompat = compatFields.length > 0 || Object.keys(cleanCompat(value('compat'))).length > 0
     const auth = text(ctx, await authentication(ctx, entry, saved).catch(errorText))
     if (signal.aborted) return
-    const choice = await ctx.tui.prompt({ ...list, localize: ['title', 'question', 'actions'], title: 'Provider settings', question: 'Edit the draft, then Apply to save', detail: [settingsDraftSummary(ctx, changes.size + (key ? 1 : 0) + (creating ? 1 : 0)), entry.displayName, entry.provider, text(ctx, diagnostic)].filter(Boolean).join('\n'),
+    const draftCount = changes.size + (key ? 1 : 0) + (creating ? 1 : 0)
+    const summary = [
+      { label: text(ctx, 'Provider'), value: entry.provider, tone: 'muted' as const },
+      { label: text(ctx, 'Authentication'), value: text(ctx, key === '' ? auth : 'New key ready to save'), tone: key !== '' ? 'warning' as const : auth === 'Key not configured' ? 'warning' as const : 'success' as const },
+    ]
+    const connectionGroup = text(ctx, 'Connection')
+    const modelsGroup = text(ctx, 'Models')
+    const draftGroup = text(ctx, 'Draft')
+    const choice = await ctx.tui.prompt({ ...list, localize: ['title', 'question', 'actions'], title: 'Provider settings', question: 'Edit the draft, then Apply to save', summary,
+      detail: [settingsDraftSummary(ctx, draftCount), entry.displayName !== entry.provider ? entry.displayName : '', text(ctx, diagnostic)].filter(Boolean).join('\n'),
       options: [
-        { label: 'API key', value: 'key', description: key === '' ? auth : text(ctx, 'New key ready to save'), disabled: !canWrite },
-        { label: 'Base URL', value: 'baseURL', description: string(value('baseURL')) || entry.defaultBaseURL || text(ctx, 'Inherited'), disabled: !canWrite },
-        ...(custom(entry) ? [{ label: 'Display name', value: 'displayName', description: string(value('displayName')) || entry.provider, disabled: !canWrite },
-          { label: 'API protocol', value: 'api', description: string(value('api')) || text(ctx, 'Choose'), disabled: !canWrite }] : []),
-        { label: 'Model list', value: 'models', description: models(value('models')).map(model => string(model.id)).join(', ') || text(ctx, 'Inherited'), disabled: !canWrite },
-        ...(hasCompat ? [{ label: 'Compatibility overrides', value: 'compat', description: compatSummary(ctx, value('compat')), disabled: !canWrite }] : []),
-        { label: 'Fetch available models', value: 'fetch', disabled: !canWrite },
-        ...(!custom(entry) ? [{ label: 'Restore default models', value: 'reset', disabled: !canWrite }] : []),
-        ...(describe(ctx, section.ns)?.revision !== section.revision ? [{ label: 'Load latest and keep draft', value: 'reload' }] : []),
-        { label: 'Apply', value: 'apply', disabled: !canWrite },
-        ...(deletable(section, entry) && !creating ? [{ label: 'Delete provider', value: 'delete', disabled: !canWrite }] : []),
-        { label: 'Cancel', value: 'cancel' },
-      ].map(option => ({ ...option, label: text(ctx, option.label) })), signal })
+        { label: 'API key', value: 'key', group: connectionGroup, badge: { label: key === '' ? text(ctx, auth) : text(ctx, 'New key ready to save'), tone: key !== '' || auth === 'Key not configured' ? 'warning' as const : 'success' as const }, preview: text(ctx, 'Leave empty to keep the saved credential. Stored keys are never displayed.'), disabled: !canWrite },
+        { label: 'Base URL', value: 'baseURL', group: connectionGroup, badge: { label: string(value('baseURL')) || entry.defaultBaseURL || text(ctx, 'Inherited'), tone: 'muted' as const }, preview: text(ctx, 'Override the provider endpoint URL.'), disabled: !canWrite },
+        ...(custom(entry) ? [{ label: 'Display name', value: 'displayName', group: connectionGroup, badge: { label: string(value('displayName')) || entry.provider, tone: 'muted' as const }, disabled: !canWrite },
+          { label: 'API protocol', value: 'api', group: connectionGroup, badge: { label: string(value('api')) || text(ctx, 'Choose'), tone: 'muted' as const }, disabled: !canWrite }] : []),
+        { label: 'Model list', value: 'models', group: modelsGroup, badge: { label: models(value('models')).map(model => string(model.id)).join(', ') || text(ctx, 'Inherited'), tone: 'muted' as const }, preview: text(ctx, 'Edit model IDs, names, capacities, input types, and reasoning levels.'), disabled: !canWrite },
+        ...(hasCompat ? [{ label: 'Compatibility overrides', value: 'compat', group: modelsGroup, badge: { label: compatSummary(ctx, value('compat')), tone: 'muted' as const }, preview: text(ctx, 'Override request compatibility fields for this provider.'), disabled: !canWrite }] : []),
+        { label: 'Fetch available models', value: 'fetch', group: modelsGroup, preview: text(ctx, 'Discover models from the provider endpoint and pick them for the draft.'), disabled: !canWrite },
+        ...(!custom(entry) ? [{ label: 'Restore default models', value: 'reset', group: modelsGroup, preview: text(ctx, 'Restore the inherited model list.'), disabled: !canWrite }] : []),
+        ...(describe(ctx, section.ns)?.revision !== section.revision ? [{ label: 'Load latest and keep draft', value: 'reload', group: draftGroup }] : []),
+        { label: 'Apply', value: 'apply', group: draftGroup, submitLabel: text(ctx, 'Apply'), disabled: !canWrite },
+        { label: 'Cancel', value: 'cancel', tone: 'muted' as const },
+        ...(deletable(section, entry) && !creating ? [{ label: 'Delete provider', value: 'delete', group: text(ctx, 'Danger zone'), tone: 'danger' as const, preview: text(ctx, 'Remove this provider and its profile configuration.'), disabled: !canWrite }] : []),
+      ].map(option => ({ ...option, label: text(ctx, option.label) })), dismissLabel: text(ctx, 'Back'), signal })
     if (choice === null || choice === 'cancel') return
     if (!canWrite) continue
     try {
@@ -287,7 +297,7 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
       }
       if (choice === 'delete') {
         const confirm = await ctx.tui.prompt({ ...list, title: 'Delete provider', question: 'Remove this provider from the profile?', detail: entry.displayName + '\n' + entry.provider,
-          options: [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete provider', value: 'delete' }], initialValue: 'cancel', signal })
+          options: [{ label: 'Cancel', value: 'cancel', tone: 'muted' as const }, { label: 'Delete provider', value: 'delete', tone: 'danger' as const, submitLabel: text(ctx, 'Delete') }], initialValue: 'cancel', dismissLabel: text(ctx, 'Back'), signal })
         if (confirm !== 'delete') continue
         signal.throwIfAborted(); assertRevision(ctx, section)
         if (!deletable(section, entry)) throw new Error('This provider is supplied by the deployment and cannot be deleted here.')
