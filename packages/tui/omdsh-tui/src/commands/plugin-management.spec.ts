@@ -25,8 +25,8 @@ async function harness(answers: readonly (string | null)[], settings?: unknown, 
   const listPlugins = vi.fn(async () => [row])
   const installBundle = vi.fn(async (_spec: string, _options: { requestId: PluginInstallRequestId }) => changed)
   const cancelInstall = vi.fn(async (_requestId: PluginInstallRequestId) => ({ status: 'cancelled' }))
-  const listBundles = vi.fn(async () => [{ name: '@deepseek-ai/dsh-subagent-codex', official: true, availability: 'missing', enabled: false, installed: false,
-    optional: false, removable: false, rows: [], overrides: [], installTarget: { spec: '@deepseek-ai/dsh-subagent-codex@0.2.1-rc.2', version: '0.2.1-rc.2' } }])
+  const listBundles = vi.fn(async () => [{ name: '@scope/omdsh-demo', official: true, availability: 'missing', enabled: false, installed: false,
+    optional: false, removable: false, rows: [], overrides: [], installTarget: { spec: '@scope/omdsh-demo@0.2.1-rc.2', version: '0.2.1-rc.2' } }])
   const setBundleEnabled = vi.fn(async () => changed)
   const removeBundle = vi.fn(async () => ({ ...changed, stage: 'remove' as const }))
   const manager = { listPlugins, setPluginEnabled, listBundles, setBundleEnabled, removeBundle, inspect: vi.fn(async () => ({ status: 'accepted', kind: 'registry', name: 'demo', bundle: true, registry: null })), installBundle, cancelInstall }
@@ -125,20 +125,20 @@ describe('native plugin management', () => {
     expect(plugins.changeText({ ...changed, stage: 'install', application, enabled: true })).not.toContain('enabled')
   })
   it('offers an exact runtime-matched install for missing official bundles without enabling an absent package', async () => {
-    const h = await harness(['bundles', '@deepseek-ai/dsh-subagent-codex', 'install', 'accept', null, null])
+    const h = await harness(['bundles', '@scope/omdsh-demo', 'install', 'accept', null, null])
     await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
     expect(h.prompt.mock.calls[1]![0].options?.[0]?.description).toContain('Not installed')
-    expect(h.prompt.mock.calls[2]![0].options?.map(option => option.value)).toEqual(['check', 'install', 'guide'])
+    expect(h.prompt.mock.calls[2]![0].options?.map(option => option.value)).toEqual(['install'])
     expect(h.manager.setBundleEnabled).not.toHaveBeenCalled()
-    expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-subagent-codex@0.2.1-rc.2', undefined, expect.any(AbortSignal))
-    expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-subagent-codex@0.2.1-rc.2', expect.objectContaining({ saveExact: true }))
+    expect(h.manager.inspect).toHaveBeenCalledWith('@scope/omdsh-demo@0.2.1-rc.2', undefined, expect.any(AbortSignal))
+    expect(h.manager.installBundle).toHaveBeenCalledWith('@scope/omdsh-demo@0.2.1-rc.2', expect.objectContaining({ saveExact: true }))
     expect(h.prompt.mock.calls[4]![0]).toMatchObject({ presentation: 'progress', notify: false })
     await h.ctx.fiber.dispose()
   })
 
   it('refreshes the picker after installation completes without cancelling during prompt cleanup', async () => {
-    const h = await harness(['bundles', '@deepseek-ai/dsh-subagent-codex', 'install', 'install', 'bundles', null, null])
-    const answers = ['bundles', '@deepseek-ai/dsh-subagent-codex', 'install', 'accept', 'bundles', null, null]
+    const h = await harness(['bundles', '@scope/omdsh-demo', 'install', 'install', 'bundles', null, null])
+    const answers = ['bundles', '@scope/omdsh-demo', 'install', 'accept', 'bundles', null, null]
     h.prompt.mockReset().mockImplementation(request => {
       if (request.presentation !== 'progress') return Promise.resolve(answers.shift() ?? null)
       return new Promise(resolve => {
@@ -147,9 +147,9 @@ describe('native plugin management', () => {
       })
     })
     h.manager.installBundle.mockImplementation(async () => {
-      h.manager.listBundles.mockResolvedValue([{ name: '@deepseek-ai/dsh-subagent-codex', availability: 'profile', installed: true, enabled: true,
+      h.manager.listBundles.mockResolvedValue([{ name: '@scope/omdsh-demo', availability: 'profile', installed: true, enabled: true,
         rows: [], overrides: [], official: true, optional: false, removable: true }] as never)
-      return { ...changed, stage: 'install', target: '@deepseek-ai/dsh-subagent-codex', enabled: true }
+      return { ...changed, stage: 'install', target: '@scope/omdsh-demo', enabled: true }
     })
     try {
       await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
@@ -158,31 +158,14 @@ describe('native plugin management', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('routes bundled native runtimes to the shared Integration settings without installing a redundant profile copy', async () => {
-    const h = await harness(['bundles', '@deepseek-ai/dsh-subagent-codex', 'settings', 'toggle', null, null])
-    h.manager.listBundles.mockResolvedValue([{ name: '@deepseek-ai/dsh-subagent-codex', official: true, availability: 'installation', installed: false,
-      enabled: false, optional: false, removable: false, rows: [], overrides: [], installTarget: { spec: '@deepseek-ai/dsh-subagent-codex@0.2.1-rc.2', version: '0.2.1-rc.2' } }] as never)
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[1]![0].options![0]!.description).toContain('Installed · Disabled')
-      expect(h.prompt.mock.calls[2]![0].options?.map(option => option.value)).toEqual(['settings'])
-      expect(h.prompt.mock.calls[3]![0]).toMatchObject({ title: 'Codex', question: '' })
-      expect(h.prompt.mock.calls[3]![0].summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Disabled', tone: 'muted' }))
-      expect(h.prompt.mock.calls[2]![0].detail).toContain('Included with omdsh')
-      expect(h.prompt.mock.calls[2]![0].detail).toContain('cannot be uninstalled separately')
-      expect(h.manager.setBundleEnabled).toHaveBeenCalledWith('@deepseek-ai/dsh-subagent-codex', true)
-      expect(h.manager.installBundle).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
   it.each(['accept', null])('confirms uninstall of a profile-owned bundle: %s', async consent => {
-    const bundle = '@deepseek-ai/dsh-subagent-codex'
+    const bundle = '@scope/omdsh-demo'
     const h = await harness(['bundles', bundle, 'remove', consent, null])
     h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'profile', installed: true,
       enabled: true, optional: false, removable: true, rows: [], overrides: [] }] as never)
     try {
       await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0].options).toContainEqual({ label: 'Uninstall', value: 'remove' })
+      expect(h.prompt.mock.calls[2]![0].options).toContainEqual(expect.objectContaining({ label: 'Uninstall', value: 'remove', tone: 'danger' }))
       expect(h.prompt.mock.calls[3]![0]).toMatchObject({ title: 'Uninstall bundle', question: bundle })
       expect(h.prompt.mock.calls[3]![0].detail).toContain('every session using this profile')
       if (consent === 'accept') expect(h.manager.removeBundle).toHaveBeenCalledWith(bundle)
@@ -191,13 +174,13 @@ describe('native plugin management', () => {
   })
 
   it('labels removal of an absent selected bundle as profile removal rather than uninstall', async () => {
-    const bundle = '@deepseek-ai/dsh-subagent-codex'
+    const bundle = '@scope/omdsh-demo'
     const h = await harness(['bundles', bundle, 'remove', null, null])
     h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'missing', installed: false,
       enabled: true, optional: false, removable: true, rows: [], overrides: [] }] as never)
     try {
       await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0].options).toContainEqual({ label: 'Remove from profile', value: 'remove' })
+      expect(h.prompt.mock.calls[2]![0].options).toContainEqual(expect.objectContaining({ label: 'Remove from profile', value: 'remove', tone: 'danger' }))
       expect(h.prompt.mock.calls[3]![0].title).toBe('Remove bundle from profile')
       expect(h.manager.removeBundle).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }
@@ -212,43 +195,12 @@ describe('native plugin management', () => {
     await h.ctx.fiber.dispose()
   })
 
-  it('reports a missing native bundle without probing credentials or executing a task', async () => {
-    const h = await harness(['bundles', '@deepseek-ai/dsh-subagent-codex', 'check', null])
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0].detail).toContain('Bundled runtime')
-      expect(h.prompt.mock.calls[3]![0]).toMatchObject({ presentation: 'document', title: 'Codex · Installation status' })
-      expect(h.prompt.mock.calls[3]![0].detail).toContain('| Installation | Not installed |')
-      expect(h.prompt.mock.calls[3]![0].detail).toContain('Not checked. Runtime startup and sign-in')
-      expect(h.prompt.mock.calls[4]![0]).toMatchObject({ title: '@deepseek-ai/dsh-subagent-codex', initialValue: 'check' })
-      expect(h.commandOutput).not.toHaveBeenCalled()
-      expect(h.manager.installBundle).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('opens native model and permission fields through revision-checked Settings without exposing env', async () => {
-    const mutate = vi.fn(async () => {})
-    const h = await harness(['bundles', '@deepseek-ai/dsh-subagent-codex', 'settings', 'field:permissionMode', '"never"', null, null, null], { writable: true, describe: () => [{ ns: 'subagent-codex', revision: 3,
-      schema: z.object({ model: z.string(), permissionMode: z.union(['never', 'approve-for-me']), env: z.dict(z.string()) }).toJSON(),
-      value: { permissionMode: 'approve-for-me', env: { API_KEY: 'private-secret' } }, base: {}, user: {} }], mutate })
-    h.manager.listBundles.mockResolvedValue([{ name: '@deepseek-ai/dsh-subagent-codex', official: true, availability: 'profile', enabled: true,
-      installed: true, optional: false, removable: true, rows: [{ rowId: 'subagent-codex', moduleName: '@deepseek-ai/dsh-subagent-codex' }], overrides: [] }] as never)
-
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[4]![0]).toMatchObject({ title: 'Permissions' })
-      expect(h.prompt.mock.calls[4]![0].options?.map(option => option.label)).toEqual(['never', 'approve-for-me'])
-      expect(mutate).toHaveBeenCalledWith('subagent-codex', [{ op: 'set', path: ['permissionMode'], value: 'never' }], 3)
-      expect(JSON.stringify(h.prompt.mock.calls)).not.toContain('private-secret')
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
   it('retains direct enablement for generic bundles', async () => {
     const h = await harness(['bundles', 'third-party', 'toggle', null])
     h.manager.listBundles.mockResolvedValue([{ name: 'third-party', availability: 'profile', installed: true, enabled: false, removable: true, rows: [], overrides: [] }] as never)
     try {
       await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0].options).toContainEqual({ label: 'Enable', value: 'toggle' })
+      expect(h.prompt.mock.calls[2]![0].options).toContainEqual(expect.objectContaining({ label: 'Enable', value: 'toggle' }))
       expect(h.manager.setBundleEnabled).toHaveBeenCalledWith('third-party', true)
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -631,7 +583,7 @@ it('returns from a declined toggle to the plugin detail and rechecks stale enabl
 
 
 it('returns through configuration and bundle parents with their filters intact', async () => {
-  const bundle = '@deepseek-ai/dsh-subagent-codex'
+  const bundle = '@scope/omdsh-demo'
   const h = await harness([], { writable: true, describe: () => [{ ns: 'custom', revision: 1,
     schema: z.object({ value: z.string() }).toJSON(), value: {}, base: {}, user: {} }] })
   h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'installation', installed: false,
@@ -643,15 +595,17 @@ it('returns through configuration and bundle parents with their filters intact',
     .mockImplementationOnce(async request => {
       Object.assign(promptBrowserState(request)!, { query: 'codex', selected: bundle })
       return bundle
-    }).mockResolvedValueOnce('settings').mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
+    }).mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce(null)
   try {
     expect((await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal))?.result.kind).toBe('success')
     expect(h.prompt.mock.calls[3]![0].title).toBe('Plugin settings')
     expect(promptBrowserState(h.prompt.mock.calls[3]![0])).toMatchObject({ query: 'custom', selected: 'advanced:custom' })
-    expect(h.prompt.mock.calls[8]![0]).toMatchObject({ title: bundle, initialValue: 'settings' })
-    expect(h.prompt.mock.calls[9]![0].title).toBe('Bundles')
-    expect(promptBrowserState(h.prompt.mock.calls[9]![0])).toMatchObject({ query: 'codex', selected: bundle })
-    expect(h.prompt.mock.calls[10]![0].title).toBe('Plugins')
+    const bundleAt = h.prompt.mock.calls.findIndex(([request]) => request.title === bundle)
+    expect(bundleAt).toBeGreaterThan(0)
+    expect(h.prompt.mock.calls[bundleAt]![0]).toMatchObject({ title: bundle })
+    expect(h.prompt.mock.calls[bundleAt + 1]![0].title).toBe('Bundles')
+    expect(promptBrowserState(h.prompt.mock.calls[bundleAt + 1]![0])).toMatchObject({ query: 'codex', selected: bundle })
+    expect(h.prompt.mock.calls[bundleAt + 2]![0].title).toBe('Plugins')
   } finally { await h.ctx.fiber.dispose() }
 })
 

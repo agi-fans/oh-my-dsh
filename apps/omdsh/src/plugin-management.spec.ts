@@ -48,7 +48,10 @@ try {
   await ctx.settings.mutate(registrySetting.ns, [{ op: 'unset', path: ['selectedDefault'] }], restoredPreset.revision)
   assert.equal(ctx.agentPresets.defaultId, originalPreset)
 
-  assert.equal(forms.find(row => row.id === 'integration:codex').section, 'integrations')
+  assert.equal(forms.find(row => row.id === 'integration:codex'), undefined, 'legacy bundle integrations are replaced by OAR')
+  for (const runtime of ['codex', 'claude', 'antigravity', 'grok', 'kimi', 'opencode', 'pi']) {
+    assert.ok(forms.some(row => row.id === 'oar:' + runtime && row.section === 'integrations' && row.subgroup === 'Agents'), 'OAR ' + runtime + ' settings entry')
+  }
   // The advisor was removed with its plugin, so neither its settings section nor
   // its product form may survive the composition.
   assert.equal(forms.find(row => row.id === 'advisor'), undefined)
@@ -63,19 +66,15 @@ try {
   assert.ok(plugins.some(row => row.patchId === 'timeline' && row.moduleName === '@agi-fans/dsh-tui/timeline-runtime' && row.enabled === false), 'Timeline wrapper row ships disabled')
   assert.ok(plugins.some(row => row.patchId === 'deliverable-file-references' && row.enabled === true), 'deliverable-file-references mounted')
   assert.ok(plugins.some(row => row.patchId === 'session-title-llm' && row.moduleName === '@deepseek-ai/dsh-session-title-all-prompts-llm' && row.enabled === true), 'all-prompts title provider mounted by default')
-  for (const name of [
-    '@deepseek-ai/dsh-subagent-codex',
-    '@deepseek-ai/dsh-subagent-claude-code',
-  ]) {
-    const bundle = bundles.find(row => row.name === name)
-    assert.equal(bundle.availability, 'installation', name + ' ships with omdsh')
-    assert.equal(bundle.enabled, false, name + ' starts disabled')
-    assert.equal(bundle.removable, false, name + ' is installation-owned')
-    assert.equal((await manager.setBundleEnabled(name, true)).application, 'applied')
-    assert.equal((await manager.listBundles()).find(row => row.name === name).enabled, true)
-    assert.equal((await manager.setBundleEnabled(name, false)).application, 'applied')
-    assert.equal((await manager.listBundles()).find(row => row.name === name).enabled, false)
+  for (const runtime of ['codex', 'claude']) {
+    const id = 'subagent-oar-' + runtime
+    assert.ok(plugins.some(row => row.patchId === id && row.moduleName === '@deepseek-ai/dsh-experimental-subagent-oar' && row.enabled === true), id + ' mounts by default')
   }
+  for (const runtime of ['antigravity', 'grok', 'kimi', 'opencode', 'pi']) {
+    const id = 'subagent-oar-' + runtime
+    assert.ok(plugins.some(row => row.patchId === id && row.moduleName === '@deepseek-ai/dsh-experimental-subagent-oar' && row.enabled === false), id + ' stays off by default')
+  }
+  assert.ok(plugins.some(row => row.patchId === 'tool-subagent-oar' && row.moduleName === '@deepseek-ai/dsh-experimental-tool-subagent-oar' && row.enabled === true), 'OAR subagent tool mounts by default')
   for (const name of [
     '@deepseek-ai/dsh-experimental-auto-review',
     '@deepseek-ai/dsh-experimental-tool-worktree',

@@ -639,6 +639,81 @@
   - id: subagent-model-selection-settings
     name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
+  # OAR external subagents use the local Codex and Claude Code CLIs rather than
+  # bundling pinned runtimes. Permission flags live in launchArgs so they stay
+  # fixed per provider instance; Claude must keep --permission-prompts none.
+  - id: subagent-oar-codex
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    config:
+      runtime: codex
+      providerName: oar-codex
+      launchArgs:
+        - -c
+        - 'sandbox_mode="workspace-write"'
+
+  - id: subagent-oar-claude
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    config:
+      runtime: claude
+      providerName: oar-claude
+      launchArgs:
+        - --permission-mode
+        - dontAsk
+        - --permission-prompts
+        - none
+
+  # Additional OAR runtimes stay off by default. Only Codex and Claude Code
+  # have upstream native e2e validation; OAR runs Antigravity, Grok, Kimi and
+  # OpenCode in YOLO / auto-approve mode, and Pi loads in-process with the
+  # workspace auto-trusted and no DSH sandbox. Enable the Additional OAR
+  # runtimes feature only when that permission boundary is intended.
+  - id: subagent-oar-antigravity
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    disabled: true
+    config:
+      runtime: antigravity
+      providerName: oar-antigravity
+
+  - id: subagent-oar-grok
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    disabled: true
+    config:
+      runtime: grok
+      providerName: oar-grok
+
+  - id: subagent-oar-kimi
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    disabled: true
+    config:
+      runtime: kimi
+      providerName: oar-kimi
+
+  - id: subagent-oar-opencode
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    disabled: true
+    config:
+      runtime: opencode
+      providerName: oar-opencode
+
+  - id: subagent-oar-pi
+    name: '@deepseek-ai/dsh-experimental-subagent-oar'
+    disabled: true
+    config:
+      runtime: pi
+      providerName: oar-pi
+
+  - id: tool-subagent-oar
+    name: '@deepseek-ai/dsh-experimental-tool-subagent-oar'
+    config:
+      providers:
+        codex: oar-codex
+        claude: oar-claude
+        antigravity: oar-antigravity
+        grok: oar-grok
+        kimi: oar-kimi
+        opencode: oar-opencode
+        pi: oar-pi
+
   - id: subagent-spawn
     name: '@deepseek-ai/dsh-subagent-spawn-in-process'
     config:

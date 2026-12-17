@@ -152,7 +152,6 @@ import {
 } from '../views/settings-list.ts'
 import { editSettingsEntry, pluginSettingsEntries, resetSettingsControl, setSettingsEntry, showSettingsError } from './plugin-settings.ts'
 import { preferenceChanges } from './settings-preferences.ts'
-import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager'
 import {
   appendTrajectoryEvent,
   applyTrajectoryEvent,
@@ -6705,16 +6704,9 @@ export function apply(ctx: Context, config: Config): void {
   })
   ctx.inject(['settings', 'credentials'], (settingsCtx) => {
     settingsCtx.effect(() => {
-      let bundles: readonly BundleInfo[] | undefined
-      let inventoryVersion = 0
       return tui.bindPluginSettings({
-        entries: () => pluginSettingsEntries(settingsCtx, bundles),
-        refresh: async () => {
-          const version = ++inventoryVersion
-          const fresh = await settingsCtx.get('pluginManager')?.listBundles()
-          if (version === inventoryVersion) bundles = fresh
-          return pluginSettingsEntries(settingsCtx, fresh)
-        },
+        entries: () => pluginSettingsEntries(settingsCtx),
+        refresh: async () => pluginSettingsEntries(settingsCtx),
         edit: (id, signal) => editSettingsEntry(settingsCtx, id, signal),
         set: (entry, value, signal) => setSettingsEntry(settingsCtx, entry, value, signal),
         reset: async (id, entry, signal, label) => {

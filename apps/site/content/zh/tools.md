@@ -40,7 +40,7 @@ description: 了解 omdsh 内置工具与 4 种 Agent 预设（Standard、PTC、
 - **定时提醒（`schedule_*`）**：创建和调整基于时间规则的持久提醒，配合 `/schedule` 管理与查看投递历史。
 
 ### 5. 多智能体、团队协作与外部扩展
-- **子智能体与团队工具**：内置 `subagent` / `subagent_fork` / `subagent_isolated`、`workflow_run`（`Standard` 预设可用，`PTC` 隐藏），以及开启 `/team on` 后开放的 `team_task_*` 共享任务板工具；启用内置集成后增加 `subagent_codex` / `subagent_claude_code`。详见[子智能体与团队协作](subagents.md)。
+- **子智能体与团队工具**：内置 `subagent` / `subagent_fork` / `subagent_isolated`、`workflow_run`（`Standard` 预设可用，`PTC` 隐藏），以及开启 `/team on` 后开放的 `team_task_*` 共享任务板工具；启用 OAR 外部子智能体后增加 `subagent_oar`（可选 `codex` / `claude` / `antigravity` / `grok` / `kimi` / `opencode` / `pi` 运行时）。详见[子智能体与团队协作](subagents.md)。
 - **会话历史检索（`session_*`）**：让模型检索历史会话与事件记录；如需节省上下文，可在 `/settings` → **`插件` → `可选功能`** 中关闭。
 - **MCP 工具与资源（`mcp__*`、`mcp-resources`）**：在 `/mcp` 连接任意 MCP 服务器后自动出现对应工具与资源读取能力。
 

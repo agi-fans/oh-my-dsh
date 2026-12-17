@@ -79,4 +79,4 @@ description: 学会用 /plan 先定方案再动手，掌握运行中排队、插
 
 当单个智能体一步步干太慢、需要把大任务拆成几路并行时，继续阅读下一篇：
 
-- [多智能体协作与 Agent Teams](multi-agent.md) — 什么时候用子智能体、什么时候开 `/team`，以及如何把任务交给 Codex / Claude Code。
+- [多智能体协作与 Agent Teams](multi-agent.md) — 什么时候用子智能体、什么时候开 `/team`，以及如何通过 OAR 把任务交给外部代理。

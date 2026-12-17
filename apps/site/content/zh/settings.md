@@ -76,7 +76,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 ### 子代理（`Agents` / `Subagents`）
 
 - **通用设置（`Subagents`）**：统一配置最大派生深度（默认 `1`）、最大并行子智能体数、可选的**默认模型**（未显式指定路由时替代继承父会话模型，独立于白名单生效），以及是否启用“允许的子智能体模型”白名单（修改对后续委派生效）。
-- **Codex 与 Claude Code**：开关这两项内置原生子智能体集成、查看 **`安装状态`**，以及分别设置独立的**模型**（留空继承原生配置）和**权限模式**（Codex 默认 `never`，Claude Code 默认 `dontAsk`）。
+- **OAR 外部子智能体**：可分别配置 `Codex`、`Claude Code`、`Antigravity`、`Grok`、`Kimi Code`、`OpenCode`、`Pi` 七个 OAR 运行时，包括**模型**、**推理强度**、**超时**、支持时的**启动参数**与**环境变量覆盖**。全局 `subagent_oar` 按运行时选择。Codex 与 Claude Code 默认开启并使用保守权限参数；其余五个由 **`额外 OAR 运行时（实验性）`** 开关控制，因为 OAR 会以 YOLO / 自动放行模式运行这些 CLI 运行时，而 Pi 在进程内运行并自动信任工作区、没有 DSH 沙箱。
 
 ### 集成（`Integrations`）
 
@@ -90,6 +90,8 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 
 | 开关 | 默认 | 作用 |
 |---|---|---|
+| **OAR 外部子智能体（实验性）** | 开 | 启用 `subagent_oar` 及 Codex（OAR）/ Claude Code（OAR）提供方；需要 `PATH` 中存在本机 CLI |
+| **额外 OAR 运行时（实验性）** | 关 | 暴露 Antigravity、Grok、Kimi Code、OpenCode 与 Pi；OAR 对 CLI 运行时自动放行/YOLO，Pi 在进程内运行且没有 DSH 沙箱 |
 | **记录文件变更** | 开 | 不再逐回合记录改动文件，也不做回合起止 Git 快照 |
 | **会话历史工具** | 开 | 模型不再拥有历史会话检索/追踪工具（`session_search` 等） |
 | **Ralph 循环** | 关 | 保持关闭，需要时再在此开启 |

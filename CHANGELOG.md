@@ -14,6 +14,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Pinned `@deepseek-ai/cordis@4.2.1` and `@deepseek-ai/cordis-plugin-loader` / `-group` / `-include@1.2.1` so fresh npm installs of the packed application resolve the Cordis cohort without peer conflicts.
+- Switched external subagents to OAR (`@deepseek-ai/dsh-experimental-subagent-oar` + `@deepseek-ai/dsh-experimental-tool-subagent-oar`): one `subagent_oar` tool supports the seven default runtimes, with Codex and Claude Code enabled by default under **OAR external subagents (experimental)** and Antigravity, Grok, Kimi Code, OpenCode, and Pi gated behind the off-by-default **Additional OAR runtimes (experimental)** toggle (OAR auto-approves/YOLO for those CLI runtimes and runs Pi in-process without a DSH sandbox); replaced the bundled platform runtimes and legacy bundle integrations, and added per-runtime OAR settings (model, effort, timeout, launch arguments, environment overrides).
 - Unified the settings hierarchy across `/settings` and its secondary panels: semantic status summaries with color and glyphs, grouped actions with right-aligned state badges, selected-row explanations in previews, danger/muted emphasis, and plugin summary tones in the main settings overlay.
 - Improved streaming responsiveness in long sessions by reusing the rendered transcript prefix before the active tail and caching painted sticky prompt labels.
 

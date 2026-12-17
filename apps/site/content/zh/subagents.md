@@ -1,5 +1,5 @@
 ---
-description: 深入理解 omdsh 的内置子智能体、Agent Teams（/team）共享任务板、Codex/Claude Code 原生集成，以及深度/并发/模型白名单配置。
+description: 深入理解 omdsh 的内置子智能体、Agent Teams（/team）共享任务板、OAR 外部子智能体，以及深度/并发/模型白名单配置。
 ---
 
 # 子智能体与团队协作
@@ -35,17 +35,18 @@ description: 深入理解 omdsh 的内置子智能体、Agent Teams（/team）�
 - 在子智能体视图内执行 `/team` 会自动解析并操作根会话的任务板。
 - **任务并发保护**：任务板基于乐观并发控制（Compare-and-Set），单棵会话树最多支持 **256** 项任务，每个任务支持声明 **`writeScopes`**（允许写入的文件或目录范围）——当多个任务声明的写范围出现重叠时，任务板会显式给出写范围冲突警告。
 
-## 三、外部子智能体集成：Codex 与 Claude Code
+## 三、外部子智能体：通过 OAR 接入七种运行时
 
-omdsh 随包内置了 **Codex**（`@deepseek-ai/dsh-subagent-codex`）和 **Claude Code**（`@deepseek-ai/dsh-subagent-claude-code`）两个原生子智能体集成（默认关闭）：
+omdsh 通过 OAR（`@deepseek-ai/dsh-experimental-subagent-oar` 与 `@deepseek-ai/dsh-experimental-tool-subagent-oar`）委派外部一次性任务，不再携带原版 Codex / Claude Code 的固定平台运行时，而是直接使用本机已安装的 CLI 与包内 Pi SDK：
 
-- **启用与配置路径**：前往 `/settings` → **`插件` → `子代理`**（或 `/plugins` → `插件包` → `集成设置`）。
-- **核心行为特点**：
-- 使用各自随包固定的平台运行时（不依赖系统 `PATH` 上临时装的版本）；
-- 登录凭据与默认模型直接沿用你本机的原生 Codex / Claude Code 配置（omdsh 不读取也不存储它们的登录凭据）；
-- 子代理的权限模式与主会话互相独立，**默认值保守**（**Codex 默认 `never`，Claude Code 默认 `dontAsk`**），按需放宽后再允许它们改文件；
-- 均为**一次性纯文本任务**：只返回最终结论给主助手，不支持中途续跑，也不产生本地子会话记录；
-- 出于安全原因，默认会清除父进程中的凭据类环境变量，不会把主会话的 API Key 隐式传给外部子代理。
+- **配置路径**：`/settings` → **`插件` → `子代理`** 列出 `Codex（OAR）`、`Claude Code（OAR）`、`Antigravity（OAR）`、`Grok（OAR）`、`Kimi Code（OAR）`、`OpenCode（OAR）` 与 `Pi（OAR）`。
+- **默认暴露范围**：`Codex（OAR）` 与 `Claude Code（OAR）` 由 **`可选功能` → `OAR 外部子智能体（实验性）`** 默认开启；其余五个默认关闭，需要在 **`可选功能` → `额外 OAR 运行时（实验性）`** 中启用。OAR 会以 YOLO / 自动放行模式运行 Antigravity、Grok、Kimi Code 与 OpenCode，Pi 则在进程内运行并自动信任工作区、没有 DSH 沙箱。
+- **运行时前提**：`codex`、`claude`、`grok`、`kimi`、`opencode` 需要已安装并登录的 CLI 位于 `PATH`，并沿用各自原生配置；`antigravity` 使用本机 ACP 服务器（`agy_acp_server.par`，Windows 为 `agy_acp_server.exe`，或设置 `OAR_ANTIGRAVITY_BIN`），`pi` 使用内置 Pi SDK，无需单独可执行文件。omdsh 不负责安装、认证或更新这些代理。上游仅 Codex 与 Claude Code 有原生 e2e 覆盖，其余运行时需要按真实环境验收。
+- **单一工具、按调用选运行时**：全局工具 `subagent_oar` 接受 `runtime: "codex" | "claude" | "antigravity" | "grok" | "kimi" | "opencode" | "pi"`；额外的运行时功能关闭时其 provider 未激活，调用会在执行时报错。原生登录、默认模型、工具设置与原生历史都由所选运行时负责。
+- **权限参数**：原生权限标志保存在各 provider 的启动参数中，默认 Codex 为 `-c sandbox_mode="workspace-write"`，Claude 为 `--permission-mode dontAsk --permission-prompts none`；这些外部进程没有 DSH 审批界面，Claude 若未显式指定权限模式会继承 OAR 默认的权限绕过行为。额外 CLI 运行时使用 OAR 自动放行 / YOLO，Pi 在进程内运行且没有 DSH 沙箱或审批提示。
+- **配置项**：每个运行时的 OAR 设置页可编辑模型、推理强度、超时、启动参数（Pi 不支持）与环境变量覆盖；修改会写入配置档案补丁并重新加载提供方。启动参数为 JSON 字符串数组，修改会整体替换。
+- **一次性纯文本任务**：只把最终根答复或安全失败诊断返回父会话，不提供中途续跑、进度流或本地子会话记录。原生进程由 OAR 管理，因此 DSH subprocess 沙箱和托管后代进程清理不会生效；取消前已发生的文件修改会保留。
+- 出于安全原因，父进程中的凭据类环境变量会先被清除，再应用显式环境变量覆盖，不会隐式泄露主会话的 API Key。
 
 ## 四、限制与进阶配置
 

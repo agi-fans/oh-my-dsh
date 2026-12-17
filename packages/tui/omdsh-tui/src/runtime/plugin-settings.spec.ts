@@ -101,7 +101,6 @@ describe('plugin configuration', () => {
       expect(entries.find(entry => entry.id === 'permission')).toMatchObject({ subgroup: 'Session controls' })
       expect(entries.find(entry => entry.id === 'agent-preset-registry')).toMatchObject({ subgroup: 'New sessions' })
       expect(entries.find(entry => entry.id === 'advanced:permission')).toMatchObject({ subgroup: 'Additional fields', fields: ['future'] })
-      expect(entries.find(entry => entry.id === 'integration:codex')).toMatchObject({ subgroup: 'Agents' })
       expect(entries.some(entry => entry.id === 'agent-behavior' || entry.id === 'private-page')).toBe(false)
       // A namespace without a product form keeps only its unclaimed fields.
       expect(entries.find(entry => entry.id === 'advanced:sample-form')).toMatchObject({ section: 'advanced', fields: ['mode', 'future'] })
@@ -114,13 +113,13 @@ describe('plugin configuration', () => {
 
   it('keeps third-party namespaces distinct from product and native control identities', async () => {
     const h = await harness([])
-    h.describe.mockReturnValue(['sample-form', 'advanced:sample-form', 'integration:codex', 'constructor'].map(ns => ({ ...h.section, ns,
+    h.describe.mockReturnValue(['sample-form', 'advanced:sample-form', 'integration:legacy', 'constructor'].map(ns => ({ ...h.section, ns,
       schema: z.object({ mode: z.union(['off', 'one', 'two'] as const), extra: z.string() }).toJSON() })))
     h.ctx.provide('pluginManager', {} as never)
     try {
       const entries = config.pluginSettingsEntries(h.ctx)
       expect(new Set(entries.map(entry => entry.id)).size).toBe(entries.length)
-      expect(entries.find(entry => entry.id === 'advanced:integration:codex')?.namespace).toBe('integration:codex')
+      expect(entries.find(entry => entry.id === 'advanced:integration:legacy')?.namespace).toBe('integration:legacy')
       expect(entries.find(entry => entry.id === 'advanced:constructor')?.fields).toEqual(['mode', 'extra'])
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -293,109 +292,6 @@ describe('plugin configuration', () => {
       await config.editSettingsEntry(h.ctx, 'advanced:sample-form', new AbortController().signal)
       // No product form claims anything here, so Advanced owns every field.
       expect(h.prompt.mock.calls[0]![0].options?.map(option => option.label)).toEqual(['mode', 'future'])
-      h.section.ns = 'subagent-codex'
-      h.section.schema = z.object({ model: z.string(), permissionMode: z.string(), env: z.dict(z.string()), disposeGraceMs: z.number() }).toJSON()
-      expect(config.pluginSettingsEntries(h.ctx)).toMatchObject([{ fields: ['disposeGraceMs'] }])
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('enables a shipped native integration through Plugin Manager and re-reads its state', async () => {
-    const h = await harness(['toggle', null])
-    const row = { name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: false, rows: [] }
-    const listBundles = vi.fn(async () => [row])
-    const setBundleEnabled = vi.fn(async (_name: string, enabled: boolean) => { row.enabled = enabled; return { application: 'applied', enabled } })
-    h.ctx.provide('pluginManager', { listBundles, setBundleEnabled } as never)
-    try {
-      expect(config.pluginSettingsEntries(h.ctx).find(entry => entry.id === 'integration:codex')).toMatchObject({ label: 'Codex', section: 'integrations' })
-      await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
-      expect(setBundleEnabled).toHaveBeenCalledWith(row.name, true)
-      expect(h.prompt.mock.calls[0]![0].summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Disabled', tone: 'muted' }))
-      expect(h.prompt.mock.calls[1]![0].summary).toContainEqual(expect.objectContaining({ label: 'Status', value: 'Enabled', tone: 'success' }))
-      expect(listBundles).toHaveBeenCalledTimes(2)
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('awaits the status reader, reads fresh registration, and closes on owner cancellation', async () => {
-    const h = await harness(['check'])
-    const closing = new AbortController()
-    const row = { name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: false, rows: [] }
-    const listBundles = vi.fn(async () => [{ ...row, enabled: true }]).mockResolvedValueOnce([row])
-    const setBundleEnabled = vi.fn()
-    h.ctx.provide('pluginManager', { listBundles, listPlugins: async () => [], setBundleEnabled } as never)
-    h.prompt.mockImplementation(request => new Promise(resolve => {
-      request.signal!.addEventListener('abort', () => { resolve(null) }, { once: true })
-    }))
-    try {
-      const operation = config.editSettingsEntry(h.ctx, 'integration:codex', closing.signal)
-      await vi.waitFor(() => { expect(h.prompt).toHaveBeenCalledTimes(2) })
-      expect(h.prompt.mock.calls[1]![0]).toMatchObject({ presentation: 'document', title: 'Codex · Installation status' })
-      expect(h.prompt.mock.calls[1]![0].detail).toContain('| Profile | Enabled |')
-      expect(h.prompt.mock.calls[1]![0].detail).toContain('Not checked. Runtime startup and sign-in')
-      expect(h.commandOutput).not.toHaveBeenCalled()
-      expect(h.prompt).toHaveBeenCalledTimes(2)
-      closing.abort()
-      await operation
-      expect(h.prompt).toHaveBeenCalledTimes(2)
-      expect(setBundleEnabled).not.toHaveBeenCalled()
-      expect(h.set).not.toHaveBeenCalled()
-    } finally { closing.abort(); await h.ctx.fiber.dispose() }
-  })
-
-  it('refreshes status, retains a failed refresh snapshot and copies the visible document', async () => {
-    const h = await harness([])
-    const bundle = { name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: true, version: '1.0', rows: [] }
-    const listBundles = vi.fn().mockResolvedValueOnce([bundle]).mockRejectedValueOnce(new Error('temporarily unavailable'))
-      .mockResolvedValueOnce([{ ...bundle, enabled: false }]).mockResolvedValueOnce([])
-    const listPlugins = vi.fn(async () => [])
-    const copyText = vi.fn(async () => {})
-    h.ctx.provide('pluginManager', { listBundles, listPlugins } as never)
-    Object.assign(h.ctx.tui, { copyText })
-    h.prompt.mockImplementationOnce(async request => {
-      request.onDocumentPosition?.({ row: 4, wrap: 0, query: 'Profile' })
-      return 'refresh'
-    }).mockResolvedValueOnce('copy').mockResolvedValueOnce('refresh').mockResolvedValueOnce('refresh').mockResolvedValueOnce(null)
-    try {
-      await config.showIntegrationStatus(h.ctx, bundle.name, new AbortController().signal)
-      const stale = h.prompt.mock.calls[1]![0]
-      expect(stale.detail).toContain('Showing the last loaded state')
-      expect(stale.detail).toContain('| Profile | Enabled |')
-      expect(stale.documentPosition).toEqual({ row: 4, wrap: 0, query: 'Profile' })
-      expect(copyText).toHaveBeenCalledWith(stale.detail, 'Codex · Installation status')
-      expect(h.prompt.mock.calls[3]![0].detail).toContain('| Profile | Disabled |')
-      expect(h.prompt.mock.calls[3]![0].detail).not.toContain('Could not refresh')
-      expect(h.prompt.mock.calls[4]![0].detail).toBe('This integration is no longer registered in this profile.')
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('offers retry after an initial status failure and returns from usage notes to the selected action', async () => {
-    const h = await harness(['refresh', null])
-    const bundle = { name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: true, rows: [] }
-    const listBundles = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue([bundle])
-    h.ctx.provide('pluginManager', { listBundles, listPlugins: async () => [] } as never)
-    try {
-      await config.showIntegrationStatus(h.ctx, bundle.name, new AbortController().signal)
-      expect(h.prompt.mock.calls[0]![0].detail).toContain('Could not load installation status')
-      expect(h.prompt.mock.calls[1]![0].detail).toContain('| Profile | Enabled |')
-      h.prompt.mockClear().mockResolvedValueOnce('guide').mockResolvedValueOnce(null).mockResolvedValueOnce(null)
-      await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
-      expect(h.prompt.mock.calls[0]![0].summary).toContainEqual(expect.objectContaining({ label: 'Runtime', value: 'Bundled runtime · Codex' }))
-      expect(h.prompt.mock.calls[0]![0].detail).not.toContain('scrubbed')
-      expect(h.prompt.mock.calls[1]![0]).toMatchObject({ presentation: 'document', title: 'Codex · Usage notes' })
-      expect(h.prompt.mock.calls[1]![0].detail).toContain('scrubbed')
-      expect(h.prompt.mock.calls[2]![0].initialValue).toBe('guide')
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('directs missing native packages to Plugins without enabling or installing them', async () => {
-    const h = await harness([])
-    const setBundleEnabled = vi.fn(), installBundle = vi.fn()
-    h.ctx.provide('pluginManager', { listBundles: async () => [], setBundleEnabled, installBundle } as never)
-    try {
-      await config.editSettingsEntry(h.ctx, 'integration:claude', new AbortController().signal)
-      expect(h.notice).toHaveBeenCalledWith(expect.stringContaining('/plugins → Bundles'), { level: 'error' })
-      expect(setBundleEnabled).not.toHaveBeenCalled()
-      expect(installBundle).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -525,21 +421,6 @@ describe('plugin configuration', () => {
       expect(config.pluginSettingsEntries(h.ctx)[0]?.inline?.choices).toEqual([])
       await expect(config.setSettingsEntry(h.ctx, entry, '"off"', new AbortController().signal)).rejects.toThrow('read-only')
       expect(h.mutate).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('opens a native model directly without a field picker and leaves permissions intact', async () => {
-    const h = await harness(['field:model', 'new-model', null])
-    h.section.ns = 'subagent-codex'
-    h.section.schema = z.object({ model: z.string(), permissionMode: z.string() }).toJSON()
-    Object.assign(h.section.value, { model: 'old-model', permissionMode: 'never' })
-    const row = { name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: true, rows: [{ moduleName: '@deepseek-ai/dsh-subagent-codex', rowId: 'subagent-codex' }] }
-    h.ctx.provide('pluginManager', { listBundles: async () => [row] } as never)
-    try {
-      await config.editSettingsEntry(h.ctx, 'integration:codex', new AbortController().signal)
-      expect(h.prompt.mock.calls[0]![0].options).toContainEqual(expect.objectContaining({ label: 'Model', value: 'field:model' }))
-      expect(h.prompt.mock.calls[1]![0]).toMatchObject({ title: 'Model', question: 'Enter a value', initialInput: 'old-model' })
-      expect(h.mutate).toHaveBeenCalledWith('subagent-codex', [{ op: 'set', path: ['model'], value: 'new-model' }], 7)
     } finally { await h.ctx.fiber.dispose() }
   })
 

@@ -1,5 +1,5 @@
 ---
-description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 Codex、Claude Code、Git Worktree、自动审查与 Tmux 上下文。
+description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 OAR 外部子智能体、Git Worktree、自动审查与 Tmux 上下文。
 ---
 
 # 安装插件与内置集成
@@ -25,13 +25,14 @@ description: 在 /plugins 中浏览和安装第三方插件包，以及开启和
 
 omdsh 安装后已经自带了一批实用扩展，不需要额外下载，按需打开即可：
 
-### 1. Codex 与 Claude Code 原生子智能体（默认关闭）
+### 1. OAR 外部子智能体（Codex / Claude Code 默认开启）
 
-如果你本地已经安装了 Codex 或 Claude Code，可以把独立任务直接委派给它们：
+如果你本地已经安装了 Codex 或 Claude Code，可以通过 OAR 把独立任务委派给它们：
 
-1. 运行 `/settings` → **`插件`（`Plugins`）→ `子代理`（`Agents`）**（或在 `/plugins` → `插件包` 中找到它们并打开集成设置）。
-2. 选择 `Codex` 或 `Claude Code` 并启用；先点 **`安装状态`** 确认运行环境正常。
-3. **模型**留空会自动继承各自的原生登录与默认设置；**权限**与主会话独立（默认保守：Codex 为 `never`，Claude Code 为 `dontAsk`），需要允许它们改文件时再按需调整。
+1. 确认 `PATH` 中已安装并登录 `codex` 和/或 `claude`，并完成各自的本地配置。
+2. 运行 `/settings` → **`插件`（`Plugins`）→ `子代理`（`Agents`）**，选择 **`Codex（OAR）`** 或 **`Claude Code（OAR）`**，按需查看或编辑模型、推理强度、超时、启动参数与环境变量覆盖。
+3. Codex 默认参数为 `-c sandbox_mode="workspace-write"`，Claude Code 默认参数为 `--permission-mode dontAsk --permission-prompts none`；两者由 **`可选功能` → `OAR 外部子智能体（实验性）`** 控制（默认开启）。
+4. 另有五个 OAR 运行时（`Antigravity`、`Grok`、`Kimi Code`、`OpenCode`、`Pi`）已注册但默认关闭，需在 **`可选功能` → `额外 OAR 运行时（实验性）`** 中按需启用。OAR 会以 YOLO / 自动放行模式运行这些 CLI 运行时，Pi 则在进程内运行并自动信任工作区、没有 DSH 沙箱；仅在明确需要该权限边界时开启。
 
 ### 2. Git Worktree 隔离工作区与自动审查（默认开启）
 
@@ -68,7 +69,7 @@ omdsh plugin remove @scope/my-plugin  # 卸载插件包
 
 ## 常见问题
 
-- **为什么某些随包自带的插件不能卸载？** 内置扩展（如 Codex、Claude Code、Git Worktree、Auto review）随 `omdsh` 本体一起更新，无法单独卸载，但随时可以在 `/plugins` → `插件包` 中**禁用**，禁用后后续升级也会尊重你的选择保持关闭。
+- **为什么某些随包自带的插件不能卸载？** 内置扩展（Git Worktree、Auto review、Tmux 位置上下文与 OAR runtime 行）随 `omdsh` 本体一起更新，无法单独卸载；Git Worktree 与 Auto review 可在 `/plugins` → `插件包` 中禁用，OAR runtime 行由 `/settings` 的**可选功能**开关控制。
 - **安装了插件但没出现新命令？** 先运行 `omdsh doctor` 检查插件与当前 DeepSeek Harness 运行时版本是否兼容；如果是从命令行安装的，重启一次 `omdsh` 即可加载。
 
 ## 下一步

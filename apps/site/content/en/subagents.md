@@ -1,5 +1,5 @@
 ---
-description: Complete reference for built-in subagents, /team Agent Teams shared task boards, Codex and Claude Code integrations, and depth/concurrency limits.
+description: Complete reference for built-in subagents, /team Agent Teams shared task boards, OAR external subagents, and depth/concurrency limits.
 ---
 
 # Subagents and Agent Teams
@@ -35,17 +35,18 @@ When multiple continuable subagents edit different parts of the same codebase co
 - Running `/team` while viewing a subagent automatically resolves to the root agent’s board.
 - **Concurrency & safety:** Backed by Compare-and-Set updates (up to **256** tasks per session tree). Tasks declare **`writeScopes`** so overlapping file/directory scopes surface explicit warnings before agents collide.
 
-## 3. External subagent integrations: Codex and Claude Code
+## 3. External subagents: OAR (seven runtimes)
 
-omdsh bundles native **Codex** (`@deepseek-ai/dsh-subagent-codex`) and **Claude Code** (`@deepseek-ai/dsh-subagent-claude-code`) integrations (disabled by default):
+omdsh delegates external one-shot tasks through OAR (`@deepseek-ai/dsh-experimental-subagent-oar` and `@deepseek-ai/dsh-experimental-tool-subagent-oar`), replacing the former bundled Codex and Claude Code platform runtimes with locally installed CLIs and the bundled Pi SDK:
 
-- **Where to configure:** `/settings` → **`Plugins` → `Agents`** (or `/plugins` → `Bundles` → `Integration settings`).
-- **Key behavior:**
-- Runs each bundle’s pinned platform runtime (no executable from `PATH` is required).
-- Native Codex/Claude login and settings remain authoritative—omdsh never reads or stores those credentials.
-- Child `permissionMode` is independent of the parent session and starts conservative (**`never`** for Codex, **`dontAsk`** for Claude Code).
-- **One-shot text-only tasks:** Returns only the final result to the parent, with no continuation or local child transcript.
-- Credential-shaped ambient environment variables are scrubbed so parent API keys are not leaked implicitly.
+- **Where to configure:** `/settings` → **`Plugins` → `Agents`** lists `Codex (OAR)`, `Claude Code (OAR)`, `Antigravity (OAR)`, `Grok (OAR)`, `Kimi Code (OAR)`, `OpenCode (OAR)`, and `Pi (OAR)`.
+- **Default exposure:** `Codex (OAR)` and `Claude Code (OAR)` are enabled by default under **`Optional features` → `OAR external subagents (experimental)`**. The other five are off by default under **`Optional features` → `Additional OAR runtimes (experimental)`** because OAR runs Antigravity, Grok, Kimi Code, and OpenCode in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.
+- **Runtime requirements:** `codex`, `claude`, `grok`, `kimi`, and `opencode` must be installed on `PATH`, signed in, and configured natively. `antigravity` uses its local ACP server (`agy_acp_server.par`, or `agy_acp_server.exe` on Windows, or `OAR_ANTIGRAVITY_BIN`), and `pi` runs through the bundled Pi SDK with no separate executable. omdsh does not install, authenticate, or update these agents. Only Codex and Claude Code have upstream native e2e coverage; the other runtimes require real-environment verification.
+- **One tool, runtime selection:** the global `subagent_oar` tool accepts `runtime: "codex" | "claude" | "antigravity" | "grok" | "kimi" | "opencode" | "pi"`. When an additional runtime’s optional feature is off, its provider is not active and calls fail at invocation time. Native login, model defaults, tool settings, and native history remain with the selected runtime.
+- **Permissions:** native flags live in each provider’s launch arguments. The defaults are Codex `-c sandbox_mode="workspace-write"` and Claude `--permission-mode dontAsk --permission-prompts none`; there is no DSH approval UI for these external processes, and Claude without an explicit permission mode inherits OAR’s permission-bypass default. The additional CLI runtimes use OAR auto-approve / YOLO, and Pi executes in-process with no DSH sandbox or approval prompt.
+- **Configuration:** each runtime’s OAR settings page edits Model, Reasoning effort, Timeout, Launch arguments (not available for Pi), and Environment overrides. Changes write the profile patch and reload the provider; launch arguments are a JSON string array that replaces the whole array.
+- **One-shot text-only tasks:** Returns only the selected root answer or safe failure notice to the parent, with no continuation, progress stream, or local child transcript. OAR owns the native processes, so DSH subprocess sandboxing and managed descendant cleanup do not apply; file changes made before cancellation remain.
+- Credential-shaped ambient environment variables are scrubbed before explicit environment overrides, so parent API keys are not leaked implicitly.
 
 ## 4. Limits and advanced overrides
 

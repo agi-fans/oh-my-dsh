@@ -363,7 +363,7 @@ describe('LocalTui (tty)', () => {
         tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
         void tui.readline()
         press(term, '/settings\r\t')
-        press(term, '\x1b[B\x1b[B')
+        press(term, '\x1b[B\x1b[B\x1b[B\x1b[B')
         const screen = emulatedScreenRows(term.captured).map(stripAnsi).join('\n')
         expect(screen).toMatch(new RegExp(`Ralph loop\\s+${initial}`, 'u'))
         press(term, '\r')

@@ -107,17 +107,13 @@ Agent Hub 曾是三项里被反复讨论的「该不该统一」之一。结论�
 | `ui-message-feedback` | DSH 自己的契约写明：评分是「关于输出的信号，永不作为输入」，是只写进日志再由官方产品面读取的数据。omdsh 不是官方客户端，没有那个下游，`/rate` 会变成写进日志再没人读的记录。 |
 | `ui-directory-picker-browse` | 选择一个工作目录的浏览器内界面。终端里启动目录由 shell 决定，`--cwd` 与 `omdsh` 的工作目录参数已经回答同一个问题。 |
 
-## 七、外部子代理默认关闭
+## 七、外部子代理通过 OAR 接入本机 CLI
 
-`@deepseek-ai/dsh-subagent-codex` 与 `@deepseek-ai/dsh-subagent-claude-code` 随包安装（`availability: installation`），但**默认 `enabled: false`**，只能由读者在 `/plugins → Bundles` 显式开启。这不是保守，是三个具体事实的结果：
+`@deepseek-ai/dsh-subagent-codex` 与 `@deepseek-ai/dsh-subagent-claude-code` 曾作为默认关闭的随包 Bundle 提供，但 Codex 绑定了包内固定协议版本并忽略宿主 `PATH`，Claude 也使用自有平台载荷，安装体积大且容易与本机已安装的 CLI 版本和配置冲突。因此现在改用实验性 OAR 方案：`@deepseek-ai/dsh-experimental-subagent-oar` 为默认 registry 的七个 runtime（`codex`、`claude`、`antigravity`、`grok`、`kimi`、`opencode`、`pi`）各注册一个提供方，`@deepseek-ai/dsh-experimental-tool-subagent-oar` 暴露单一全局工具 `subagent_oar`。
 
-1. **Codex 那条钉死在自己的载荷上。** 插件 `resolve` 自己的依赖 `@openai/codex`，不读 PATH，也没有宿主 CLI 回退（README：「no host-CLI fallback」）。它钉的是 **0.153.4**，而同期上游 CLI 已到 0.166.0——相差十余个版本。插件 README 写明换掉它需要「重新生成上游 schema 证据并重跑带凭据的 nonce 测试」。
-2. **这条钉法不随 DSH 版本变化。** `0.2.1-rc.5`、`0.2.2-rc.1` 与 `0.2.2-rc.3` 的 `lib/index.js` 逐字节相同（SHA-256 `68dfa5d6…`），同一个 Codex 版本声明，同一句协议基线。升级 DSH 不会移动它。
-3. **它没有人类审批通道。** 已知的审批请求直接拒绝，未知的服务器请求 fail closed（同上 README）。需要批准才能完成的任务在 Codex 子代理里必然失败，而失败只回一句安全诊断。
+Codex 与 Claude Code 两个组合行默认开启，可通过 `/settings → Plugins → Optional features → OAR external subagents (experimental)` 关闭；其余五个 runtime（`antigravity`、`grok`、`kimi`、`opencode`、`pi`）默认关闭，由独立开关 `Additional OAR runtimes (experimental)` 控制。它们直接使用本机 `PATH` 中的 `codex`、`claude`、`grok`、`kimi`、`opencode` 等 CLI（`antigravity` 需要本机 ACP 服务器 `agy_acp_server.par` / Windows `.exe` 或 `OAR_ANTIGRAVITY_BIN`，`pi` 使用包内 SDK），因此宿主必须先安装并登录对应 CLI；omdsh 不负责安装、认证或更新它们。上游目前只有 Codex 与 Claude Code 有原生 e2e 覆盖；OAR 对额外 CLI runtime 采用自动放行/YOLO，Pi 在 omdsh 进程内运行并自动信任工作区、没有 DSH 沙箱，因此不能默认暴露。权限不通过 DSH 审批界面传递，而是固定在每实例 `launchArgs` 中：默认 Codex 使用 `-c sandbox_mode="workspace-write"`，Claude 使用 `--permission-mode dontAsk --permission-prompts none`；后者必须保留，因为缺少 `--permission-mode` 会继承 OAR 的权限绕过默认值。`/settings → Plugins → Agents` 的七个 OAR runtime 设置页通过 config editor 修改模型、推理强度、超时、启动参数（Pi 不支持）和环境变量覆盖。
 
-所以默认关闭的理由是**适配性风险**，不是偏好：开启它等于把一个自己钉住协议版本、且无法接受审批的外部代理放进会话。Claude Code 那条没有这个问题（走 `@anthropic-ai/claude-agent-sdk`，不钉 CLI 版本），但两条保持同一个默认值，因为开启它们是同一种决定——把一个外部进程接进来。
-
-判断它是否仍然必要，用 `omdsh doctor` 之前先看 `node -p "require('@deepseek-ai/dsh-subagent-codex/package.json').dependencies['@openai/codex']"` 与分析版 CLI 是否接近；差距在一个大版本内再考虑默认开启。
+代价是 OAR 自己管理原生进程，不经过 DSH subprocess 沙箱或托管后代进程清理，取消前产生的文件改动不会回滚；它仍然只支持一次性纯文本任务，不提供 continuation、进度流或本地子转录。若未来需要恢复随包固定运行时或引入其他 runtime，需要重新评估这组取舍。
 
 ## 八、维护
 

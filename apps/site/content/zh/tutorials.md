@@ -25,7 +25,7 @@ omdsh 是一个运行在终端里的编程助手。你在底部输入框里描�
 |---|---|
 | [精准上下文与快捷操作](tutorials/precise-context.md) | 区分 `@文件`、`/attach`、`@历史会话` 与截图粘贴，用 `!命令` 跑 Shell、用 `/btw` 旁路查问题。 |
 | [掌控长任务与后台作业](tutorials/guide-a-turn.md) | 用 `/plan` 先定方案再动手，学会在运行中排队、插话或打断，并用 `/goal`、`/jobs`、`/schedule` 跟进任务。 |
-| [多智能体协作与 Agent Teams](tutorials/multi-agent.md) | 分清内置子智能体、Codex/Claude Code 集成与 `/team` 团队模式，把大任务拆开并行推进。 |
+| [多智能体协作与 Agent Teams](tutorials/multi-agent.md) | 分清内置子智能体、OAR 外部子智能体与 `/team` 团队模式，把大任务拆开并行推进。 |
 | [管理长会话与安全回退](tutorials/long-session.md) | 恢复历史会话、在会话树里开分支试方案、用文件恢复快照安全撤销改动，以及压缩与导出对话。 |
 
 ## 第三阶段：按需扩展项目
@@ -35,7 +35,7 @@ omdsh 是一个运行在终端里的编程助手。你在底部输入框里描�
 | 教程 | 学完后你能做到 |
 |---|---|
 | [用 Skills 与 MCP 扩展能力](tutorials/skills-and-mcp.md) | 看懂 Skills、MCP、LSP、插件怎么选；写一个项目 Skill，并在 `/mcp` 中免重启接入外部服务。 |
-| [安装插件与内置集成](tutorials/install-plugin.md) | 在 `/plugins` 中浏览和安装第三方插件，启停内置的 Codex、Claude Code、Git Worktree、自动审查与 Tmux 上下文。 |
+| [安装插件与内置集成](tutorials/install-plugin.md) | 在 `/plugins` 中浏览和安装第三方插件，配置 OAR 外部子智能体、Git Worktree、自动审查与 Tmux 上下文。 |
 
 如果需要代码跳转和引用查找，可以直接阅读[语言服务器（LSP）](language-servers.md)。
 

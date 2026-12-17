@@ -1,5 +1,5 @@
 ---
-description: Browse and install third-party plugins in /plugins, and manage built-in Codex, Claude Code, Git Worktree, Auto review, and Tmux context integrations.
+description: Browse and install third-party plugins in /plugins, and manage built-in OAR external subagents, Git Worktree, Auto review, and Tmux context integrations.
 ---
 
 # Install plugins and built-in integrations
@@ -25,13 +25,14 @@ Run `/plugins` inside omdsh to open the plugin manager:
 
 Several high-value integrations are already bundled with omdsh—just configure or enable them when you need them:
 
-### Codex and Claude Code subagent integrations (off by default)
+### OAR external subagents (Codex and Claude Code on by default)
 
-If you already use Codex or Claude Code locally, you can delegate self-contained tasks to them:
+If you already use Codex or Claude Code locally, you can delegate self-contained tasks to them through OAR:
 
-1. Open `/settings` → **`Plugins` → `Agents`** (or open them from `/plugins` → `Bundles`).
-2. Select `Codex` or `Claude Code`, enable it, and check **`Installation status`** to verify the runtime.
-3. Leave **Model** blank to inherit native settings. **Permissions** stay independent of your main session and start conservative (`never` for Codex, `dontAsk` for Claude Code)—widen them only when you want the child agent to edit files.
+1. Make sure `codex` and/or `claude` is installed on `PATH`, signed in, and configured natively.
+2. Open `/settings` → **`Plugins` → `Agents`** to review or edit **`Codex (OAR)`** / **`Claude Code (OAR)`** (Model, Reasoning effort, Timeout, Launch arguments, Environment overrides).
+3. `Codex (OAR)` defaults to `-c sandbox_mode="workspace-write"` and `Claude Code (OAR)` to `--permission-mode dontAsk --permission-prompts none`. Both are controlled by **`Optional features` → `OAR external subagents (experimental)`** (on by default).
+4. Five additional OAR runtimes (`Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) are registered but off by default under **`Optional features` → `Additional OAR runtimes (experimental)`**. OAR runs the CLI runtimes in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox; enable them only when that boundary is intended.
 
 ### Git Worktree and Auto review (enabled by default)
 
@@ -68,7 +69,7 @@ Run `omdsh doctor` or `omdsh --dump-config` afterwards to verify the plugin load
 
 ## Common questions
 
-- **Why can’t built-in integrations be uninstalled?** Bundled integrations (Codex, Claude Code, Git Worktree, Auto review) ship and update alongside `omdsh`. You can **Disable** any of them in `/plugins` → `Bundles`, and your disabled preference is preserved across upgrades.
+- **Why can’t built-in integrations be uninstalled?** Bundled integrations (Git Worktree, Auto review, Tmux context, OAR runtime rows) ship and update alongside `omdsh`. Git Worktree and Auto review can be disabled in `/plugins` → `Bundles`; OAR runtime rows are controlled by the **Optional features** toggles in `/settings`.
 - **Installed a plugin but its command didn’t appear?** Run `omdsh doctor` to check DeepSeek Harness version compatibility; if you installed via the CLI, restart `omdsh` once to load it.
 
 ## Next steps

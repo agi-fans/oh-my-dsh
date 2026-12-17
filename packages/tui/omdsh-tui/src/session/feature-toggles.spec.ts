@@ -41,6 +41,10 @@ describe('feature registry', () => {
     expect(defaultFeatureStates()['forge']).toBe(false)
     expect(defaultFeatureStates()['timeline']).toBe(false)
     expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'forge')!)).toEqual(['forge', 'forge-github', 'forge-gitlab', 'forge-session'])
+    expect(defaultFeatureStates()['subagent-oar']).toBe(true)
+    expect(defaultFeatureStates()['subagent-oar-experimental']).toBe(false)
+    expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'subagent-oar')!)).toEqual(['subagent-oar-codex', 'subagent-oar-claude', 'tool-subagent-oar'])
+    expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'subagent-oar-experimental')!)).toEqual(['subagent-oar-antigravity', 'subagent-oar-grok', 'subagent-oar-kimi', 'subagent-oar-opencode', 'subagent-oar-pi'])
   })
 
   it('derives the patch path from the profile home', () => {

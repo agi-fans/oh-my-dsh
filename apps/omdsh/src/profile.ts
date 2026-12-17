@@ -32,6 +32,11 @@ export const PROFILE_NAME = 'omdsh'
 export const PRODUCT_BUNDLE = '@agi-fans/oh-my-dsh'
 export const AUTO_REVIEW_BUNDLE = '@deepseek-ai/dsh-experimental-auto-review'
 export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-tool-worktree'
+/** Retired bundled external-subagent layers replaced by OAR. */
+export const LEGACY_SUBAGENT_BUNDLES = [
+  '@deepseek-ai/dsh-subagent-codex',
+  '@deepseek-ai/dsh-subagent-claude-code',
+] as const
 export const DEFAULT_PROFILE_BUNDLES = [
   PRODUCT_BUNDLE,
   AUTO_REVIEW_BUNDLE,
@@ -152,11 +157,12 @@ export function homePatchPath(environment: NodeJS.ProcessEnv = process.env): str
   return join(omdshHome(environment), PROFILE_PATCH_FILENAME)
 }
 
-/** Keep the product bundle first; user bundles stay after it in their current order. */
+/** Keep the product bundle first and drop retired subagent bundles replaced by OAR. */
 export function ensureProductBundleFirst(dir: string): void {
   const manifest = readProfileManifest(NAME, dir)
   const bundles = [...(manifest.dsh?.profile?.bundles ?? [])]
-  const next = [PRODUCT_BUNDLE, ...bundles.filter(name => name !== PRODUCT_BUNDLE)]
+  const legacy = new Set<string>(LEGACY_SUBAGENT_BUNDLES)
+  const next = [PRODUCT_BUNDLE, ...bundles.filter(name => name !== PRODUCT_BUNDLE && !legacy.has(name))]
   if (next.length === bundles.length && next.every((name, index) => name === bundles[index])) return
   writeProfileManifest(dir, {
     ...manifest,

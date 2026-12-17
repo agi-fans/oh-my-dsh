@@ -522,70 +522,23 @@ describe('LocalTui (tty)', () => {
     } finally { await unbind(); tui.dispose(); await ctx.fiber.dispose() }
   })
 
-  it.each([
-    ['Codex', 'codex', false], ['Codex', 'codex', true],
-    ['Claude Code', 'claude', false], ['Claude Code', 'claude', true],
-  ] as const)('reads %s status in place and returns through its settings (color=%s)', async (label, id, color) => {
-    const term = new ScrollingTerminal(90, 24)
-    const tui = new LocalTui(term, 'm', color)
-    const ctx = new Context()
-    const bundle = id === 'codex' ? '@deepseek-ai/dsh-subagent-codex' : '@deepseek-ai/dsh-subagent-claude-code'
-    const row = { name: bundle, availability: 'installation', version: '0.2.1-rc.2', enabled: false, rows: [] }
-    const listBundles = vi.fn(async () => [row])
-    const listPlugins = vi.fn(async () => [])
-    ctx.provide('settings', { describe: () => [] } as never)
-    ctx.provide('pluginManager', { listBundles, listPlugins } as never)
-    ctx.provide('tui', tui)
-    const unbind = tui.bindPluginSettings({ entries: () => pluginSettingsEntries(ctx), edit: (id, signal) => editSettingsEntry(ctx, id, signal) })
-    try {
-      press(term, `/settings\r\t${id === 'claude' ? '\x1b[B' : ''}\r`)
-      await flushAsyncPaste()
-      expect(term.visible().join('\n')).toContain('Installation status')
-      press(term, '\x1b[B\r')
-      await flushAsyncPaste()
-      expect(listPlugins).toHaveBeenCalledTimes(1)
-      const status = term.visible().join('\n')
-      expect(status).toContain(`${label} · Installation status`)
-      expect(status).toContain('Included with omdsh')
-      expect(status).toContain('Refresh')
-      press(term, '\x1b[27u')
-      await flushAsyncPaste()
-      expect(term.visible().join('\n')).toContain('❯ Installation status')
-      expect(term.visible().join('\n')).not.toContain('type to filter')
-      press(term, '\x1b[27u')
-      await flushAsyncPaste()
-      expect(term.visible().join('\n')).toContain(`❯ ${label}`)
-      expect(term.visible().join('\n')).toContain('● Plugins')
-      press(term, '\x1b[27u')
-      await flushAsyncPaste()
-      expect(term.visible().join('\n')).not.toContain('Included with omdsh')
-    } finally { await unbind(); tui.dispose(); await ctx.fiber.dispose() }
-  })
-
-  it.each(['field', 'integration'] as const)('settings audit: shows %s save errors before returning to its form', async kind => {
+  it('settings audit: shows field save errors before returning to its form', async () => {
     const term = new ScrollingTerminal(100, 24), tui = new LocalTui(term, 'm', false), ctx = new Context()
     const schema = (await import('@deepseek-ai/schemastery')).default
-    ctx.provide('settings', { writable: true, describe: () => kind === 'field' ? [{ ns: 'bash', revision: 1,
-      schema: schema.object({ timeoutMs: schema.number().min(1) }).toJSON(), value: { timeoutMs: 5 }, base: {}, user: {} }] : [],
+    ctx.provide('settings', { writable: true, describe: () => [{ ns: 'bash', revision: 1,
+      schema: schema.object({ timeoutMs: schema.number().min(1) }).toJSON(), value: { timeoutMs: 5 }, base: {}, user: {} }],
       mutate: async () => { throw new Error('Save failed') } } as never)
-    if (kind === 'integration') ctx.provide('pluginManager', {
-      listBundles: async () => [{ name: '@deepseek-ai/dsh-subagent-codex', availability: 'installation', enabled: false, rows: [] }],
-      setBundleEnabled: async () => ({ application: 'failed', error: { diagnostic: 'Save failed' } }),
-    } as never)
     ctx.provide('tui', tui)
     const unbind = tui.bindPluginSettings({ entries: () => pluginSettingsEntries(ctx), edit: (id, signal) => editSettingsEntry(ctx, id, signal) })
     try {
       press(term, '/settings\r\t\r')
       await flushAsyncPaste()
       press(term, '\r'); await flushAsyncPaste()
-      if (kind === 'field') {
-        press(term, '\x1542\r'); await flushAsyncPaste()
-        expect(term.visible().join('\n')).not.toContain('Save failed')
-        press(term, '\x1b[B\x1b[B\r'); await flushAsyncPaste()
-      }
+      press(term, '\x1542\r'); await flushAsyncPaste()
+      expect(term.visible().join('\n')).not.toContain('Save failed')
+      press(term, '\x1b[B\x1b[B\r'); await flushAsyncPaste()
       expect(term.visible().join('\n')).toContain('Save failed')
-      if (kind === 'integration') { press(term, '\x1b[27u'); await flushAsyncPaste() }
-      expect(term.visible().join('\n')).toContain(kind === 'field' ? 'Default timeout' : 'Enable integration')
+      expect(term.visible().join('\n')).toContain('Default timeout')
     } finally { await unbind(); tui.dispose(); await ctx.fiber.dispose() }
   })
 

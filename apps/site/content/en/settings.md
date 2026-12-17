@@ -76,7 +76,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 ### Agents / Subagents
 
 - **Subagents:** Configure max delegation depth (default `1`), max concurrent subagents, an optional default subagent model (`defaultModel`, independent of the allowlist; leave unset to inherit the parent route), and an optional allowed-model allowlist.
-- **Codex & Claude Code:** Enable/disable these bundled native integrations, check **`Installation status`**, and configure independent **Model** (blank inherits native settings) and **Permissions** (conservative defaults: `never` for Codex, `dontAsk` for Claude Code).
+- **OAR external subagents:** Configure each OAR runtime (`Codex`, `Claude Code`, `Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) with **Model**, **Reasoning effort**, **Timeout**, **Launch arguments** where supported, and **Environment overrides**. The global `subagent_oar` tool selects the runtime. Codex and Claude Code are enabled by default and start with conservative permissions; the other five are gated behind **Additional OAR runtimes (experimental)** because OAR runs the CLI runtimes in YOLO / auto-approve mode and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.
 
 ### Integrations
 
@@ -90,6 +90,8 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 
 | Toggle | Default | Effect |
 |---|---|---|
+| **OAR external subagents (experimental)** | On | Enables `subagent_oar` with the Codex (OAR) and Claude Code (OAR) providers; requires local CLIs on `PATH` |
+| **Additional OAR runtimes (experimental)** | Off | Exposes Antigravity, Grok, Kimi Code, OpenCode, and Pi; OAR auto-approves/YOLO for the CLI runtimes and Pi runs in-process without a DSH sandbox |
 | **Record file changes** | On | Stops per-turn changed-file tracking and Git snapshots |
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
 | **Ralph loop** | Off | Keeps the loop tool disabled until explicitly enabled here |

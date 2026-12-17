@@ -102,5 +102,5 @@ MCP（Model Context Protocol）让助手能够安全调用外部服务提供的�
 
 ## 下一步
 
-- 想一键安装现成插件或开启内置的 Codex、Claude Code、Git Worktree 集成：继续读[安装插件与内置集成](install-plugin.md)。
+- 想一键安装现成插件或配置 OAR 外部子智能体与 Git Worktree 集成：继续读[安装插件与内置集成](install-plugin.md)。
 - 查阅完整的 `SKILL.md` 字段、MCP 7 种连接状态与高级选项：[Skills 与 MCP 参考](../skills-and-mcp.md)。

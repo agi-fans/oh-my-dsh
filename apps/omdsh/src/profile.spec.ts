@@ -73,6 +73,22 @@ describe('omdsh profile', () => {
     expect(readFileSync(path, 'utf8')).toBe(before)
   })
 
+  it('drops retired bundled subagent layers while keeping user layers', () => {
+    const home = temp('omdsh-profile-legacy-subagents-')
+    const dir = ensureOmdshProfile(home)
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      name: 'dsh-profile-omdsh',
+      private: true,
+      dependencies: {},
+      dsh: { profile: { bundles: [PRODUCT_BUNDLE, '@deepseek-ai/dsh-subagent-codex', '@scope/extra', '@deepseek-ai/dsh-subagent-claude-code'] } },
+    }, undefined, 2) + '\n')
+    ensureProductBundleFirst(dir)
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+      dsh?: { profile?: { bundles?: string[] } }
+    }
+    expect(manifest.dsh?.profile?.bundles).toEqual([PRODUCT_BUNDLE, '@scope/extra'])
+  })
+
   it('restores a dropped product bundle without reordering user layers', () => {
     const home = temp('omdsh-profile-heal-')
     const dir = ensureOmdshProfile(home)

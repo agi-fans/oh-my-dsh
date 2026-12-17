@@ -59,6 +59,20 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     enabledByDefault: true,
   },
   {
+    id: 'subagent-oar',
+    rowIds: ['subagent-oar-codex', 'subagent-oar-claude', 'tool-subagent-oar'],
+    label: 'OAR external subagents (experimental)',
+    description: 'Delegate one-shot tasks to locally installed Codex or Claude Code through OAR. Off removes subagent_oar and its provider rows; requires codex or claude on PATH.',
+    enabledByDefault: true,
+  },
+  {
+    id: 'subagent-oar-experimental',
+    rowIds: ['subagent-oar-antigravity', 'subagent-oar-grok', 'subagent-oar-kimi', 'subagent-oar-opencode', 'subagent-oar-pi'],
+    label: 'Additional OAR runtimes (experimental)',
+    description: 'Expose Antigravity, Grok, Kimi Code, OpenCode, and Pi through subagent_oar. Off by default: OAR runs the CLI runtimes in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.',
+    enabledByDefault: false,
+  },
+  {
     id: 'tool-ralph',
     label: 'Ralph loop',
     description: 'Let the model re-run a task until it reports completion. Off by default because the tool is a self-report, not an evaluation.',

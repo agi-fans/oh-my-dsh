@@ -74,7 +74,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/diff [path\|turn [number]]` | Open the interactive diff viewer for current Git changes or a saved turn snapshot (`/diff turn`); never stages or commits. |
 | `/trajectory` | Inspect turns, steps, and tool calls with duration, status, decoded input/result, and raw events; supports slowest-first (`s`), errors-only (`e`), and full search (`/`). |
 | `/mcp` | Add, enable/disable, `probe`, `restart`, and remove live MCP servers, plus inspect static `mcp.json` entries, tools, and the last 10 calls. |
-| `/plugins` | Browse `Discover`, install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Codex, Claude Code, Worktree, Auto review), or launch `/agent creator`. |
+| `/plugins` | Browse `Discover`, install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Worktree, Auto review, OAR runtime rows via Settings), or launch `/agent creator`. |
 | `/pr [url]` (alias `/mr`) | With Forge integration enabled, inspect change requests bound to this session, track a URL, discover a branch, review My reviews, view diffs in the shared reader, browse checks and review threads, and quote feedback into the composer. GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
 | `/tools` | Search every tool visible to the agent and read its full description. |
 

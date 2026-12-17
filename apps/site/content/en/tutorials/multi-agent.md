@@ -1,5 +1,5 @@
 ---
-description: Know when to use built-in subagents, Codex or Claude Code integrations, or /team Agent Teams to parallelize larger coding tasks safely.
+description: Know when to use built-in subagents, OAR external subagents, or /team Agent Teams to parallelize larger coding tasks safely.
 ---
 
 # Subagents and Agent Teams
@@ -12,7 +12,7 @@ On larger tasks, cramming every investigation, edit, and test run into one threa
 |---|---|---|---|
 | **Built-in subagents** (delegated automatically by the main agent) | Lightweight child agents launched fresh, forked from current context, or isolated in a separate process | Continuable (inspect live, send follow-ups); results return to the parent | Parallel codebase research, independent test suites, or heavy isolated checks. |
 | **Agent Teams (`/team`)** | Session-wide **shared task board** where the main agent and continuable subagents claim tasks and declare file write scopes | Shared task list, `blockedBy` dependencies, and write-scope overlap warnings | Multi-module refactors where several agents edit code concurrently and must not collide. |
-| **External subagents (Codex / Claude Code)** | Built-in integrations that delegate a self-contained task to Codex or Claude Code | One-shot text-only task (no continuation); uses each tool’s native login and default model | Offloading an independent review or fix to a Codex or Claude Code setup you already use. |
+| **External subagents (OAR)** | OAR-backed `subagent_oar` tool that delegates a self-contained task to a local coding agent (Codex, Claude Code, Antigravity, Grok, Kimi Code, OpenCode, or Pi) | One-shot text-only task (no continuation); uses each runtime’s native login and settings | Offloading an independent review or fix to a local agent setup you already use. |
 
 > **Rule of thumb:** Ask the main agent to parallelize work first—it automatically picks the right built-in subagent. Turn on `/team on` when multiple agents will edit code in parallel and need shared task dependencies and write-scope guardrails.
 
@@ -67,13 +67,13 @@ Run `/team` anytime to open the interactive board (or `/team status` to print a 
 - **Task details:** Select any task and press `Enter` to read its full description, dependencies, and warnings.
 - **Turn off anytime:** Run `/team off` to hide the task-board tools on subsequent steps while keeping recorded tasks intact.
 
-## Scenario 3: Delegate to Codex or Claude Code
+## Scenario 3: Delegate through OAR to Codex or Claude Code
 
-omdsh ships with built-in Codex and Claude Code integrations (disabled by default):
+omdsh uses OAR-backed external subagents for locally installed Codex and Claude Code CLIs (enabled by default):
 
-1. Run `/settings`, open **`Plugins` → `Agents`** (or open them from `/plugins`), and enable `Codex` or `Claude Code`.
-2. In the same menu, check **Installation status** and configure **Model** (leave blank to inherit native settings) and **Permissions** (independent of the parent session—defaults are conservative: `never` for Codex and `dontAsk` for Claude Code).
-3. Once enabled, ask naturally—for example, “Have Codex review this migration” or “Delegate this test cleanup to Claude Code”—and the final answer returns straight to your main thread.
+1. Make sure `codex` and/or `claude` is installed on `PATH`, signed in, and configured natively.
+2. Open `/settings` → **`Plugins` → `Agents`** and select **`Codex (OAR)`** or **`Claude Code (OAR)`** to review or edit **Model**, **Reasoning effort**, **Timeout**, **Launch arguments** (including permission flags), and **Environment overrides**. The whole feature is controlled by **`Optional features` → `OAR external subagents (experimental)`**.
+3. Ask naturally—for example, “Have Codex review this migration” or “Delegate this test cleanup to Claude Code”—and the model calls `subagent_oar(runtime: "codex" | "claude", ...)`; the final answer returns to your main thread. Additional experimental runtimes (`Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) are available under `Optional features` → **`Additional OAR runtimes (experimental)`** (off by default because OAR auto-approves/YOLO for the CLI runtimes and runs Pi in-process without a DSH sandbox).
 
 ## Practical tips and limits
 

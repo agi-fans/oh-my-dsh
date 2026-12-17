@@ -79,4 +79,4 @@ When a session uses scheduled reminders (for example, periodic build checks), ru
 
 When one agent working sequentially is too slow and you want to split work across parallel specialists, continue to:
 
-- [Subagents and Agent Teams](multi-agent.md) — built-in subagents, Codex/Claude Code integrations, and `/team` shared task boards.
+- [Subagents and Agent Teams](multi-agent.md) — built-in subagents, OAR external subagents, and `/team` shared task boards.

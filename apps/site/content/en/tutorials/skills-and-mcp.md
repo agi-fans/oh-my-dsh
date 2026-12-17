@@ -102,5 +102,5 @@ Example project-level `.dsh/mcp.json`:
 
 ## Next steps
 
-- Ready to install plugins or enable built-in Codex, Claude Code, and Git Worktree integrations? Continue to [Install plugins and built-in integrations](install-plugin.md).
+- Ready to install plugins or configure OAR external subagents and Git Worktree integrations? Continue to [Install plugins and built-in integrations](install-plugin.md).
 - For every `SKILL.md` field, all 7 MCP states, and advanced options, see [Skills and MCP](../skills-and-mcp.md).

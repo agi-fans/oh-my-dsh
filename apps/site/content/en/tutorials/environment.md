@@ -17,7 +17,7 @@ The panel is organized into five main tabs (a sixth `Advanced` tab appears only 
 | `General` | UI language, update checks, and startup release notes |
 | `Models` | DeepSeek account, built-in providers, and custom API endpoints |
 | `Agent presets` | Default preset for new sessions (Standard, PTC code mode, and more) |
-| `Plugins` | Built-in features (file recovery snapshots, Tmux context, Auto review, MCP, Codex/Claude integrations) and third-party plugins |
+| `Plugins` | Built-in features (file recovery snapshots, Tmux context, Auto review, MCP, OAR external subagents) and third-party plugins |
 | `Terminal` | Theme, motion, mouse mode, keybindings, status footer, notifications, and input behavior |
 
 Navigation inside `/settings`:

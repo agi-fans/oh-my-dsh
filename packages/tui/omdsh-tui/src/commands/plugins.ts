@@ -15,8 +15,7 @@ import type ConnectorAccounts from '../runtime/connector-accounts.ts'
 import { startCreator } from './session-configuration.ts'
 import { registerCommands } from './registration.ts'
 import { askPrompt, confirmPrompt } from '../prompt-intents.ts'
-import { editSettingsEntry, nativeIntegrationId, pluginSettingsEntries, showIntegrationStatus } from '../runtime/plugin-settings.ts'
-import { externalAgentGuide, externalAgentSummary } from '../session/external-agents.ts'
+import { editSettingsEntry, pluginSettingsEntries } from '../runtime/plugin-settings.ts'
 import { readReference } from '../runtime/reference-reader.ts'
 import { createPromptBrowser } from '../runtime/prompt-browser.ts'
 import { resolveUiLanguage, uiText, uiTextScoped } from '../locale/index.ts'
@@ -515,12 +514,18 @@ async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSi
   }
 }
 
-async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx?: Context): Promise<void> {
+/** Retired bundled Codex/Claude providers replaced by the default OAR rows. */
+const RETIRED_BUNDLES = new Set([
+  '@deepseek-ai/dsh-subagent-codex',
+  '@deepseek-ai/dsh-subagent-claude-code',
+])
+
+async function browseBundles(ctx: Context, signal: AbortSignal): Promise<void> {
   const browse = createPromptBrowser(request => ctx.tui.prompt(request))
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   let result: ChangeResult | undefined
   while (!signal.aborted) {
-    const rows = await ctx.pluginManager.listBundles()
+    const rows = (await ctx.pluginManager.listBundles()).filter(row => !RETIRED_BUNDLES.has(row.name) || row.availability === 'profile')
     const selected = await browse({ localize: ['title', 'question', 'actions'], ...list, ...changeFeedback(result), title: 'Bundles', question: 'Choose a bundle',
       options: rows.map(row => ({
         label: row.name, value: row.name,
@@ -535,33 +540,28 @@ async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx
     if (!rows.some(row => row.name === selected)) continue
     let choice: string | null = null
     while (!signal.aborted) {
-      const row = (await ctx.pluginManager.listBundles()).find(row => row.name === selected)
+      const row = (await ctx.pluginManager.listBundles()).find(row => row.name === selected && (!RETIRED_BUNDLES.has(row.name) || row.availability === 'profile'))
       if (row === undefined || signal.aborted) break
-      const guide = externalAgentGuide(row.name)
-      const integration = nativeIntegrationId(row.name)
       const ownership = row.availability === 'installation'
-        ? `Included with omdsh. ${integration === undefined ? 'Use Enable or Disable to manage this bundle.' : 'Open Integration settings to enable or disable it.'} It updates with omdsh and cannot be uninstalled separately.`
+        ? 'Included with omdsh. Use Enable or Disable to manage this bundle. It updates with omdsh and cannot be uninstalled separately.'
         : row.installed ? 'Installed in this profile. Uninstall unloads the bundle and removes its package from this profile.' : undefined
       const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
-      const detail = [ownership, externalAgentSummary(row.name, language) ?? row.description].filter(Boolean).join('\n\n')
-      const canReadDetail = integration === undefined && typeof ctx.pluginManager.readBundleDetail === 'function'
+      const detail = [ownership, row.description].filter(Boolean).join('\n\n')
+      const canReadDetail = typeof ctx.pluginManager.readBundleDetail === 'function'
         && (row.availability !== 'missing' || row.installTarget !== undefined)
       const canUpdate = row.readOnlyReason === undefined && row.update !== undefined && typeof ctx.pluginManager.updateBundle === 'function'
       choice = await ctx.tui.prompt({ localize: ['question', 'options', 'actions'], title: row.name, question: 'Manage bundle', ...changeFeedback(result),
         detail: [detail, row.readOnlyReason, changeFeedback(result).detail].filter(Boolean).join('\n\n'),
         ...(choice === null ? {} : { initialValue: choice }),
         options: [
-          ...(canReadDetail ? [{ label: 'Details', value: 'detail' }] : []),
+          ...(canReadDetail ? [{ label: 'Details', value: 'detail', group: 'Info' }] : []),
           ...(row.readOnlyReason === undefined ? [
-            ...(guide === undefined || row.availability !== 'missing' && integration !== undefined ? [] : [{ label: 'Check profile status', value: 'check' }]),
-            ...(integration === undefined || row.availability === 'missing' ? [] : [{ label: 'Integration settings', value: 'settings' }]),
-            ...(row.installTarget === undefined || row.availability === 'installation' ? [] : [{ label: row.availability === 'missing' ? 'Install' : 'Reinstall', value: 'install' }]),
-            ...(canUpdate ? [{ label: 'Update', value: 'update' }] : []),
-            ...(integration !== undefined || row.availability === 'missing' || row.error !== undefined && !row.enabled ? [] : [{ label: row.enabled ? 'Disable' : 'Enable', value: 'toggle' }]),
-            ...(row.removable ? [{ label: row.installed ? 'Uninstall' : 'Remove from profile', value: 'remove' }] : []),
-            ...(guide === undefined || row.availability !== 'missing' ? [] : [{ label: 'Usage notes', value: 'guide' }]),
+            ...(row.installTarget === undefined || row.availability === 'installation' ? [] : [{ label: row.availability === 'missing' ? 'Install' : 'Reinstall', value: 'install', group: 'Actions' }]),
+            ...(canUpdate ? [{ label: 'Update', value: 'update', group: 'Actions' }] : []),
+            ...(row.availability === 'missing' || row.error !== undefined && !row.enabled ? [] : [{ label: row.enabled ? 'Disable' : 'Enable', value: 'toggle', group: 'Actions' }]),
+            ...(row.removable ? [{ label: row.installed ? 'Uninstall' : 'Remove from profile', value: 'remove', group: 'Danger zone', tone: 'danger' as const }] : []),
           ] : []),
-        ], allowCustom: false, notify: false, signal })
+        ], dismissLabel: 'Back', allowCustom: false, notify: false, signal })
       if (signal.aborted || choice === null) break
       if (choice === 'result:') { await readChangeDetails(ctx, result, signal); continue }
       if (choice === 'detail' && canReadDetail) {
@@ -576,9 +576,6 @@ async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx
         }
         continue
       }
-      if (choice === 'check' && guide !== undefined) await showIntegrationStatus(ctx, row.name, signal)
-      if (choice === 'guide' && guide !== undefined) await readReference(ctx.tui, `${row.name} · ${uiText(language, 'Usage notes')}`, guide, signal)
-      if (choice === 'settings' && integration !== undefined) await editSettingsEntry(configurationCtx ?? ctx, integration, signal)
       if (choice === 'install' && row.installTarget !== undefined) result = await confirmInstall(ctx, row.installTarget.spec, signal, true) ?? result
       if (choice === 'update' && canUpdate) result = await chooseBundleUpdate(ctx, row, signal) ?? result
       if (choice === 'toggle') result = await ctx.pluginManager.setBundleEnabled(row.name, !row.enabled)
@@ -587,7 +584,7 @@ async function browseBundles(ctx: Context, signal: AbortSignal, configurationCtx
           title: row.installed ? 'Uninstall bundle' : 'Remove bundle from profile',
           question: row.name,
           detail: row.installed
-            ? `Unload this bundle and remove its package for every session using this profile.${guide === undefined ? '' : ' Native login and user settings are kept.'}`
+            ? 'Unload this bundle and remove its package for every session using this profile.'
             : 'Remove this bundle from the profile selection. No installed package is removed.',
           acceptLabel: row.installed ? 'Uninstall' : 'Remove from profile',
           cancelLabel: null,
@@ -985,7 +982,7 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
         if (change !== undefined) entryResult = change
       }
     } else if (action === 'bundles') {
-      await browseBundles(ctx, signal, configurationCtx)
+      await browseBundles(ctx, signal)
     } else if (action === 'connectors') {
       await browseConnectors(ctx, signal, onSuperseded)
     } else if (action === 'install') {

@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from 'node:util'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-llm'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
-import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager'
 import z from '@deepseek-ai/schemastery'
 
 import type { PluginSettingsEntry } from '../views/settings-list.ts'
@@ -19,12 +18,11 @@ import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
 import { SUBAGENT_SETTINGS_FIELDS, openSubagentSettings, subagentSettingsEntry } from './subagent-settings.ts'
 import { WEB_SETTINGS_FIELDS, openWebSettings, webSettingsEntry } from './web-settings.ts'
 import { formatAgentPreset } from '../session/session-configuration.ts'
+import { oarSettingsEntries, openOarSettings } from './oar-settings.ts'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-permission-presets'
-import type { TuiDocumentPosition, TuiPrompt, TuiService } from '../definition.ts'
-import { externalAgentDiagnostic, externalAgentGuide, externalAgentSummary } from '../session/external-agents.ts'
+import type { TuiPrompt, TuiService } from '../definition.ts'
 import { resolveUiLanguage, uiText, uiTextScoped, type UiLanguage } from '../locale/index.ts'
-import { readReference } from './reference-reader.ts'
 import { preferencePaths } from './settings-preferences.ts'
 import { isStatusItemId, resolveStatusBarConfig, statusItemVisible } from '../chrome/status-config.ts'
 
@@ -85,17 +83,6 @@ const DEDICATED_FIELDS: Record<string, readonly string[]> = {
   bash: ['cwd'],
   pwsh: ['cwd'],
   [MCP_MANAGER_NS]: ['servers'],
-  'subagent-codex': ['model', 'permissionMode', 'env'],
-  'subagent-claude-code': ['model', 'permissionMode', 'env'],
-}
-
-const NATIVE_INTEGRATIONS = [
-  { id: 'integration:codex', label: 'Codex', bundle: '@deepseek-ai/dsh-subagent-codex' },
-  { id: 'integration:claude', label: 'Claude Code', bundle: '@deepseek-ai/dsh-subagent-claude-code' },
-] as const
-
-export function nativeIntegrationId(bundle: string): string | undefined {
-  return NATIVE_INTEGRATIONS.find(item => item.bundle === bundle)?.id
 }
 
 /** A failed user action needs acknowledgement before its covering form reopens. */
@@ -105,45 +92,6 @@ export async function showSettingsError(tui: Pick<TuiService, 'notice' | 'prompt
   await tui.prompt({ localize: true, title: 'Settings', question: 'Could not change configuration', detail,
     options: [{ label: 'Return to settings' }], allowCustom: false, notify: false,
     ...(signal === undefined ? {} : { signal }) })
-}
-
-/** Inspect registration in place and retain the last complete snapshot on refresh failure. */
-export async function showIntegrationStatus(ctx: Context, bundle: string, signal: AbortSignal): Promise<void> {
-  const manager = ctx.get('pluginManager')
-  if (manager === undefined || signal.aborted) return
-  const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
-  const t = (text: string) => uiText(language, text)
-  const title = `${NATIVE_INTEGRATIONS.find(item => item.bundle === bundle)?.label ?? bundle} · ${t('Installation status')}`
-  let text = '', error = '', position: TuiDocumentPosition | undefined
-  const refresh = async (): Promise<void> => {
-    try {
-      const [bundles, plugins] = await Promise.all([manager.listBundles(), manager.listPlugins()])
-      if (signal.aborted) return
-      const row = bundles.find(row => row.name === bundle)
-      text = row === undefined ? t('This integration is no longer registered in this profile.') : externalAgentDiagnostic(row, plugins, language)
-      error = ''
-    } catch {
-      error = t(text === '' ? 'Could not load installation status. Use Refresh to try again.'
-        : 'Could not refresh installation status. Showing the last loaded state.')
-    }
-  }
-  await refresh()
-  if (ctx.tui.interactive === false) {
-    if (!signal.aborted) ctx.tui.commandOutput(title, [error, text].filter(Boolean).join('\n\n'))
-    return
-  }
-  while (!signal.aborted) {
-    const detail = [error, text].filter(Boolean).join('\n\n')
-    const action = await ctx.tui.prompt({ title, question: '', detail, localize: ['options'],
-      presentation: 'document', allowCustom: false, notify: false, signal,
-      ...(position === undefined ? {} : { documentPosition: position }),
-      onDocumentPosition: value => { position = value },
-      options: [{ label: 'Back', value: 'back' }, { label: 'Refresh', value: 'refresh' },
-        ...(ctx.tui.copyText === undefined ? [] : [{ label: 'Copy details', value: 'copy' }])] })
-    if (signal.aborted || action === null || action === 'back') return
-    if (action === 'refresh') await refresh()
-    if (action === 'copy') await ctx.tui.copyText?.(detail, title)
-  }
 }
 
 export interface ConfigField {
@@ -273,7 +221,7 @@ function parseProductValue(field: ConfigField, text: string): unknown {
   return parseConfigValue(field, text)
 }
 
-export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInfo[]): PluginSettingsEntry[] {
+export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
   const s = (text: string, values?: Readonly<Record<string, string | number>>): string => scoped(language, text, values)
@@ -317,14 +265,7 @@ export function pluginSettingsEntries(ctx: Context, bundles?: readonly BundleInf
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })
-  if (ctx.get('pluginManager') !== undefined) entries.push(...NATIVE_INTEGRATIONS.map(item => {
-    const bundle = bundles?.find(bundle => bundle.name === item.bundle)
-    return { id: item.id, label: item.label, section: 'integrations' as const, subgroup: 'Agents', fields: [],
-      summary: bundles === undefined ? 'Details' : bundle === undefined || bundle.availability === 'missing' ? 'Unavailable' : bundle.error !== undefined ? 'Load error' : bundle.enabled ? 'Enabled' : 'Disabled',
-      summaryTone: (bundles === undefined ? 'muted' : bundle === undefined || bundle.availability === 'missing' ? 'warning' : bundle.error !== undefined ? 'error' : bundle.enabled ? 'success' : 'muted') as 'success' | 'warning' | 'error' | 'muted',
-      description: 'Provider model, permissions and profile enablement. Native login has not been checked; Installation status reports registration.' }
-  }))
-  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries]
+  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */
@@ -350,49 +291,7 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
   if (id === MCP_SETTINGS_ID) { await openMcpSettings(ctx, signal, resetOnly); return }
   if (id === 'account:deepseek') { await openAccountSettings(ctx, signal); return }
   if (id === 'models:providers') { await openModelSettings(ctx, signal); return }
-  const native = NATIVE_INTEGRATIONS.find(item => item.id === id)
-  if (native !== undefined) {
-    const manager = ctx.get('pluginManager')
-    if (manager === undefined) return
-    let selected: string | undefined
-    let outcome = ''
-    while (!signal.aborted) {
-      const row = (await manager.listBundles()).find(row => row.name === native.bundle)
-      if (row === undefined || row.availability === 'missing') { await showSettingsError(ctx.tui, `${native.label} is unavailable. Open /plugins → Bundles to install or repair its package.`, signal); return }
-      const ns = row.rows.find(item => item.moduleName === row.name)?.rowId
-      const configurable = ns !== undefined && ctx.get('settings')?.describe({ redactSecrets: true }).some(section => section.ns === ns)
-      const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
-      const runtimeLines = externalAgentSummary(row.name, language)?.split('\n') ?? []
-      const initialAction = selected ?? (row.enabled ? 'check' : 'toggle')
-      const action = await ctx.tui.prompt({ localize: true, allowCustom: false, title: native.label, question: '',
-        initialValue: initialAction,
-        summary: [
-          { label: 'Status', value: row.enabled ? 'Enabled' : 'Disabled', tone: row.enabled ? 'success' : 'muted' },
-          ...(runtimeLines[0] === undefined ? [] : [{ label: 'Runtime', value: runtimeLines[0], tone: 'muted' as const }]),
-        ],
-        detail: [outcome, runtimeLines[1], row.error === undefined ? undefined : uiText(language, 'Load error. Open Installation status for details.')].filter(Boolean).join('\n\n'),
-        options: [
-          { label: row.enabled ? 'Disable integration' : 'Enable integration', value: 'toggle', group: 'Enablement', ...(row.enabled ? { tone: 'danger' as const } : {}), preview: uiText(language, row.enabled ? 'Unload the native provider and withdraw its subagent tool. Saved configuration is kept.' : 'Load the native provider and expose its subagent tool without restarting.'), submitLabel: row.enabled ? 'Disable' : 'Enable' },
-          ...(configurable ? [{ label: 'Model', value: 'field:model', group: 'Configuration', preview: uiText(language, 'Choose the native model route used by delegated tasks.') }, { label: 'Permissions', value: 'field:permissionMode', group: 'Configuration', preview: uiText(language, 'Choose how the native child agent asks for or applies permissions.') }] : []),
-          ...(configurable ? [{ label: 'Restore inherited model or permissions…', value: 'restore', group: 'Configuration', preview: uiText(language, 'Remove a profile override for the model or permission mode.') }] : []),
-          { label: 'Installation status', value: 'check', group: 'Diagnostics', preview: uiText(language, 'Inspect package registration and component mount state.') },
-          { label: 'Usage notes', value: 'guide', group: 'Diagnostics', preview: uiText(language, 'Read how delegation, login, and permissions work.') },
-        ], dismissLabel: 'Back', notify: false, signal })
-      if (action === null || signal.aborted) return
-      selected = action
-      if (action === 'toggle') {
-        const result = await manager.setBundleEnabled(row.name, !row.enabled)
-        outcome = `${native.label}: ${result.application}.`
-        if (result.error !== undefined || result.application === 'failed') await showSettingsError(ctx.tui, result.error?.diagnostic ?? result.error?.code ?? 'Could not change integration.', signal)
-        else outcome = `${native.label}: ${result.application}${result.enabled === undefined ? '' : result.enabled ? ' · enabled' : ' · disabled'}.`
-      }
-      if (action.startsWith('field:') && configurable && ns !== undefined) await editPluginSettings(ctx, ns, signal, [action.slice(6)], { label: native.label, fields: { model: 'Model', permissionMode: 'Permissions' } })
-      if (action === 'restore' && configurable && ns !== undefined) await editPluginSettings(ctx, ns, signal, ['model', 'permissionMode'], { label: native.label, fields: { model: 'Model', permissionMode: 'Permissions' } }, true)
-      if (action === 'check') await showIntegrationStatus(ctx, row.name, signal)
-      if (action === 'guide') await readReference(ctx.tui, `${native.label} · ${uiText(language, 'Usage notes')}`, externalAgentGuide(row.name)!, signal)
-    }
-    return
-  }
+  if (id.startsWith('oar:')) { await openOarSettings(ctx, id.slice('oar:'.length), signal); return }
   const entry = pluginSettingsEntries(ctx).find(entry => entry.id === id)
   if (entry?.namespace === undefined) return
   const form = entry.section === 'advanced' ? undefined : PRODUCT_FORMS[entry.namespace]
@@ -475,7 +374,7 @@ export async function resetSettingsControl(ctx: Context, id: string, entry: Plug
 
 export async function editPluginSettings(ctx: Context, ns: string, signal: AbortSignal, allowedFields?: readonly string[], presentation?: Pick<ProductForm, 'label' | 'fields'>, resetOnly = false): Promise<void> {
   let focusedPath: string | undefined
-  const directField = presentation !== undefined && allowedFields?.length === 1 && ['subagent-codex', 'subagent-claude-code', 'permission', 'agent-preset-registry'].includes(ns)
+  const directField = presentation !== undefined && allowedFields?.length === 1 && ['permission', 'agent-preset-registry'].includes(ns)
   while (!signal.aborted) {
     // Re-read after every write; never carry a stale editor into another field.
     const descriptor = ctx.settings.describe({ redactSecrets: true }).find(item => item.ns === ns)

@@ -1,5 +1,5 @@
 ---
-description: Install, update, and manage third-party plugins and bundled integrations (Codex, Claude Code, Git Worktree, Auto review, and Tmux context) with /plugins and omdsh plugin.
+description: Install, update, and manage third-party plugins and bundled integrations (OAR external subagents, Git Worktree, Auto review, and Tmux context) with /plugins and omdsh plugin.
 ---
 
 # Plugins and integrations
@@ -39,12 +39,12 @@ These integrations ship and update alongside `omdsh` (they cannot be uninstalled
 
 | Bundled integration | Default | Where to configure | What it adds |
 |---|---|---|---|
-| **Codex / Claude Code subagents** | Off | `/settings` → **`Plugins` → `Agents`** (or `/plugins` → `Bundles`) | Delegates self-contained text tasks to pinned Codex or Claude Code runtimes; inherits native login/model, independent conservative permissions (`never` for Codex, `dontAsk` for Claude Code). |
+| **OAR external subagents** (`@deepseek-ai/dsh-experimental-subagent-oar`) | Codex/Claude On; other five Off | `/settings` → **`Plugins` → `Agents`**; toggles in **Optional features** | Delegates one-shot text tasks through `subagent_oar`. `Codex`/`Claude Code` are enabled by default with conservative launch arguments; `Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, and `Pi` are gated behind **Additional OAR runtimes (experimental)** because OAR auto-approves/YOLO for those CLI runtimes and runs Pi in-process without a DSH sandbox. |
 | **Git Worktrees** (`@deepseek-ai/dsh-experimental-worktree`) | On | `/plugins` → `Bundles`; archive option in `/settings` → `Plugins` → `Tools` | Isolates experimental work in a separate Git worktree without touching your active branch; retains worktrees on archive by default (`retainOnArchive: true`). |
 | **Auto review** (`@deepseek-ai/dsh-experimental-auto-review`) | On | `/permission` (per-session) and `/plugins` → `Bundles` | Adds `Auto review` mode in `/permission` for an extra model review before sensitive actions. |
 | **Tmux location context** (`@deepseek-ai/dsh-tmux-context`) | On inside tmux | `/settings` → **`Plugins` → `Tools` → `Tmux location context`** | Mounts automatically inside real POSIX tmux panes (`$TMUX_PANE`) to report session/window/pane layout; zero overhead outside tmux. |
 
-Optional feature toggles under `/settings` → **`Plugins` → `Optional features`** also include **Forge PR/MR integration (experimental)** (off by default; `/pr`, requires `gh` or `glab`) and **Timeline task tree (experimental)** (off by default, with timed report generation disabled until turned on in plugin settings; `Alt+T` or bare `/timeline`).
+Optional feature toggles under `/settings` → **`Plugins` → `Optional features`** include **OAR external subagents (experimental)** (on; Codex/Claude), **Additional OAR runtimes (experimental)** (off; Antigravity/Grok/Kimi Code/OpenCode/Pi with OAR YOLO/auto-approve and in-process Pi), **Forge PR/MR integration (experimental)** (off; `/pr`, requires `gh` or `glab`), and **Timeline task tree (experimental)** (off, with timed report generation disabled until turned on in plugin settings; `Alt+T` or bare `/timeline`).
 
 ## 3. Compatibility contract (for authors and power users)
 
@@ -60,4 +60,4 @@ For boot layering, public terminal interfaces, and code examples, see [Plugin in
 - [Install plugins and built-in integrations (tutorial)](tutorials/install-plugin.md) — user walkthrough
 - [Write and publish a plugin](tutorials/write-a-plugin.md) — build and publish from scratch
 - [Plugin internals](plugin-internals.md) — public interfaces and code examples
-- [Subagents and Agent Teams](subagents.md) — detailed Codex and Claude Code behavior
+- [Subagents and Agent Teams](subagents.md) — detailed OAR external subagent behavior

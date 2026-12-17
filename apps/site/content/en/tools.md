@@ -40,7 +40,7 @@ Switch presets on a blank session—or a resumed session with no recorded preset
 - **Scheduled reminders (`schedule_*`):** Creates and updates time-based reminders managed via `/schedule`.
 
 ### 5. Subagents, teams, and external extensions
-- **Subagents & teams:** Built-in `subagent`, `subagent_fork`, `subagent_isolated`, `workflow_run` (`Standard` preset; hidden in `PTC`), `team_task_*` when `/team on` is enabled, plus `subagent_codex` / `subagent_claude_code` when enabled. See [Subagents and Agent Teams](subagents.md).
+- **Subagents & teams:** Built-in `subagent`, `subagent_fork`, `subagent_isolated`, `workflow_run` (`Standard` preset; hidden in `PTC`), `team_task_*` when `/team on` is enabled, plus `subagent_oar` (runtime `codex`, `claude`, `antigravity`, `grok`, `kimi`, `opencode`, or `pi`) when OAR external subagents are enabled. See [Subagents and Agent Teams](subagents.md).
 - **Session history (`session_*`):** Lets the model search and trace past sessions; disable under `/settings` → **`Plugins` → `Optional features`** if you want to save context.
 - **MCP tools and resources (`mcp__*`, `mcp-resources`):** Appear automatically when MCP servers connect via `/mcp` or `mcp.json`.
 
