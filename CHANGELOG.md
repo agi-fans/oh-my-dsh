@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Fixed
+
+- Raised the changed-file summary git baseline timeout so slow first-run Linux sandbox startup no longer drops a turn's workspace summary.
+
 ## [0.34.1] - 2026-12-18
 
 ### Added

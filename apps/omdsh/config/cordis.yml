@@ -156,8 +156,12 @@
   # `workspace/changes` event; the transcript renders the served file list, and
   # a resumed session falls back to the turn-only form because the summaries
   # live on the host only while the Session does.
+  # The first subprocess on Linux may pay the systemd-run sandbox probe and
+  # runner startup cost; 30s keeps the git baseline from abandoning the turn.
   - id: workspace-changes
     name: '@deepseek-ai/dsh-workspace-changes'
+    config:
+      timeoutMs: 30000
 
   # Workspace @file discovery. The TUI owns mention syntax; this provider
   # ranks path-only candidates and, when `read` is visible, adds the stable

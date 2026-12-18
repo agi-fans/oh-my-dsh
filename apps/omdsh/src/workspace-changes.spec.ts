@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -85,6 +85,8 @@ describe('workspace changed-file summary', () => {
     writeFileSync(join(workspace, 'src', 'probe.ts'), 'export const before = 1\n')
 
     writeTurnConfig(home, 'standard')
+    appendFileSync(join(home, 'profiles', 'omdsh', 'cordis.patch.yml'),
+      '- id: session-title-llm\n  disabled: true\n')
     const server = await startMockLlmServer({
       port: 0,
       sequence: ['tool_call_success', 'success', 'success'],
