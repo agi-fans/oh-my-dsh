@@ -104,7 +104,7 @@ describe('workspace changed-file summary', () => {
     try {
       const { clean } = await runTurnUntil({
         workspace, home, baseURL: server.baseURL,
-        prompt: 'rewrite the probe file', ready: /done/,
+        prompt: 'rewrite the probe file', ready: /Changed 1 file \+\d/,
       })
       // The changed-file block is a transcript row of its own, not a tool card.
       expect(clean).toMatch(/Changed 1 file \+\d/)
