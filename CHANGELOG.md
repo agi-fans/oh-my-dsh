@@ -6,11 +6,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
-### Fixed
-
-- Raised the changed-file summary git baseline timeout so slow first-run Linux sandbox startup no longer drops a turn's workspace summary.
-
-## [0.34.1] - 2026-12-18
+## [0.34.2] - 2026-12-18
 
 ### Added
 
@@ -34,6 +30,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Stop an idle direct message from briefly flashing as a queued row above the composer before the Harness claims it.
 - Let an empty composer highlight the Timeline progress bar with `Up` and open the Timeline controls with `Enter`, while keeping `Alt+T` and bare `/timeline`.
 - Improved Simplified Chinese localization for Session Tree labels, actions, and outcomes, status-line visibility labels, restored-setting summaries and notices, plugin settings entries, and Agent preset labels while keeping model, preset, plugin, and field names verbatim; open settings now refresh immediately when the UI language changes.
+- Raised the changed-file summary git baseline timeout so slow first-run Linux sandbox startup no longer drops a turn's workspace summary.
 
 ## [0.33.0] - 2026-12-15
 
@@ -1294,8 +1291,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.1...HEAD
-[0.34.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.1
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...HEAD
+[0.34.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.2
 [0.33.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...v0.31.0
