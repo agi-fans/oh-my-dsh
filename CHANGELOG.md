@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
-## [0.34.0] - 2026-12-18
+## [0.34.1] - 2026-12-18
 
 ### Added
 
@@ -1290,8 +1290,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.0...HEAD
-[0.34.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.0
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.1...HEAD
+[0.34.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.1
 [0.33.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.30.0...v0.31.0
