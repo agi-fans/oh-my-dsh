@@ -244,28 +244,30 @@ if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: Web sea
 }
 mark = out.length
 term.write('\x15')
-term.write('Claude Code')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: Claude Code'), 'native integration search result', deadline))) {
+term.write('External agents')
+if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: External agents'), 'OAR hub search result', deadline))) {
   term.kill()
   process.exit(1)
 }
 mark = out.length
 term.write('\r')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Enable integration') && cleanOutput(out.slice(mark)).includes('Claude Code'), 'native integration controls without a model request', deadline))) {
-  term.kill()
-  process.exit(1)
+if (!(await waitFor(() => {
+  const view = cleanOutput(out.slice(mark))
+  return view.includes('External agents (OAR)') && view.includes('Manage OAR runtimes and switches') && view.includes('Codex') && view.includes('Claude Code')
+}, 'OAR hub controls without a model request', deadline))) {
+  console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
 }
 mark = out.length
-term.write('\x1b[B\r')
+term.write('\r')
 if (!(await waitFor(() => {
-  const status = cleanOutput(out.slice(mark))
-  return status.includes('Included with omdsh') && status.includes('Disabled') && status.includes('Copy details')
-}, 'structured native installation status', deadline))) {
+  const view = cleanOutput(out.slice(mark))
+  return view.includes('Codex (OAR)') && view.includes('Configuration') && view.includes('Permissions') && view.includes('Model')
+}, 'OAR runtime details without a model request', deadline))) {
   console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
 }
 mark = out.length
 term.write('\x1b[27u')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Bundled runtime') && cleanOutput(out.slice(mark)).includes('❯ Installation status'), 'return to the selected installation status action', deadline))) {
+if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Manage OAR runtimes and switches'), 'return to OAR hub', deadline))) {
   console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
 }
 let settingsClosed = false
