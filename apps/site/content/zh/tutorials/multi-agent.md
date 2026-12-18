@@ -76,8 +76,8 @@ description: 分清内置子智能体、OAR 外部子智能体与 /team 团队�
 omdsh 通过 OAR 接入本机已安装的 Codex 与 Claude Code CLI（默认开启）：
 
 1. 确认 `PATH` 中已安装并登录 `codex` 和/或 `claude`，并完成各自的本地配置。
-2. 打开 `/settings` → **`插件` → `子代理`**，选择 **`Codex（OAR）`** 或 **`Claude Code（OAR）`**，按需查看或编辑**模型**、**推理强度**、**超时**、**启动参数**（含权限标志）和**环境变量覆盖**。整套功能可在 **`可选功能` → `OAR 外部子智能体（实验性）`** 中开关。
-3. 在对话中直接说“用 Codex 帮我排查这个问题”或“让 Claude Code 审一下这份重构方案”，模型会调用 `subagent_oar(runtime: "codex" | "claude", ...)`，最终结论会回到当前对话。额外的实验性运行时（`Antigravity`、`Grok`、`Kimi Code`、`OpenCode`、`Pi`）位于 **`可选功能` → `额外 OAR 运行时（实验性）`**（默认关闭，因为 OAR 会以 YOLO/自动放行模式运行这些 CLI，Pi 则在进程内运行且没有 DSH 沙箱）。
+2. 打开 `/settings` → **`插件` → `子代理` → `外部代理（OAR）`**，选择 **`Codex`** 或 **`Claude Code`**，按需在「配置」中查看或编辑模型、推理强度、超时，在「高级」中编辑启动参数与环境变量覆盖。所有 OAR 开关都集中在这个 Hub 中。
+3. 在对话中直接说“用 Codex 帮我排查这个问题”或“让 Claude Code 审一下这份重构方案”，模型会调用 `subagent_oar(runtime: "codex" | "claude", ...)`，最终结论会回到当前对话。额外的实验性运行时（`Antigravity`、`Grok`、`Kimi Code`、`OpenCode`、`Pi`）默认关闭，因为 OAR 会以 YOLO/自动放行模式运行这些 CLI，Pi 则在进程内运行且没有 DSH 沙箱；在 **外部代理（OAR）** Hub 中选择**启用额外代理**并确认后即可显示它们的配置页。
 
 ## 使用建议与边界
 

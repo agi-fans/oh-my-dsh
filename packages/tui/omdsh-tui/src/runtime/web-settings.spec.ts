@@ -31,7 +31,10 @@ function harness(answers: Answer[], language = 'en') {
   const describeSettings = vi.fn(() => structuredClone(sections))
   const list = vi.fn(() => ({ search: [{ id: 'plugin-search', available: true }, { id: 'deepseek-official', available: true }, { id: 'deepseek-search-api', available: true }], fetch: [{ id: 'deepseek-fetch-api', available: true }, { id: 'http', available: true }] }))
   const set = vi.fn(async () => {}), describeCredential = vi.fn(async () => ({ configured: true, writable: true, source: 'file' })), notice = vi.fn()
-  const prompt = vi.fn(async (request: TuiPrompt) => { const answer = answers.shift(); return typeof answer === 'function' ? answer(request) : answer ?? null })
+  const prompt = vi.fn(async (request: TuiPrompt) => {
+    if (request.options?.some(option => option.value === 'discard') && request.options?.some(option => option.value === 'keep')) return 'discard'
+    const answer = answers.shift(); return typeof answer === 'function' ? answer(request) : answer ?? null
+  })
   ctx.provide('settings', { writable: true, describe: describeSettings, mutate } as never)
   ctx.provide('omdshWebProviders', { list })
   ctx.provide('credentials', { describe: describeCredential, set } as never)
@@ -45,6 +48,7 @@ describe('Web search and fetch settings', () => {
     try {
       const rows = pluginSettingsEntries(h.ctx)
       expect(rows.filter(row => row.section === 'integrations').map(row => row.id)).toEqual(['web:settings'])
+      expect(rows.find(row => row.id === 'web:settings')?.summary).toBe('DeepSeek API')
       expect(rows.find(row => row.id === 'advanced:web-deepseek-api')?.fields).toEqual(['searchBaseURL'])
       expect(rows.find(row => row.id === 'advanced:web-search-deepseek')?.fields).toEqual(['apiKeyEnv'])
       expect(h.describeSettings).toHaveBeenCalledWith({ redactSecrets: true })

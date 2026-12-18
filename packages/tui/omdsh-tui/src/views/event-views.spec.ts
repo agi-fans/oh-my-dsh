@@ -1455,6 +1455,16 @@ describe('renderView', () => {
     expect(frame.lines.at(-2)).toContain('m')
   })
 
+  it('hides direct idle-send inbox messages while still showing real queued ones', () => {
+    const message = { id: 'direct', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }
+    const state = applyEvent(initialTranscript(), { type: 'agent/inbox/spliced', seq: 1, time: 1, data: {
+      target: 'next-turn', start: 0, inserted: [message],
+    } } as never)
+    const base = { width: 60, height: 24, model: 'm', input: '', inputCursor: 0, colors: false }
+    expect(renderView(state, base).lines.join('\n')).toContain('Queue')
+    expect(renderView(state, { ...base, hiddenQueuedMessageIds: new Set(['direct']) }).lines.join('\n')).not.toContain('Queue')
+  })
+
   it('shows queued submissions immediately above the composer', () => {
     const state = initialTranscript()
     const frame = renderView(state, {
@@ -2095,7 +2105,7 @@ describe('renderView', () => {
 
   it('applies status-line settings directly to the live footer below docked Settings without duplicating a preview', () => {
     const basePrefs = { theme: 'dark' as const, colors: true }
-    const modelIndex = tuiSettingItems(basePrefs).findIndex(item => item.id === 'statusItem:model')
+    const modelIndex = tuiSettingItems(basePrefs).findIndex(item => item.id === 'statusCustomize')
     const focused = renderView(initialTranscript(), {
       width: 100,
       height: 28,
@@ -2110,7 +2120,6 @@ describe('renderView', () => {
     })
     const plain = focused.lines.map(stripAnsi).join('\n')
     expect(plain).not.toContain('Preview · example data')
-    expect(focused.lines[focused.lines.length - 2]).toContain('\x1b[4m')
     expect(stripAnsi(focused.lines[focused.lines.length - 2]!)).toContain('deepseek-chat')
     const hiddenModel = renderView(initialTranscript(), {
       width: 100,

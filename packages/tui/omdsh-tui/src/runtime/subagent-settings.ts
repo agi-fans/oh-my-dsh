@@ -1,4 +1,4 @@
-import { settingsDraftSummary } from './settings-draft.ts'
+import { confirmDiscardSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
 /** Delegation preferences remain Harness-owned; this editor only stages their fields. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
@@ -25,7 +25,7 @@ const help: Record<string, string> = {
 }
 const list = { allowCustom: false, notify: false, localize: ['title', 'question', 'actions'] } as const
 const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
-const text = (ctx: Context, source: string): string => uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source)
+const text = (ctx: Context, source: string, values?: Record<string, string | number>): string => uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source, values)
 const describe = (ctx: Context, ns: string): SettingsDescriptor | undefined => ctx.settings.describe({ redactSecrets: true }).find(section => section.ns === ns)
 type Route = { provider: string; model: string }
 const routeOf = (value: unknown): Route | undefined => {
@@ -39,7 +39,15 @@ interface Draft { section: SettingsDescriptor; changes: Map<string, unknown>; er
 
 export function subagentSettingsEntry(ctx: Context) {
   if (![LIMITS, MODELS].some(ns => describe(ctx, ns) !== undefined)) return []
-  return [{ id: 'subagents:settings', label: 'Subagents', section: 'agent' as const, fields: [], summary: 'Configure', behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only',
+  const limitsSection = describe(ctx, LIMITS)
+  const limits = object(limitsSection?.value)
+  const limitsSchema = limitsSection === undefined ? undefined : new z(limitsSection.schema as Partial<z>)
+  const model = object(describe(ctx, MODELS)?.value)
+  const depth = typeof limits.maxDepth === 'number' ? limits.maxDepth : limitsSchema?.dict?.maxDepth?.meta.default ?? 1
+  const count = typeof limits.maxActiveSubagents === 'number' ? limits.maxActiveSubagents : limitsSchema?.dict?.maxActiveSubagents?.meta.default ?? 4
+  const allowlist = model.enabled === true && routes(model.allowedModels).length > 0
+  const summary = text(ctx, allowlist ? '{depth} depth · {count} max · Allowlist' : '{depth} depth · {count} max', { depth, count })
+  return [{ id: 'subagents:settings', label: 'Subagents', section: 'agent' as const, fields: [], resettable: true, summary, rawValue: true, behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only',
     keywords: ['Subagent models', ...Object.values(labels)], description: 'Edit delegation limits and model choices together, then Apply to save.' }]
 }
 
@@ -262,7 +270,12 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
           { label: text(ctx, 'Apply'), value: 'apply', group: text(ctx, 'Actions'), submitLabel: text(ctx, 'Apply'), disabled: !writable || !drafts.size },
           { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },
         ], dismissLabel: text(ctx, 'Back'), signal })
-      if (answer === null || answer === 'cancel' || signal.aborted) return
+      if (answer === null || answer === 'cancel' || signal.aborted) {
+        if (signal.aborted) return
+        const pending = [...drafts.values()].reduce((count, draft) => count + draft.changes.size, 0)
+        if (pending === 0 || await confirmDiscardSettingsDraft(ctx, 'Subagents', pending, signal)) return
+        continue
+      }
       if (answer === 'refresh') { reload(); continue }
       if (!ctx.settings.writable) continue
       try {

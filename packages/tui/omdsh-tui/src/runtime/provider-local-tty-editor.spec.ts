@@ -119,6 +119,43 @@ describe('LocalTui (tty)', () => {
     } finally { settled.resolve(); await unbind(); tui.dispose() }
   })
 
+  it('opens the status customization subpage from Terminal, keeps focus, and toggles items', async () => {
+    const term = new FakeTerminal()
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      press(term, '/settings\r\t')
+      press(term, 'Customize')
+      press(term, '\r')
+      await flushAsyncPaste()
+      expect(stripAnsi(term.captured)).toContain('Status line items')
+      press(term, '\r')
+      await flushAsyncPaste()
+      expect(tui.prefs().statusBar?.hidden).toContain('model')
+      press(term, 'Cache')
+      await flushAsyncPaste()
+      press(term, '\r')
+      await flushAsyncPaste()
+      expect(tui.prefs().statusBar?.hidden).toContain('cache')
+      expect(emulatedScreenRows(term.captured).map(stripAnsi).join('\n')).toContain('❯ Cache')
+    } finally { tui.dispose() }
+  })
+
+  it('localizes the status customization page labels and previews', async () => {
+    const term = new FakeTerminal()
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      tui.applyStoredPrefs({ uiLanguage: 'zh-CN', theme: 'dark', colors: false })
+      press(term, '/settings\r\t')
+      press(term, 'Customize')
+      press(term, '\r')
+      await flushAsyncPaste()
+      const screen = emulatedScreenRows(term.captured).map(stripAnsi).join('\n')
+      expect(screen).toContain('状态栏项目')
+      expect(screen).toContain('显示')
+      expect(screen).toContain('模型名称，位于首行')
+    } finally { tui.dispose() }
+  })
+
   it('opens the settings overlay on /settings and cycles theme', async () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)
@@ -351,6 +388,37 @@ describe('LocalTui (tty)', () => {
     restored.dispose()
   })
 
+  it('persists OAR runtime-group switches through the profile feature patch', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'omdsh-oar-feature-'))
+    const featurePatch = join(directory, 'cordis.patch.yml')
+    writeFileSync(featurePatch, '# keep this row\n- id: custom-plugin\n  disabled: true\n')
+    const term = new FakeTerminal()
+    const tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
+    try {
+      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': false })
+      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(true)
+      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': true })
+      expect(readFileSync(featurePatch, 'utf8')).toContain('- id: subagent-oar-antigravity\n  disabled: false')
+      expect(readFileSync(featurePatch, 'utf8')).toContain('# keep this row')
+      await expect(tui.setFeature('subagent-oar', false)).resolves.toBe(true)
+      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': false, 'subagent-oar-experimental': false })
+      expect(readFileSync(featurePatch, 'utf8')).toContain('- id: subagent-oar-codex\n  disabled: true')
+      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(true)
+      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': true })
+      await expect(tui.setFeature('subagent-oar-experimental', false)).resolves.toBe(true)
+      expect(readFileSync(featurePatch, 'utf8')).not.toContain('subagent-oar-antigravity')
+      await expect(tui.setFeature('unknown-feature', true)).resolves.toBe(false)
+    } finally { tui.dispose(); rmSync(directory, { recursive: true, force: true }) }
+  })
+
+  it('reports when feature toggles have no writable profile patch', async () => {
+    const tui = new LocalTui(new FakeTerminal(), 'm', false)
+    try {
+      expect(tui.featureStates()).toBeUndefined()
+      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(false)
+    } finally { tui.dispose() }
+  })
+
   it('persists the Ralph feature toggle across TUI launches', () => {
     const directory = mkdtempSync(join(tmpdir(), 'omdsh-feature-toggle-'))
     const featurePatch = join(directory, 'cordis.patch.yml')
@@ -363,7 +431,7 @@ describe('LocalTui (tty)', () => {
         tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
         void tui.readline()
         press(term, '/settings\r\t')
-        press(term, '\x1b[B\x1b[B\x1b[B\x1b[B')
+        press(term, '\x1b[B\x1b[B')
         const screen = emulatedScreenRows(term.captured).map(stripAnsi).join('\n')
         expect(screen).toMatch(new RegExp(`Ralph loop\\s+${initial}`, 'u'))
         press(term, '\r')

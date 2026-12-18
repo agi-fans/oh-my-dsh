@@ -56,7 +56,7 @@ PTC 默认执行预算为 180 秒，留出默认问答等待和 sub-call 记录�
 
 运行态入口为 `/plugins`，消费已发布 `pluginManager` 的清单和事务。HMR 使用公开 `appReady` 启动成功信号，默认 `root: []`，只监视 Profile/主目录配置。CLI 与运行态共享 Profile manifest 写锁；新 bundle 可即时应用，已安装包代码替换仍要求重启。取消等待进程停止和文件恢复，待执行脚本另需明确授权，终端自身的 consumer 在管理列表中保持只读。
 
-原 Codex/Claude Code 随包 Bundle 已退役，外部子代理改由 OAR 承担：默认开启 Codex / Claude Code 两个提供方与 `subagent_oar`，Antigravity / Grok / Kimi Code / OpenCode / Pi 五个提供方默认禁用，需通过 `Additional OAR runtimes (experimental)` 开启。`/settings → Plugins → Agents` 通过 config editor 编辑七个 OAR 提供方配置，CLI runtime 直接使用本机已安装并登录的 CLI，Pi 使用包内 SDK，Antigravity 可使用 `OAR_ANTIGRAVITY_BIN`。上游只有 Codex 与 Claude Code 有原生 e2e 覆盖；OAR 对额外 CLI runtime 使用 YOLO/自动放行，Pi 在进程内运行并自动信任工作区且无 DSH 沙箱，因此默认关闭；旧 Profile manifest 中的退役 bundle 选择会在启动时自动清理。
+原 Codex/Claude Code 随包 Bundle 已退役，外部子代理改由 OAR 承担：默认开启 Codex / Claude Code 两个提供方与 `subagent_oar`，Antigravity / Grok / Kimi Code / OpenCode / Pi 五个提供方默认禁用，需在 Hub 中确认后启用。`/settings → Plugins → Agents → External agents (OAR)` 是唯一 OAR 入口：Hub 统一管理所有开关并只列出已启用运行时，打开运行时详情页后通过 config editor 编辑模型、推理强度、超时，以及高级中的启动参数与环境变量覆盖；CLI runtime 直接使用本机已安装并登录的 CLI，Pi 使用包内 SDK，Antigravity 可使用 `OAR_ANTIGRAVITY_BIN`。上游只有 Codex 与 Claude Code 有原生 e2e 覆盖；OAR 对额外 CLI runtime 使用 YOLO/自动放行，Pi 在进程内运行并自动信任工作区且无 DSH 沙箱，因此默认关闭并要求确认；旧 Profile manifest 中的退役 bundle 选择会在启动时自动清理。OAR 两个 feature toggle 从 Optional features 列表隐藏，开关与联动只在 Hub 中维护，一次写入 Profile patch 并刷新设置列表。
 
 `/settings` 按用户任务收编自带设置，Advanced 遵守自动表单策略，并按字段去重；现有 terminal provider 消费公开 settings descriptor 生成表单，只编辑 live 字段，带 revision 按路径写入。API-key/ref 配对使用 credentials；包含密钥的复合字段不通过 JSON 重写。子代理模型选择由已发布 `model-selection-settings` 服务拥有，默认关闭；omdsh 的 preset consumer 沿用全局委派行的配置，在 Standard/PTC/Cordis 的会话 scope 内接入上游取样与清理。Minimal 保持双工具，fork 继续继承父路由。
 

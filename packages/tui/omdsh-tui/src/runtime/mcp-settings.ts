@@ -261,6 +261,7 @@ export function mcpSettingsEntry(ctx: Context): PluginSettingsEntry[] {
     section: 'integrations',
     subgroup: 'MCP',
     fields: [],
+    resettable: true,
     behavior: writable ? 'Profile · Saves immediately · Live' : 'Profile · Read only',
     summary: managerSummary(ctx),
     summaryTone,

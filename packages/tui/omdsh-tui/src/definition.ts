@@ -661,6 +661,10 @@ export interface TuiService {
   shellCommand?(request: TuiShellRequest): Promise<TuiShellResult>
   /** Bind the product-owned Agent settings section; only one binding may be active. */
   bindAgentBehaviorSettings?(binding: TuiAgentBehaviorSettingsBinding): () => void
+  /** Optional-feature states persisted in the active Profile patch, when feature toggles are available. */
+  featureStates?(): Readonly<Record<string, boolean>> | undefined
+  /** Persist one optional-feature toggle through the Profile patch; false when no patch is writable. */
+  setFeature?(id: string, enabled: boolean): Promise<boolean>
   /** Currently applied preferences, for sibling rows that must honor them. */
   prefs(): TuiPrefs
   /** Temporarily own the composer and collect one human answer. */

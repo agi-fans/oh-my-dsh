@@ -1,15 +1,15 @@
 ---
-description: Complete /settings guide organized in the exact UI tab order (General, Models, Agent presets, Plugins, Terminal, Advanced) with defaults and recommended setups.
+description: Complete /settings guide organized in the exact UI tab order (General, Models, Plugins, Terminal, Advanced) with defaults and recommended setups.
 ---
 
 # Settings
 
 Run `/settings` (alias `/set`) to open the bottom-docked settings panel right above the live status footer—keeping your conversation above and your real status footer below visible the entire time.
 
-- `Tab` / `Shift+Tab` (or `←` / `→`) switches top tabs; `↑` / `↓` moves focus; `Space` / `Enter` toggles or opens a sub-form.
+- `Tab` / `Shift+Tab` switches top tabs; `↑` / `↓` moves focus; `←` / `→` (or `Space` / `Enter` on inline values) changes the selected value; `Enter` also opens a sub-form when the row has no inline value.
 - Press **`/`** (or start typing) to search across every tab; `Esc` clears search and then closes settings.
-- Press **`Ctrl+R`** on any item to restore its inherited default.
-- Appearance and status-line changes **apply and save immediately**, displaying a brief confirmation on the panel footer without cluttering the transcript. Multi-field forms (Shell, Subagents, Model providers, Web search/fetch) stage changes as a draft until you choose **`Apply`**.
+- Press **`Ctrl+R`** when the footer offers reset to restore the selected item’s inherited default.
+- Appearance and status-line changes **apply and save immediately**, displaying a brief confirmation on the panel footer without cluttering the transcript. Multi-field forms (Shell, Subagents, Model providers, Web search/fetch) stage changes as a draft until you choose **`Apply`**; leaving a draft with unsaved changes asks before discarding it.
 - Secondary settings pages share one hierarchy: a key-value status summary with semantic glyphs and colors at the top, grouped actions with right-aligned state badges, and a muted explanation for the selected row at the bottom. Status stays readable under `NO_COLOR` through text and glyphs.
 
 ## Five high-impact adjustments
@@ -34,6 +34,8 @@ The sections below follow the exact tab order in `/settings`.
 | **Response language** | `Follow UI` / `Auto` / `English` / `简体中文` | `Follow UI` (new profiles) | Controls the assistant’s prose language starting on the next turn (code, identifiers, and explicit prompt requests always take priority). |
 | **Default access** | `Read only` / `Workspace write` / `Full access` | `Workspace write` | Default permission level for new sessions. |
 | **Current access** | Same as `/permission` (includes `Auto review`) | Active session | Changes permissions for the current session. |
+| **Default Agent preset** | `Standard` / `PTC` / `Minimal` / `Creator` | `Standard` | Sets the preset for future sessions; use `/agent` to change a blank session without changing this default. |
+| **Current session preset** | Preset roster | Active session | Switchable on blank sessions before the first message and on resumed sessions with no recorded preset until the next turn starts; once locked, use `/agent inspect` or `/agent creator`. See [Tools and presets](tools.md). |
 | **Current goal** | Edit / pause / resume / clear | None | Manages the active `/goal` objective. |
 | **File change summary** | `On` / `Off` | `On` | Shows per-turn `Changed` summaries in the transcript (turning off keeps `/diff turn` available). |
 
@@ -53,21 +55,14 @@ The sections below follow the exact tab order in `/settings`.
 
 ---
 
-## 3. Agent presets
-
-- **Default Agent preset:** Sets the default preset (`Standard`, `PTC`, `Minimal`, or `Creator`) for future sessions.
-- **Current session:** Switchable on blank sessions before the first message, and on resumed sessions with no recorded preset until the next turn starts. Once locked, use `/agent inspect` to inspect composition or `/agent creator` to open a plugin-authoring session. See [Tools and presets](tools.md).
-
----
-
-## 4. Plugins
+## 3. Plugins
 
 Centralizes built-in tools, subagents, integrations, and optional feature toggles:
 
 ### Tools
 
 - **Shell:** Platform-specific default timeout (120s), max timeout, in-memory output cap, retained temp-file cap, and shutdown grace period (accepts readable units like `30s`, `2m`, `512 KiB`, `2 MiB`).
-- **Tool parallelism:** Maximum safe parallel tool calls in a single step (separate from subagent concurrency).
+- **Tool parallelism:** Maximum safe parallel tool calls in a single step (separate from subagent concurrency); edits save immediately.
 - **File recovery snapshots:** Off by default. Captures per-turn snapshots so you can restore files via `Alt+R` in the Session Tree. See [Sessions and recovery](sessions.md#3-recovering-turn-files-file-recovery-snapshots).
 - **Tmux location context:** On by default inside real POSIX `tmux` panes (`$TMUX_PANE`), injecting session/window/pane layout context on layout changes (configurable minimum refresh interval; zero overhead outside tmux).
 - **Computer use:** Available on macOS and Windows (off by default, even though upstream defaults it on). Enables built-in desktop automation (`cua` inside `run_code` under `PTC`, `cua_run_code` under other presets) live without restarting, automatically guides through missing macOS Accessibility/Screen Recording permissions or Windows desktop issues on activation (on macOS, choose **Quit & Reopen** or toggle Computer use off and back on after granting Screen Recording), controls whether the model may send system-wide mouse and keyboard input, and lets you clear saved per-application approvals or denials. On first application access it shows a one-time notice, and application/system-input approvals default to a 30-second Host timeout; the TUI shows a countdown and Ctrl+T (or starting an answer) pauses it. The upstream `computer-use` skill is registered while enabled.
@@ -76,7 +71,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 ### Agents / Subagents
 
 - **Subagents:** Configure max delegation depth (default `1`), max concurrent subagents, an optional default subagent model (`defaultModel`, independent of the allowlist; leave unset to inherit the parent route), and an optional allowed-model allowlist.
-- **OAR external subagents:** Configure each OAR runtime (`Codex`, `Claude Code`, `Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) with **Model**, **Reasoning effort**, **Timeout**, **Launch arguments** where supported, and **Environment overrides**. The global `subagent_oar` tool selects the runtime. Codex and Claude Code are enabled by default and start with conservative permissions; the other five are gated behind **Additional OAR runtimes (experimental)** because OAR runs the CLI runtimes in YOLO / auto-approve mode and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.
+- **External agents (OAR):** One **External agents (OAR)** entry under `Plugins → Agents` opens a hub that manages all OAR runtimes and switches in one place. Codex and Claude Code are enabled by default and start with conservative permissions. **Enable additional agents** adds Antigravity, Grok, Kimi Code, OpenCode, and Pi after a permission-boundary confirmation because OAR runs those CLI runtimes in YOLO / auto-approve mode and Pi runs in-process with the workspace auto-trusted and no DSH sandbox. The hub lists only active agents; open one to edit **Model**, **Reasoning effort**, and **Timeout** under Configuration, plus **Launch arguments** (not available for Pi) and **Environment overrides** under Advanced. OAR switches live only in this hub, not under Optional features.
 
 ### Integrations
 
@@ -90,8 +85,6 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 
 | Toggle | Default | Effect |
 |---|---|---|
-| **OAR external subagents (experimental)** | On | Enables `subagent_oar` with the Codex (OAR) and Claude Code (OAR) providers; requires local CLIs on `PATH` |
-| **Additional OAR runtimes (experimental)** | Off | Exposes Antigravity, Grok, Kimi Code, OpenCode, and Pi; OAR auto-approves/YOLO for the CLI runtimes and Pi runs in-process without a DSH sandbox |
 | **Record file changes** | On | Stops per-turn changed-file tracking and Git snapshots |
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
 | **Ralph loop** | Off | Keeps the loop tool disabled until explicitly enabled here |
@@ -102,7 +95,7 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 
 ---
 
-## 5. Terminal
+## 4. Terminal
 
 ### Appearance, Input, Notifications, and Startup
 
@@ -139,11 +132,11 @@ Changes under `Status line` **update immediately on the live status footer benea
 - Line 1: identity on the left (Model, Effort, Session), workspace on the right (Path, Git).
 - Metrics: occupancy and duration on the left (Context, Cache, Duration), throughput and work on the right (Tokens, TTFT, Turns).
 - Narrow terminals drop items strictly from lowest priority first (`Turns` → `Duration` → `Latency/Tokens/Cache`) so items never jump sides or reappear out of order.
-- **Per-item toggles and reset:** Press `Space` to hide or show any item (explicit overrides persist across density changes); choose **`Restore layout`** to reset.
+- **Customize items…:** Opens a subpage listing every footer item; choose an item to hide or show it as an override on top of the density (explicit overrides persist across density changes), or choose **`Restore layout`** to reset.
 
 ---
 
-## 6. Advanced
+## 5. Advanced
 
 Shown only when an installed plugin exposes raw schema fields not already covered by a product form. Each field shows whether its value is inherited or overridden, validates against the plugin schema, and supports **`Reset to inherited`**.
 

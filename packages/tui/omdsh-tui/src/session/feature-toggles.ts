@@ -28,6 +28,8 @@ export interface FeatureToggle {
   description: string
   /** Whether the shipped composition mounts it. */
   enabledByDefault: boolean
+  /** Hidden from the generic Optional features list because a dedicated owner exposes it. */
+  hidden?: boolean
 }
 
 export function featureRowIds(feature: FeatureToggle): readonly string[] {
@@ -64,6 +66,7 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     label: 'OAR external subagents (experimental)',
     description: 'Delegate one-shot tasks to locally installed Codex or Claude Code through OAR. Off removes subagent_oar and its provider rows; requires codex or claude on PATH.',
     enabledByDefault: true,
+    hidden: true,
   },
   {
     id: 'subagent-oar-experimental',
@@ -71,6 +74,7 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     label: 'Additional OAR runtimes (experimental)',
     description: 'Expose Antigravity, Grok, Kimi Code, OpenCode, and Pi through subagent_oar. Off by default: OAR runs the CLI runtimes in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.',
     enabledByDefault: false,
+    hidden: true,
   },
   {
     id: 'tool-ralph',
@@ -105,6 +109,29 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     enabledByDefault: false,
   },
 ]
+
+/**
+ * Apply one feature toggle while preserving OAR group invariants:
+ * turning off core OAR turns off additional runtimes, and enabling additional
+ * runtimes enables core OAR so subagent_oar is mounted.
+ */
+export function applyFeatureToggle(features: FeatureStates, id: string, enabled: boolean): Record<string, boolean> {
+  const next: Record<string, boolean> = { ...features, [id]: enabled }
+  if (id === 'subagent-oar') {
+    if (!enabled) next['subagent-oar-experimental'] = false
+  } else if (id === 'subagent-oar-experimental' && enabled) {
+    next['subagent-oar'] = true
+  }
+  return next
+}
+
+/** Clamp loaded feature states to the OAR group invariants. */
+export function normalizeFeatureStates(features: FeatureStates): Record<string, boolean> {
+  const next: Record<string, boolean> = { ...features }
+  if (next['subagent-oar'] === false) next['subagent-oar-experimental'] = false
+  if (next['subagent-oar-experimental'] === true) next['subagent-oar'] = true
+  return next
+}
 
 /** Opening delimiter of the block this module owns. */
 export const FEATURE_BLOCK_BEGIN = '# >>> omdsh feature toggles >>>'

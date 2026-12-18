@@ -10,19 +10,18 @@ The defaults work well out of the box. Use this guide whenever you want to adjus
 
 Run `/settings` and press `Enter`. The panel **docks directly above the live status footer** instead of taking over the whole screen—your conversation stays visible above and your real status footer stays visible right underneath.
 
-The panel is organized into five main tabs (a sixth `Advanced` tab appears only when an installed plugin exposes raw configuration fields):
+The panel is organized into four main tabs (a fifth `Advanced` tab appears only when an installed plugin exposes raw configuration fields):
 
 | Tab | What it controls |
 |---|---|
-| `General` | UI language, update checks, and startup release notes |
+| `General` | UI language, update checks, startup release notes, access mode, and default/current Agent preset |
 | `Models` | DeepSeek account, built-in providers, and custom API endpoints |
-| `Agent presets` | Default preset for new sessions (Standard, PTC code mode, and more) |
 | `Plugins` | Built-in features (file recovery snapshots, Tmux context, Auto review, MCP, OAR external subagents) and third-party plugins |
 | `Terminal` | Theme, motion, mouse mode, keybindings, status footer, notifications, and input behavior |
 
 Navigation inside `/settings`:
 
-- `←` / `→` or `Tab` switches tabs; `↑` / `↓` moves focus; `Space` or `Enter` toggles or edits the selected row.
+- `Tab` / `Shift+Tab` switches tabs; `↑` / `↓` moves focus; `←` / `→` (or `Space` / `Enter` on inline values) changes the selected row, and `Enter` opens a sub-form when the row has no inline value.
 - Press `/` to search across all settings (the cursor stays visible as you type; press `Esc` to clear the search).
 - Visual and status-line preferences **apply and save immediately**, showing a brief confirmation on the panel’s bottom hint line without cluttering your conversation. Multi-field forms (such as shell limits, subagents, or custom providers) let you review changes and save once with `Apply`.
 
@@ -35,13 +34,13 @@ Navigation inside `/settings`:
 
 ### 2. Customize the status footer live
 
-When you move through `Terminal → Status line`, **changes take effect directly on the real status footer beneath the panel, with the focused item underlined live**:
+When you move through `Terminal → Status line` or its **`Customize items…`** subpage, **changes take effect directly on the real status footer beneath the panel, with the focused item underlined live**:
 
 - **Density:**
 - `minimal` — context occupancy only.
 - `standard` (recommended) — adds cache hit rate, first-token latency, and throughput.
 - `verbose` — uses full labels and adds a third line for session totals when the terminal is wide enough.
-- **Per-item toggles:** Hide or show individual items (model, effort, path, Git branch, session title, or individual metrics). Press `Ctrl+R` to restore inherited defaults.
+- **Per-item toggles:** Open **`Customize items…`**, filter or choose an item, and press `Enter` to hide or show it (model, effort, path, Git branch, session title, or individual metrics); choose **`Restore layout`** to restore inherited defaults.
 - Metric labels (`Ctx`, `Cache`, `TTFT`) stay in English across UI languages so widths and positions never jump around.
 
 ### 3. Mouse and text selection (especially in tmux)

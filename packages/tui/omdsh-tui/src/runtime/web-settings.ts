@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
-import { rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
+import { confirmDiscardSettingsDraft, rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
 import z from '@deepseek-ai/schemastery'
 import type { PromptSummaryRow, TuiPrompt, WebSettingsProvider } from '../definition.ts'
 import { askPrompt } from '../prompt-intents.ts'
@@ -33,7 +33,15 @@ export const WEB_SETTINGS_FIELDS: Record<string, readonly string[]> = {
 
 export function webSettingsEntry(ctx: Context) {
   if (ctx.get('omdshWebProviders') === undefined || describe(ctx, 'web') === undefined) return []
-  return [{ id: ID, label: 'Web search and fetch', section: 'integrations' as const, fields: [], behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only', summary: 'Configure',
+  const web = object(describe(ctx, 'web')?.value)
+  const search = string(web.searchProvider)
+  const fetch = string(web.fetchProvider)
+  const providerName = (id: string): string => id === '' ? text(ctx, 'Automatic') : Object.hasOwn(metadata, id) ? text(ctx, metadata[id]!.label) : id
+  const summary = search === 'deepseek-search-api' && (fetch === '' || fetch === 'deepseek-fetch-api')
+    ? text(ctx, 'DeepSeek API')
+    : search === '' && fetch === '' ? text(ctx, 'Automatic')
+      : [...new Set([search, fetch].map(providerName))].join(' · ')
+  return [{ id: ID, label: 'Web search and fetch', section: 'integrations' as const, fields: [], rawValue: true, behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only', summary,
     description: 'Choose search and fetch providers, edit their settings, then Apply to save.' }]
 }
 
@@ -242,7 +250,12 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
           { label: text(ctx, 'Apply'), value: 'apply', group: text(ctx, 'Draft'), submitLabel: text(ctx, 'Apply'), disabled: !writable },
           { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },
         ], dismissLabel: text(ctx, 'Back'), signal })
-      if (answer === null || answer === 'cancel') return
+      if (answer === null || answer === 'cancel') {
+        if (signal.aborted) return
+        const pending = [...drafts.values()].reduce((count, draft) => count + draft.changes.size, 0) + (key ? 1 : 0)
+        if (pending === 0 || await confirmDiscardSettingsDraft(ctx, 'Web search and fetch', pending, signal)) return
+        continue
+      }
       if (answer === 'refresh') { dirty = true; diagnostic = ''; continue }
       if (!writable) continue
       try {

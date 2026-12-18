@@ -6,7 +6,7 @@ import type { TuiPrompt } from '../definition.ts'
 import { editSettingsEntry, pluginSettingsEntries, resetSettingsControl } from './plugin-settings.ts'
 
 type Answer = string | null | ((request: TuiPrompt) => string | null)
-function harness(answers: Answer[], ns = 'bash', language = 'en') {
+function harness(answers: Answer[], ns = 'bash', language = 'en', autoDiscard = true) {
   const ctx = new Context(), abort = new AbortController()
   const shell = z.object({ timeoutMs: z.number().default(120000), maxTimeoutMs: z.number().default(600000), maxOutputBytes: z.number().default(64000), maxSpillBytes: z.number().default(67108864), graceMs: z.number().default(3000), executable: z.string() })
   const section: SettingsDescriptor = { ns: ns as SettingsDescriptor['ns'], schema: (ns === 'agent-loop' ? z.object({ maxParallelToolCalls: z.number().step(1).min(1).default(10) }) : shell).toJSON(),
@@ -14,7 +14,10 @@ function harness(answers: Answer[], ns = 'bash', language = 'en') {
     base: {}, user: {}, revision: 7, applies: 'live', autoGenerate: true }
   const sections = [section]
   const mutate = vi.fn(async (_ns: string, _ops: readonly SettingsPathOp[], _revision?: number) => {})
-  const prompt = vi.fn(async (request: TuiPrompt) => { const answer = answers.shift(); return typeof answer === 'function' ? answer(request) : answer ?? null })
+  const prompt = vi.fn(async (request: TuiPrompt) => {
+    if (autoDiscard && request.options?.some(option => option.value === 'discard') && request.options?.some(option => option.value === 'keep')) return 'discard'
+    const answer = answers.shift(); return typeof answer === 'function' ? answer(request) : answer ?? null
+  })
   const notice = vi.fn()
   ctx.provide('settings', { writable: true, describe: () => structuredClone(sections), mutate } as never)
   ctx.provide('tui', { prompt, notice, prefs: () => ({ uiLanguage: language }) } as never)
@@ -22,12 +25,12 @@ function harness(answers: Answer[], ns = 'bash', language = 'en') {
 }
 
 describe('staged Shell and tool parallelism settings', () => {
-  it.each(['bash', 'pwsh', 'agent-loop'])('opens %s without writes and keeps Advanced separate', async ns => {
+  it.each(['bash', 'pwsh'])('opens %s without writes and keeps Advanced separate', async ns => {
     const h = harness(['@cancel'], ns)
     try {
       const entry = pluginSettingsEntries(h.ctx).find(entry => entry.id === ns)!
       expect(entry.description).toContain('Apply')
-      if (ns !== 'agent-loop') expect(pluginSettingsEntries(h.ctx).find(entry => entry.id === `advanced:${ns}`)?.fields).toEqual(['executable'])
+      expect(pluginSettingsEntries(h.ctx).find(entry => entry.id === `advanced:${ns}`)?.fields).toEqual(['executable'])
       await h.run()
       expect(h.prompt.mock.calls[0]![0].options?.find(row => row.value === '@apply')?.disabled).toBe(true)
       expect(h.mutate).not.toHaveBeenCalled()
@@ -84,11 +87,31 @@ describe('staged Shell and tool parallelism settings', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('validates parallelism through its owning schema', async () => {
-    const h = harness(['maxParallelToolCalls', '0', request => { expect(request.initialInput).toBe('0'); return '1.5' }, '3', '@apply'], 'agent-loop')
+  it('edits tool parallelism directly without a staged draft', async () => {
+    const h = harness(['3'], 'agent-loop')
+    try {
+      const entry = pluginSettingsEntries(h.ctx).find(entry => entry.id === 'agent-loop')!
+      expect(entry.description).not.toContain('Apply')
+      await h.run()
+      expect(h.prompt.mock.calls[0]![0]).toMatchObject({ title: 'Parallel tool calls', question: 'Enter a value', initialInput: '10' })
+      expect(h.mutate.mock.calls).toEqual([['agent-loop', [{ op: 'set', path: ['maxParallelToolCalls'], value: 3 }], 7]])
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('keeps an invalid parallelism value open for correction', async () => {
+    const h = harness(['0', 'ok', request => { expect(request.initialInput).toBe('0'); return '1.5' }, 'ok', '3'], 'agent-loop')
     try {
       await h.run()
       expect(h.mutate.mock.calls).toEqual([['agent-loop', [{ op: 'set', path: ['maxParallelToolCalls'], value: 3 }], 7]])
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('asks before discarding pending edits and keeps them when requested', async () => {
+    const h = harness(['timeoutMs', '30s', '@cancel', request => { expect(request.title).toBe('Shell'); expect(request.question).toBe('Discard 1 unsaved change?'); return 'keep' }, '@cancel', 'discard'], 'bash', 'en', false)
+    try {
+      await h.run()
+      expect(h.prompt.mock.calls.filter(([request]) => request.question?.startsWith('Discard ')).length).toBeGreaterThan(0)
+      expect(h.mutate).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }
   })
 

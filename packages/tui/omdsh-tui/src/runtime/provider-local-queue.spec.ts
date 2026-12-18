@@ -263,6 +263,34 @@ describe('local Message Queue controls', () => {
     expect(edit).not.toHaveBeenCalled()
   })
 
+  it('does not render an idle direct send as a queued row before it is claimed', () => {
+    const { tui, term } = fixture()
+    const admission = { type: 'agent/inbox/spliced', seq: 1, time: 1, data: { target: 'next-turn', start: 0,
+      inserted: [{ id: 'direct', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }],
+    } } as unknown as SessionEvent
+    const mark = term.captured.length
+    tui.event(admission)
+    const painted = stripAnsi(term.captured.slice(mark))
+    expect(painted).not.toContain('Queue')
+    expect(painted).not.toContain('next turn')
+    expect(painted).not.toContain('hello')
+  })
+
+  it('keeps real follow-ups visible and reveals a stuck direct message after turn/end', () => {
+    const { tui, term } = fixture()
+    const first = { id: 'direct', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }
+    const second = { id: 'queued', source: { kind: 'user' }, content: [{ type: 'text', text: 'follow up' }] }
+    const splice = (data: object, seq: number) => tui.event({ type: 'agent/inbox/spliced', seq, time: seq, data: { target: 'next-turn', ...data } } as unknown as SessionEvent)
+    splice({ start: 0, inserted: [first] }, 1)
+    splice({ start: 1, inserted: [second] }, 2)
+    const queued = stripAnsi(term.captured)
+    expect(queued).toContain('Queue · next turn · follow up')
+    expect(queued).not.toContain('hello')
+    const mark = term.captured.length
+    tui.event({ type: 'turn/end', seq: 3, time: 3, data: { turn: 1, reason: { kind: 'completed' } } } as unknown as SessionEvent)
+    expect(stripAnsi(term.captured.slice(mark))).toContain('hello')
+  })
+
   it.each([false, true])('does not announce an ordinary idle send as queued (refresh=%s)', refresh => {
     const { tui, term } = fixture()
     const admission = { type: 'agent/inbox/spliced', seq: 1, time: 1, data: { target: 'next-turn', start: 0,

@@ -31,7 +31,10 @@ function harness(answers: Answer[], options: { base?: unknown; user?: unknown; w
     }
     section = { ...section, value: apply(section.value), user: apply(section.user), revision: section.revision + 1 }
   })
-  const prompt = vi.fn(async (request: TuiPrompt) => { const next = answers.shift(); return typeof next === 'function' ? next(request) : next ?? null })
+  const prompt = vi.fn(async (request: TuiPrompt) => {
+    if (request.options?.some(option => option.value === 'discard') && request.options?.some(option => option.value === 'keep')) return 'discard'
+    const next = answers.shift(); return typeof next === 'function' ? next(request) : next ?? null
+  })
   const notice = vi.fn(), set = vi.fn(async () => {}), unset = vi.fn(async () => {})
   const describeCredential = vi.fn(async () => ({ configured: true, writable: true, source: 'file' as const }))
   const directory = options.entries ?? [route]
@@ -49,7 +52,7 @@ describe('Models provider management', () => {
   it('uses the existing settings entry and keeps a cancelled draft out of settings and credentials', async () => {
     const h = harness(['relay', 'baseURL', 'https://new.example/v1', 'key', 'sk-draft', 'cancel', null])
     try {
-      expect(pluginSettingsEntries(h.ctx).find(row => row.id === 'models:providers')).toMatchObject({ section: 'models', subgroup: 'Connection settings', label: 'Endpoints and model lists' })
+      expect(pluginSettingsEntries(h.ctx).find(row => row.id === 'models:providers')).toMatchObject({ section: 'models', subgroup: 'Connection settings', label: 'Endpoints and model lists', summary: '1 provider' })
       await editSettingsEntry(h.ctx, 'models:providers', h.signal)
       expect(h.mutate).not.toHaveBeenCalled(); expect(h.set).not.toHaveBeenCalled()
       expect(h.describeSettings).toHaveBeenCalledWith({ redactSecrets: true })

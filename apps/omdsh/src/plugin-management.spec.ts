@@ -39,7 +39,10 @@ try {
   assert.equal(forms.find(row => row.id === 'subagents:settings').section, 'agent')
   assert.ok(!forms.some(row => row.id === 'subagent' || row.id === 'subagent-model-selection-settings'), 'subagent preferences share one staged editor')
   assert.deepEqual(forms.find(row => row.id === 'permission').fields, ['defaultPreset'])
-  assert.deepEqual(forms.find(row => row.id === 'agent-preset-registry').fields, ['selectedDefault'])
+  const presetForm = forms.find(row => row.id === 'agent-preset-registry')
+  assert.equal(presetForm?.section, 'general')
+  assert.equal(presetForm?.subgroup, 'Session controls')
+  assert.deepEqual(presetForm?.fields, ['selectedDefault'])
   const registrySetting = ctx.settings.describe().find(row => row.ns === 'agent-preset-registry')
   const originalPreset = ctx.agentPresets.defaultId
   await ctx.settings.mutate(registrySetting.ns, [{ op: 'set', path: ['selectedDefault'], value: 'cordis' }], registrySetting.revision)
@@ -49,9 +52,11 @@ try {
   assert.equal(ctx.agentPresets.defaultId, originalPreset)
 
   assert.equal(forms.find(row => row.id === 'integration:codex'), undefined, 'legacy bundle integrations are replaced by OAR')
-  for (const runtime of ['codex', 'claude', 'antigravity', 'grok', 'kimi', 'opencode', 'pi']) {
-    assert.ok(forms.some(row => row.id === 'oar:' + runtime && row.section === 'integrations' && row.subgroup === 'Agents'), 'OAR ' + runtime + ' settings entry')
-  }
+  assert.ok(forms.some(row => row.id === 'oar:runtimes' && row.section === 'integrations' && row.subgroup === 'Agents' && row.label === 'External agents (OAR)' && /2 of 7 enabled/.test(row.summary ?? '')), 'External agents (OAR) hub entry')
+  assert.ok(!forms.some(row => /^oar:(?!runtimes$)/u.test(row.id)), 'OAR runtime detail pages live behind the hub, not in the main list')
+  const featureStates = ctx.get('tui')?.featureStates?.()
+  assert.equal(featureStates?.['subagent-oar'], true, 'core OAR feature is on by default')
+  assert.equal(featureStates?.['subagent-oar-experimental'], false, 'additional OAR runtimes stay off by default')
   if (process.platform === 'darwin' || process.platform === 'win32') {
     const cua = ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'ui-cua')
     assert.equal(cua?.value?.enabled, false, 'Computer use stays off by default despite upstream default-on')

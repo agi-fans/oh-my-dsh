@@ -18,7 +18,7 @@ import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
 import { SUBAGENT_SETTINGS_FIELDS, openSubagentSettings, subagentSettingsEntry } from './subagent-settings.ts'
 import { WEB_SETTINGS_FIELDS, openWebSettings, webSettingsEntry } from './web-settings.ts'
 import { formatAgentPreset } from '../session/session-configuration.ts'
-import { oarSettingsEntries, openOarSettings } from './oar-settings.ts'
+import { OAR_GROUP_ID, oarSettingsEntries, openOarGroupSettings, openOarSettings } from './oar-settings.ts'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type { TuiPrompt, TuiService } from '../definition.ts'
@@ -52,8 +52,8 @@ const SHELL_FORM: ProductForm = { label: 'Shell', section: 'tools', staged: true
 // Presentation only: values, validation, inheritance and writes belong to each live schema.
 const PRODUCT_FORMS: Record<string, ProductForm> = {
   permission: { label: 'Default access', behavior: 'Profile · Saves immediately · New sessions', section: 'general', subgroup: 'Session controls', fields: { defaultPreset: 'Default access' }, effect: 'Applies to new sessions only. Use /permission to change this session.' },
-  'agent-preset-registry': { label: 'Default Agent preset', behavior: 'Profile · Saves immediately · New sessions', section: 'presets', subgroup: 'New sessions', fields: { selectedDefault: 'Default Agent preset' }, effect: 'Applies to new sessions only. Use /agent to change a blank session.' },
-  'agent-loop': { label: 'Tool parallelism', section: 'tools', staged: true, fields: { maxParallelToolCalls: 'Parallel tool calls' },
+  'agent-preset-registry': { label: 'Default Agent preset', behavior: 'Profile · Saves immediately · New sessions', section: 'general', subgroup: 'Session controls', fields: { selectedDefault: 'Default Agent preset' }, effect: 'Applies to new sessions only. Use /agent to change a blank session.' },
+  'agent-loop': { label: 'Tool parallelism', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { maxParallelToolCalls: 'Parallel tool calls' },
     help: { maxParallelToolCalls: 'Maximum parallel-safe tool calls in one step. Other calls remain serial. Applies to subsequent tool batches; does not change subagent capacity.' } },
   bash: SHELL_FORM,
   pwsh: SHELL_FORM,
@@ -291,6 +291,7 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
   if (id === MCP_SETTINGS_ID) { await openMcpSettings(ctx, signal, resetOnly); return }
   if (id === 'account:deepseek') { await openAccountSettings(ctx, signal); return }
   if (id === 'models:providers') { await openModelSettings(ctx, signal); return }
+  if (id === OAR_GROUP_ID) { await openOarGroupSettings(ctx, signal); return }
   if (id.startsWith('oar:')) { await openOarSettings(ctx, id.slice('oar:'.length), signal); return }
   const entry = pluginSettingsEntries(ctx).find(entry => entry.id === id)
   if (entry?.namespace === undefined) return
@@ -374,7 +375,7 @@ export async function resetSettingsControl(ctx: Context, id: string, entry: Plug
 
 export async function editPluginSettings(ctx: Context, ns: string, signal: AbortSignal, allowedFields?: readonly string[], presentation?: Pick<ProductForm, 'label' | 'fields'>, resetOnly = false): Promise<void> {
   let focusedPath: string | undefined
-  const directField = presentation !== undefined && allowedFields?.length === 1 && ['permission', 'agent-preset-registry'].includes(ns)
+  const directField = presentation !== undefined && allowedFields?.length === 1 && ['permission', 'agent-preset-registry', 'agent-loop'].includes(ns)
   while (!signal.aborted) {
     // Re-read after every write; never carry a stale editor into another field.
     const descriptor = ctx.settings.describe({ redactSecrets: true }).find(item => item.ns === ns)

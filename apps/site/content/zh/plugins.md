@@ -39,12 +39,12 @@ omdsh plugin list
 
 | 内置扩展 | 默认状态 | 配置入口 | 作用 |
 |---|---|---|---|
-| **OAR 外部子智能体**（`@deepseek-ai/dsh-experimental-subagent-oar`） | Codex/Claude 开；其余五个关 | `/settings` → **`插件` → `子代理`**；在**可选功能**中开关 | 通过 `subagent_oar` 委派一次性纯文本任务。`Codex`/`Claude Code` 默认开启并使用保守启动参数；`Antigravity`、`Grok`、`Kimi Code`、`OpenCode` 与 `Pi` 由 **额外 OAR 运行时（实验性）** 开关控制，因为 OAR 对这些 CLI 运行时自动放行/YOLO，Pi 则在进程内运行且没有 DSH 沙箱。 |
+| **外部代理（OAR）**（`@deepseek-ai/dsh-experimental-subagent-oar`） | Codex/Claude 开；其余五个关 | `/settings` → **`插件` → `子代理` → `外部代理（OAR）`** | 通过 `subagent_oar` 委派一次性纯文本任务。Hub 在一个入口中管理所有开关与已启用运行时页面：`Codex`/`Claude Code` 默认开启并使用保守启动参数；**启用额外代理** 会在确认后加入 `Antigravity`、`Grok`、`Kimi Code`、`OpenCode` 与 `Pi`，因为 OAR 对这些 CLI 运行时自动放行/YOLO，Pi 则在进程内运行且没有 DSH 沙箱。 |
 | **Git Worktrees**（`@deepseek-ai/dsh-experimental-worktree`） | 默认开启 | `/plugins` → `插件包`；归档保留项在 `/settings` → `插件` → `工具` | 在独立 Git 工作树里做实验性改动，不影响当前分支；归档会话时默认保留 worktree（`retainOnArchive: true`）。 |
 | **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`） | 默认开启 | `/permission`（当前会话切换）与 `/plugins` → `插件包` | 在 `/permission` 中提供 `自动审查`（`Auto review`）模式，在写操作前进行额外模型审查。 |
 | **Tmux 位置上下文**（`@deepseek-ai/dsh-tmux-context`） | 在 tmux 内默认开启 | `/settings` → **`插件` → `工具` → `Tmux 位置上下文`** | 仅在真实 POSIX tmux 窗格（`$TMUX_PANE`）内自动挂载，同步窗格与布局变化；非 tmux 零开销。 |
 
-`/settings` → **`插件` → `可选功能`** 中包括 **OAR 外部子智能体（实验性）**（默认开启，Codex / Claude）、**额外 OAR 运行时（实验性）**（默认关闭，Antigravity / Grok / Kimi Code / OpenCode / Pi，OAR 自动放行/YOLO 且 Pi 在进程内运行）、**Forge PR/MR 集成（实验性）**（默认关闭，`/pr`，需要 `gh` 或 `glab`）与 **Timeline 任务树（实验性）**（默认关闭，定时报告在启用前保持关闭；`Alt+T` 或无参 `/timeline`）。
+`/settings` → **`插件` → `可选功能`** 中包括 **Forge PR/MR 集成（实验性）**（默认关闭，`/pr`，需要 `gh` 或 `glab`）与 **Timeline 任务树（实验性）**（默认关闭，定时报告在启用前保持关闭；`Alt+T` 或无参 `/timeline`）。OAR 开关统一放在 **外部代理（OAR）** Hub 中。
 
 ## 三、插件包兼容性契约（给作者与高级用户）
 

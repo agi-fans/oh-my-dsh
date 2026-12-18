@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { completionDescribes, LocalTui } from './provider-local.ts'
-import { tuiSettingItems } from '../views/settings-list.ts'
+import { statusItemRows, tuiSettingItems } from '../views/settings-list.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import { FakeTerminal, PNG_1X1, ScrollingTerminal, ev, flushAsyncPaste, longTurn, press } from '../test-support/provider-local.ts'
 
@@ -121,33 +121,39 @@ describe('status line settings survive a refresh', () => {
    * so the narrowing the reader had just written was gone by the time the rows
    * were redrawn.
    */
-  it('keeps a hidden footer part hidden when the settings overlay is reseeded', () => {
+  it('keeps a hidden footer part hidden when the settings overlay is reseeded', async () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)
     try {
       void tui.readline()
       press(term, '/settings\r')
+      press(term, 'Customize\r')
+      await flushAsyncPaste()
       press(term, 'Context\r')
+      await flushAsyncPaste()
       expect(tui.prefs().statusBar?.hidden).toContain('context')
       // A session refresh reseeds the rows from the preferences. Before the fix
       // this rewrote the document with the density only, so the row came back
       // saying `shown` — the bounce the recording showed.
       tui.setSession({ id: 's', recent: [] })
       expect(tui.prefs().statusBar?.hidden).toContain('context')
-      const rows = tuiSettingItems(tui.prefs())
+      const rows = statusItemRows(tui.prefs())
       expect(rows.find(item => item.id === 'statusItem:context')?.value).toBe('hidden')
     } finally {
       tui.dispose()
     }
   })
 
-  it('keeps a part added beyond the density when the overlay is reseeded', () => {
+  it('keeps a part added beyond the density when the overlay is reseeded', async () => {
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false)
     try {
       void tui.readline()
       press(term, '/settings\r')
-      press(term, 'Turns / steps\r')
+      press(term, 'Customize\r')
+      await flushAsyncPaste()
+      press(term, 'Turns\r')
+      await flushAsyncPaste()
       expect(tui.prefs().statusBar?.shown).toContain('counts')
       tui.setSession({ id: 's', recent: [] })
       expect(tui.prefs().statusBar?.shown).toContain('counts')

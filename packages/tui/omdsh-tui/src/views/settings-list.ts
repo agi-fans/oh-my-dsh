@@ -43,7 +43,7 @@ import type { FoldDensity } from '../session/fold-policy.ts'
 import type { HotkeyRow } from './hotkey-format.ts'
 import { listNavigation } from './list-navigation.ts'
 import { renderListRowWithValue, type ListRow } from './list-view.ts'
-import { FEATURE_TOGGLES, type FeatureStates } from '../session/feature-toggles.ts'
+import { FEATURE_TOGGLES, applyFeatureToggle, type FeatureStates } from '../session/feature-toggles.ts'
 import { rankSearchResults } from '../input/fuzzy-search.ts'
 import { moveGraphemeLeft } from '../chrome/grapheme.ts'
 
@@ -83,7 +83,7 @@ export interface PluginSettingsEntry {
   label: string
   description: string
   behavior?: string
-  section?: 'general' | 'models' | 'presets' | 'agent' | 'tools' | 'integrations' | 'advanced'
+  section?: 'general' | 'models' | 'agent' | 'tools' | 'integrations' | 'advanced'
   /** Heading within the owning settings category. */
   subgroup?: string
   namespace?: string
@@ -96,6 +96,8 @@ export interface PluginSettingsEntry {
   rawLabel?: boolean
   rawDescription?: boolean
   rawValue?: boolean
+  /** Whether Ctrl+R reset is available for this dedicated entry. */
+  resettable?: boolean
   /** Schema-derived choices and the revision actually displayed to the user. */
   inline?: {
     path: readonly string[]
@@ -178,7 +180,7 @@ const AGENT_LANGUAGE_LABELS: Record<TuiAgentBehaviorSettings['language'], typeof
 const AGENT_LANGUAGE_IDS = Object.fromEntries(
   Object.entries(AGENT_LANGUAGE_LABELS).map(([id, label]) => [label, id]),
 ) as Record<typeof AGENT_LANGUAGE_VALUES[number], TuiAgentBehaviorSettings['language']>
-const STATUS_ITEM_CONTROLS = 'Space toggles this preference; width may hide enabled items.'
+const STATUS_ITEM_CONTROLS = 'Enter toggles this preference; width may hide enabled items.'
 const STATUS_ITEM_COPY: Record<StatusItemId, { label: string; description: string; sample: string }> = {
   model: { label: 'Model', description: `Model name on the first footer line. ${STATUS_ITEM_CONTROLS}`, sample: 'deepseek' },
   effort: { label: 'Effort', description: `Reasoning effort on the first footer line. ${STATUS_ITEM_CONTROLS}`, sample: 'max' },
@@ -331,8 +333,18 @@ function agentSettingItems(agent: TuiAgentBehaviorSettings | undefined): Setting
   }]
 }
 
+/** Rows for the Terminal → Status line → Customize items subpage. */
+export function statusItemRows(prefs: TuiPrefs): SettingItem[] {
+  const statusBar = resolveStatusBarConfig(prefs.statusBar, prefs.statusPreset)
+  // Each part has one fixed place, so the rows below are a list of what
+  // appears rather than a layout to assemble: Space shows or hides, and
+  // nothing has to be dragged into a column.
+  return STATUS_ITEM_IDS.map(id => statusItemRow(statusBar, id))
+}
+
 function statusSettingItems(prefs: TuiPrefs): SettingItem[] {
   const statusBar = resolveStatusBarConfig(prefs.statusBar, prefs.statusPreset)
+  const shown = STATUS_ITEM_IDS.filter(id => statusItemVisible(statusBar, id)).length
   return [
     {
       id: 'statusEnabled',
@@ -349,11 +361,16 @@ function statusSettingItems(prefs: TuiPrefs): SettingItem[] {
       value: statusBar.density,
       values: STATUS_DENSITIES,
     },
-
-    // Each part has one fixed place, so the rows below are a list of what
-    // appears rather than a layout to assemble: Space shows or hides, and
-    // nothing has to be dragged into a column.
-    ...STATUS_ITEM_IDS.map(id => statusItemRow(statusBar, id)),
+    {
+      id: 'statusCustomize',
+      label: 'Customize items…',
+      description: 'Show or hide individual footer items on top of the density, or restore the layout.',
+      keywords: ['Status line', ...STATUS_ITEM_IDS],
+      value: `${shown}/${STATUS_ITEM_IDS.length}`,
+      values: [],
+      action: 'status-items',
+      resettable: false,
+    },
   ]
 }
 
@@ -363,7 +380,7 @@ function statusSettingItems(prefs: TuiPrefs): SettingItem[] {
  * config, so it is applied through the `features` apply domain instead.
  */
 function featureSettingItems(features: FeatureStates): SettingItem[] {
-  return FEATURE_TOGGLES.map(feature => ({
+  return FEATURE_TOGGLES.filter(feature => feature.hidden !== true).map(feature => ({
     id: `feature:${feature.id}`,
     group: 'Optional features',
     label: feature.label,
@@ -477,20 +494,14 @@ export function createSettings(
   }
 }
 
-/** Status footer item currently selected in Settings, when any. */
-export function selectedStatusItem(state: SettingsState): StatusItemId | undefined {
-  const id = tuiSettingItems(state.prefs, state.agent, state.features, state.plugins, state.editors, state.actions)[state.selected]?.id
-  if (id?.startsWith('statusItem:') !== true) return undefined
-  const item = id.slice('statusItem:'.length)
-  return isStatusItemId(item) ? item : undefined
-}
+
 
 
 
 
 
 interface SettingsSection {
-  id: 'general' | 'models' | 'presets' | 'plugins' | 'terminal' | 'advanced'
+  id: 'general' | 'models' | 'plugins' | 'terminal' | 'advanced'
   label: string
   start: number
   end: number
@@ -508,7 +519,7 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
     .map(entry => {
       const group = entry.subgroup ?? heading
       return { ...entry, id: `plugin:${entry.id}`, value: entry.inline?.value ?? entry.summary ?? 'Configure',
-        values: entry.inline?.choices.map(choice => choice.label) ?? [], resettable: (entry.fields?.length ?? 0) > 0,
+        values: entry.inline?.choices.map(choice => choice.label) ?? [], resettable: entry.resettable ?? (entry.fields?.length ?? 0) > 0,
         ...(entry.summaryTone === undefined ? {} : { summaryTone: entry.summaryTone }),
         ...(group === undefined ? {} : { group }) }
     })
@@ -537,8 +548,6 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
       ],
     },
     { id: 'models' as const, label: 'Models', items: modelItems },
-    { id: 'presets' as const, label: 'Agent presets', items: groupSettingItems([...owned('presets'), ...actions('Agent presets')],
-      ['New sessions', 'Current session', 'Other settings'], 'Other settings') },
     { id: 'plugins' as const, label: 'Plugins', items: groupSettingItems(
       [...actions('Plugins'), ...owned('tools', 'Tools'), ...owned('agent', 'Agents'), ...owned('integrations', 'Integrations'), ...(state.features === undefined ? [] : featureSettingItems(state.features))],
       ['Plugin management', 'Tools', 'Agents', 'Integrations', 'Other settings', 'Optional features'], 'Other settings') },
@@ -548,8 +557,7 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
         : ['editor', 'mouseInteraction', 'busyEnter', 'pasteProtection', 'copyOnSelect'].includes(item.id) ? 'Input'
           : ['checkUpdates', 'startupChangelog'].includes(item.id) ? 'Startup' : 'Notifications',
     })), ...actions('Input')].sort((a, b) => ['Appearance', 'Input', 'Notifications', 'Startup'].indexOf(a.group ?? '') - ['Appearance', 'Input', 'Notifications', 'Startup'].indexOf(b.group ?? '')).concat(
-      statusSettingItems(state.prefs).map(item => ({ ...item, behavior: 'Profile · Saves immediately · Applies now', resettable: true, group: 'Status line' })),
-      [{ id: 'statusReset', label: 'Restore layout', value: 'Restore', values: [], resettable: true, group: 'Status line', description: 'Restore inherited density and item visibility. Confirmation shows what will be restored.' }]) },
+      statusSettingItems(state.prefs).map(item => ({ ...item, behavior: 'Profile · Saves immediately · Applies now', resettable: item.action === undefined, group: 'Status line' }))) },
     { id: 'advanced' as const, label: 'Advanced', items: groupSettingItems(owned('advanced'), ['Additional fields', 'Plugin configuration'], 'Plugin configuration') },
   ].filter(group => group.items.length > 0)
 }
@@ -644,7 +652,7 @@ function cycleSelected(state: SettingsState, direction: 1 | -1 = 1): SettingsCom
     return {
       kind: 'apply',
       domain: 'features',
-      state: { ...state, features: { ...state.features, [id]: value === 'on' } },
+      state: { ...state, features: applyFeatureToggle(state.features, id, value === 'on') },
     }
   }
   if (item.id === 'agentLanguage' && state.agent !== undefined) {
@@ -687,25 +695,13 @@ export function applySettingsEvent(state: SettingsState, event: KeyEvent): Setti
       const entry = state.plugins?.find(entry => `plugin:${entry.id}` === selected.id)
       return { kind: 'reset', id: selected.id, label: selected.label, ...(entry === undefined ? {} : { entry }) }
     }
-    if (event.type === 'key' && event.id === 'enter' && selected?.id === 'statusReset') return { kind: 'reset', id: selected.id, label: selected.label }
     if (selected?.action !== undefined && event.type === 'key' && event.id === 'enter') return { kind: 'open-command', name: selected.action }
   }
   if ((event.type === 'key' && event.id === 'enter') || (event.type === 'text' && event.value === ' ')) {
     const selected = tuiSettingItems(state.prefs, state.agent, state.features, state.plugins, state.editors, state.actions)[state.selected]
     if (selected?.id.startsWith('plugin:') && (event.type === 'key' || selected.values.length === 0)) return { kind: 'open-plugin', id: selected.id.slice('plugin:'.length) }
   }
-  if (event.type === 'text' && event.value === ' ') {
-    const item = selectedStatusItem(state)
-    if (item === undefined) return cycleSelected(state)
-    return {
-      kind: 'apply',
-      domain: 'tui',
-      state: {
-        ...state,
-        prefs: { ...state.prefs, statusBar: toggleStatusItem(storedStatusBar(state.prefs), item) },
-      },
-    }
-  }
+  if (event.type === 'text' && event.value === ' ') return cycleSelected(state)
   if (event.type !== 'key') return { kind: 'ignore' }
   switch (event.id) {
     case 'enter':

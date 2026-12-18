@@ -6,6 +6,7 @@ import {
   renderSettings,
   refreshSettings,
   SETTINGS_ITEM_ROW,
+  statusItemRows,
   settingsPanelHeight,
   tuiSettingItems,
   type TuiPrefs,
@@ -76,8 +77,8 @@ describe('settings search and inheritance', () => {
     const action = { id: 'command:model', label: 'Model and reasoning', description: 'Session route', value: 'm', values: [], action: 'model' }
     expect(applySettingsEvent(createSettings(prefs, action.id, agent, undefined, [], undefined, [action]), key('enter')))
       .toEqual({ kind: 'open-command', name: 'model' })
-    expect(applySettingsEvent(createSettings(prefs, 'statusReset'), key('enter')))
-      .toEqual({ kind: 'reset', id: 'statusReset', label: 'Restore layout' })
+    expect(applySettingsEvent(createSettings(prefs, 'statusCustomize'), key('enter')))
+      .toEqual({ kind: 'open-command', name: 'status-items' })
   })
 })
 
@@ -202,18 +203,7 @@ it('hides Advanced when no plugin exposes unclaimed fields', () => {
       'startupChangelog',
       'statusEnabled',
       'statusDensity',
-      'statusItem:model',
-      'statusItem:effort',
-      'statusItem:path',
-      'statusItem:git',
-      'statusItem:session',
-      'statusItem:context',
-      'statusItem:cache',
-      'statusItem:tokens',
-      'statusItem:speed',
-      'statusItem:durations',
-      'statusItem:counts',
-      'statusReset',
+      'statusCustomize',
     ])
     expect(items.find(item => item.id === 'theme')?.value).toBe('dark')
     expect(items.find(item => item.id === 'colors')?.value).toBe('on')
@@ -222,10 +212,11 @@ it('hides Advanced when no plugin exposes unclaimed fields', () => {
     expect(items.find(item => item.id === 'startupChangelog')).toMatchObject({ label: 'Release notes', value: 'summary' })
     expect(items.find(item => item.id === 'statusEnabled')?.value).toBe('on')
     expect(items.find(item => item.id === 'statusEnabled')?.label).toBe('Session metrics')
-    // No arrow, no colour: a row says whether the part is shown.
-    expect(items.find(item => item.id === 'statusItem:model')).toMatchObject({ label: 'Model', value: 'shown', sample: 'deepseek' })
-    expect(items.find(item => item.id === 'statusItem:context'))
+    // The per-item rows live in the Customize items subpage.
+    expect(statusItemRows(prefs).find(item => item.id === 'statusItem:model')).toMatchObject({ label: 'Model', value: 'shown', sample: 'deepseek' })
+    expect(statusItemRows(prefs).find(item => item.id === 'statusItem:context'))
       .toMatchObject({ label: 'Context', value: 'shown', sample: 'Ctx 1.6%' })
+    expect(items.find(item => item.id === 'statusCustomize')).toMatchObject({ action: 'status-items', value: '7/11' })
     expect(applySettingValue(prefs, 'theme', 'light')).toEqual({ theme: 'light', colors: true })
     expect(applySettingValue(prefs, 'colors', 'off')).toEqual({ theme: 'dark', colors: false })
     expect(applySettingValue(prefs, 'foldDensity', 'verbose'))
@@ -348,7 +339,7 @@ describe('applySettingsEvent', () => {
     const firstTerminal = createSettings(prefs, 'theme', agent)
     expect(terminal.kind === 'update' && terminal.state.selected).toBe(firstTerminal.selected)
     expect(applySettingsEvent(firstTerminal, key('up'))).toEqual({ kind: 'update', state: firstTerminal })
-    const lastTerminal = createSettings(prefs, 'statusReset', agent)
+    const lastTerminal = createSettings(prefs, 'statusCustomize', agent)
     expect(applySettingsEvent(lastTerminal, key('down'))).toEqual({ kind: 'update', state: lastTerminal })
     const back = applySettingsEvent(firstTerminal, key('shift+tab'))
     expect(back.kind === 'update' && back.state.selected).toBe(createSettings(prefs, 'uiLanguage', agent).selected)
@@ -372,29 +363,24 @@ describe('applySettingsEvent', () => {
     // Identity stays left and place stays right. A reader cannot drag a path to
     // the left column, because the line is read positionally: model and effort
     // answer "with what", path and branch answer "where".
-    const open = createSettings(prefs, 'statusItem:git')
-    for (const id of ['enter', 'left', 'right', 'up', 'down']) {
-      const result = applySettingsEvent(open, key(id))
-      if (result.kind !== 'apply') continue
-      expect(result.state.prefs.statusBar).not.toHaveProperty('sides')
-      expect(result.state.prefs.statusBar).not.toHaveProperty('metaOrder')
+    for (const id of [...STATUS_ITEM_IDS]) {
+      const current = statusItemRows(prefs).find(item => item.id === `statusItem:${id}`)!.value
+      const next = applySettingValue(prefs, `statusItem:${id}`, current === 'shown' ? 'hidden' : 'shown')
+      if (next.statusBar === undefined) continue
+      expect(next.statusBar).not.toHaveProperty('sides')
+      expect(next.statusBar).not.toHaveProperty('metaOrder')
     }
   })
 
-  it('shows or hides a status group with space, keeping the row in place', () => {
-    const open = createSettings(prefs, 'statusItem:cache')
-    const hidden = applySettingsEvent(open, { type: 'text', value: ' ' })
+  it('shows or hides a status group through the customization rows, keeping the row in place', () => {
+    const hidden = applySettingValue(prefs, 'statusItem:cache', 'hidden')
     // Hiding is recorded as a narrowing, so the row keeps its slot in the list
     // and the reader can find it again to turn it back on.
-    expect(hidden.kind === 'apply' && hidden.state.prefs.statusBar?.hidden).toContain('cache')
-    expect(hidden.kind === 'apply'
-      && tuiSettingItems(hidden.state.prefs)[hidden.state.selected]?.id).toBe('statusItem:cache')
-    expect(hidden.kind === 'apply'
-      && tuiSettingItems(hidden.state.prefs)[hidden.state.selected]?.value).toBe('hidden')
-    const shown = applySettingsEvent(hidden.kind === 'apply' ? hidden.state : open, { type: 'text', value: ' ' })
-    expect(shown.kind === 'apply' && shown.state.prefs.statusBar?.hidden).not.toContain('cache')
-    expect(shown.kind === 'apply'
-      && tuiSettingItems(shown.state.prefs)[shown.state.selected]?.id).toBe('statusItem:cache')
+    expect(hidden.statusBar?.hidden).toContain('cache')
+    expect(statusItemRows(hidden).find(item => item.id === 'statusItem:cache')?.value).toBe('hidden')
+    const shown = applySettingValue(hidden, 'statusItem:cache', 'shown')
+    expect(shown.statusBar?.hidden).not.toContain('cache')
+    expect(statusItemRows(shown).find(item => item.id === 'statusItem:cache')?.value).toBe('shown')
   })
 
   it('ignores unrelated keys and searches typed text', () => {
@@ -448,6 +434,12 @@ describe('Features section', () => {
     expect(command.kind === 'apply' && command.state.prefs).toEqual(prefs)
   })
 
+  it('hides OAR feature rows from Optional features because External agents owns those switches', () => {
+    const items = tuiSettingItems(prefs, undefined, defaultFeatureStates())
+    expect(items.some(item => item.id === 'feature:subagent-oar' || item.id === 'feature:subagent-oar-experimental')).toBe(false)
+    expect(items.some(item => item.id === 'feature:workspace-changes')).toBe(true)
+  })
+
   it('turns a shipped-off feature on without touching the others', () => {
     const items = tuiSettingItems(prefs, undefined, features)
     const start = createSettings(prefs, undefined, undefined, features)
@@ -476,40 +468,26 @@ describe('renderSettings', () => {
     expect(status).toContain('Status line')
     expect(status).toContain('Show session metrics')
     expect(status).not.toContain('Preview · example data')
-    const metrics = renderSettings(createSettings(prefs, 'statusItem:speed'), theme, 50, 24).lines.join('\n')
-    expect(metrics).toContain('Context')
-    expect(metrics).toContain('Latency')
-    expect(status).toContain('Model')
-    expect(status).toContain('Git')
-    expect(status).toContain('deepseek')
-    expect(status).toContain('~/project')
-    expect(metrics).toContain('Ctx 1.6%')
-    expect(metrics).toContain('Cache 99%')
-    expect(metrics).toContain('TTFT 1.2s')
+    const customize = renderSettings(createSettings(prefs, 'statusCustomize'), theme, 50, 24).lines.join('\n')
+    expect(customize).toContain('Customize items')
+    expect(customize).toContain('7/11')
+    expect(customize).toContain('Show or hide individual footer items')
   })
 
-  it('keeps English row samples in Chinese settings without duplicating the live footer', () => {
+  it('localizes the status customization row without duplicating the live footer', () => {
     const chinese = createTheme(false, 'truecolor', 'dark', undefined, 'zh-CN')
     const base = { ...prefs, uiLanguage: 'zh-CN' as const }
-    const before = renderSettings(createSettings(base, 'statusItem:session'), chinese, 140, 24)
-    expect(before.lines.join('\n')).not.toContain('预览 · 示例数据')
-    expect(before.lines.join('\n')).toContain('Fix the parser')
-    expect(before.lines.join('\n')).toContain('Cache 99%')
-    expect(before.lines.join('\n')).toContain('Ctx 1.6%')
-    expect(before.lines.join('\n')).toContain('会话')
-    const enabled = applySettingValue(base, 'statusItem:session', 'shown')
-    const after = renderSettings(createSettings(enabled, 'statusItem:session'), chinese, 140, 24)
-    expect(before.lines).toHaveLength(after.lines.length)
+    const view = renderSettings(createSettings(base, 'statusCustomize'), chinese, 100, 24).lines.join('\n')
+    expect(view).toContain('自定义项目')
+    expect(view).not.toContain('预览 · 示例数据')
+    expect(statusItemRows(base).find(item => item.id === 'statusItem:session')?.sample).toBe('Fix the parser')
   })
 
   it('explains when the metrics switch suppresses an enabled item without losing its choice', () => {
     const disabled = applySettingValue(prefs, 'statusEnabled', 'off')
-    const item = tuiSettingItems(disabled).find(item => item.id === 'statusItem:cache')!
+    const item = statusItemRows(disabled).find(item => item.id === 'statusItem:cache')!
     expect(item.value).toBe('shown')
     expect(item.description).toContain('Session metrics are off')
-    const view = renderSettings(createSettings(disabled, item.id), theme, 140, 24)
-    expect(view.lines.join('\n')).toMatch(/Cache.*on/)
-    expect(view.lines.join('\n')).toContain('Session metrics are off')
   })
 
   it('keeps the list top row fixed across sections, exposes search cursor, and shows transient notices', () => {
@@ -537,7 +515,7 @@ describe('renderSettings', () => {
     for (const language of ['en', 'zh-CN'] as const) {
       const localized = createTheme(colors, 'truecolor', 'dark', undefined, language)
       for (const width of [24, 40, 60, 100]) for (const height of [8, 10, 18, 24]) {
-        const view = renderSettings(createSettings({ ...prefs, uiLanguage: language }, 'statusItem:speed'), localized, width, height)
+        const view = renderSettings(createSettings({ ...prefs, uiLanguage: language }, 'statusCustomize'), localized, width, height)
         expect(view.lines).toHaveLength(height)
         expect(view.lines.every(line => visibleWidth(line) === width)).toBe(true)
       }
@@ -546,13 +524,12 @@ describe('renderSettings', () => {
 
   it('lists status rows once each, in catalog order, whatever is hidden', () => {
     // A hidden row keeps its slot so the reader can find it again; nothing in
-    // the list depends on what happens to be visible.
+    // the subpage list depends on what happens to be visible.
     const narrowed: TuiPrefs = { ...prefs, statusBar: { density: 'standard', hidden: ['counts', 'model'] } }
-    const ids = tuiSettingItems(narrowed).map(item => item.id).filter(id => id.startsWith('statusItem:'))
-    expect(ids).toEqual([...STATUS_ITEM_IDS].map(id => `statusItem:${id}`))
-    const view = renderSettings(createSettings(narrowed, 'statusItem:counts'), theme, 72, 18).lines.join('\n')
-    expect(view).toContain('Turns / steps')
-    expect(view).toContain('Space show/hide')
+    const rows = statusItemRows(narrowed)
+    expect(rows.map(item => item.id)).toEqual([...STATUS_ITEM_IDS].map(id => `statusItem:${id}`))
+    expect(rows.find(item => item.id === 'statusItem:counts')).toMatchObject({ label: 'Turns / steps', value: 'hidden' })
+    expect(rows.find(item => item.id === 'statusItem:model')).toMatchObject({ label: 'Model', value: 'hidden' })
   })
   it('keeps one footer switch from rewriting what another one decides', () => {
     // The reported drift: turning a part off stored the whole visible set as a
@@ -571,17 +548,17 @@ describe('renderSettings', () => {
     // `standard` leaves activity out, so the row read `hidden` while `Space` on
     // it changed nothing. It is an addition now, and the row says so.
     const added = applySettingValue(prefs, 'statusItem:counts', 'shown')
-    expect(tuiSettingItems(added).find(item => item.id === 'statusItem:counts')?.value).toBe('shown')
+    expect(statusItemRows(added).find(item => item.id === 'statusItem:counts')?.value).toBe('shown')
     expect(resolveStatusBarConfig(added.statusBar).groups).toEqual(['context', 'cache', 'speed', 'counts'])
     const removedAgain = applySettingValue(added, 'statusItem:counts', 'hidden')
-    expect(tuiSettingItems(removedAgain).find(item => item.id === 'statusItem:counts')?.value).toBe('hidden')
+    expect(statusItemRows(removedAgain).find(item => item.id === 'statusItem:counts')?.value).toBe('hidden')
   })
 
   it('labels every footer row with its own name', () => {
     // `Path` read `Workspace path on the first footer line.` — a description in
     // the label column, which pushed its value halfway across the row.
     const ids = ['context', 'cache', 'tokens', 'speed', 'durations', 'counts', 'model', 'effort', 'path', 'git', 'session']
-    const labels = tuiSettingItems(prefs)
+    const labels = statusItemRows(prefs)
       .filter(item => ids.some(id => item.id === `statusItem:${id}`))
       .map(item => item.label)
     expect(labels).toEqual(['Model', 'Effort', 'Path', 'Git', 'Session', 'Context', 'Cache', 'Tokens', 'Latency / speed', 'Duration', 'Turns / steps'])
@@ -602,13 +579,13 @@ describe('renderSettings', () => {
     expect(view.lines.at(-1)).toMatch(/^╰─+╯$/)
     expect(view.lines.join('\n')).toContain('● Terminal')
     expect(view.cursor.row).toBeGreaterThanOrEqual(3)
-    const compact = renderSettings(createSettings(prefs, 'statusItem:counts'), theme, 40, 10)
+    const compact = renderSettings(createSettings(prefs, 'statusEnabled'), theme, 40, 10)
     expect(compact.lines).toHaveLength(10)
-    expect(compact.lines.join('\n')).toContain('Turns / steps')
-    const tiny = renderSettings(createSettings(prefs, 'statusItem:counts'), theme, 40, 8)
+    expect(compact.lines.join('\n')).toContain('Session metrics')
+    const tiny = renderSettings(createSettings(prefs, 'statusEnabled'), theme, 40, 8)
     expect(tiny.lines).toHaveLength(8)
     expect(tiny.lines.every(line => visibleWidth(line) === 40)).toBe(true)
-    expect(tiny.lines.join('\n')).toContain('Turns / steps')
+    expect(tiny.lines.join('\n')).toContain('Session metrics')
   })
 
   it.each([40, 60, 80])('renders the Agent tab in display cells at width %i', (width) => {
@@ -716,10 +693,10 @@ it.each(['en', 'zh-CN'] as const)('groups Models by task, searches localized hea
 })
 
 
-it.each(['en', 'zh-CN'] as const)('groups General, presets, plugins and Advanced while keeping item navigation stable (%s)', language => {
+it.each(['en', 'zh-CN'] as const)('groups General, plugins and Advanced while keeping item navigation stable (%s)', language => {
   const plugins = [
     { id: 'permission', label: 'Default access', description: 'Default', section: 'general' as const, subgroup: 'Session controls' },
-    { id: 'preset', label: 'Default Agent preset', description: 'Default', section: 'presets' as const, subgroup: 'New sessions' },
+    { id: 'preset', label: 'Default Agent preset', description: 'Default', section: 'general' as const, subgroup: 'Session controls' },
     { id: 'shell', label: 'Shell', description: 'Timeouts', section: 'tools' as const },
     { id: 'subagents', label: 'Subagents', description: 'Children', section: 'agent' as const },
     { id: 'codex', label: 'Codex', description: 'Integration', section: 'integrations' as const, subgroup: 'Agents' },
@@ -730,14 +707,14 @@ it.each(['en', 'zh-CN'] as const)('groups General, presets, plugins and Advanced
   const actions = [
     { id: 'access', label: 'Current session access', description: 'Access', group: 'General', subgroup: 'Session controls', value: 'Full access', values: [], action: 'permission' },
     { id: 'goal', label: 'Current goal', description: 'Goal', group: 'General', subgroup: 'Session controls', value: 'Open', values: [], action: 'goal' },
-    { id: 'preset', label: 'Current session preset', description: 'Preset', group: 'Agent presets', subgroup: 'Current session', value: 'Standard', values: [], action: 'agent' },
+    { id: 'preset', label: 'Current session preset', description: 'Preset', group: 'General', subgroup: 'Session controls', value: 'Standard', values: [], action: 'agent' },
     { id: 'plugins', label: 'Manage plugins', description: 'Manage', group: 'Plugins', subgroup: 'Plugin management', value: 'Open', values: [], action: 'plugins' },
   ]
   const config = { ...prefs, uiLanguage: language }, features = defaultFeatureStates()
   const items = tuiSettingItems(config, agent, features, plugins, undefined, actions)
   const targets = [
     ['uiLanguage', 'Language'], ['access', 'Session controls'], ['showFileChanges', 'Transcript display'],
-    ['plugin:preset', 'New sessions'], ['preset', 'Current session'], ['plugins', 'Plugin management'],
+    ['plugin:preset', 'Session controls'], ['preset', 'Session controls'], ['plugins', 'Plugin management'],
     ['plugin:shell', 'Tools'], ['plugin:subagents', 'Agents'], ['plugin:codex', 'Agents'], ['plugin:web', 'Integrations'],
     ['feature:workspace-changes', 'Optional features'], ['plugin:extra', 'Additional fields'], ['plugin:custom', 'Plugin configuration'],
   ]
@@ -759,7 +736,7 @@ it.each(['en', 'zh-CN'] as const)('groups General, presets, plugins and Advanced
     }
   }
   let state = createSettings(config, 'uiLanguage', agent, features, plugins, undefined, actions)
-  for (const id of ['agentLanguage', 'plugin:permission', 'access', 'goal', 'showFileChanges']) {
+  for (const id of ['agentLanguage', 'plugin:permission', 'plugin:preset', 'access', 'goal', 'preset', 'showFileChanges']) {
     const moved = applySettingsEvent(state, key('down'))
     expect(moved.kind).toBe('update')
     if (moved.kind === 'update') state = moved.state

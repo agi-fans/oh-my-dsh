@@ -35,7 +35,10 @@ function harness(answers: Answer[], language = 'en') {
   const listProviders = vi.fn(() => [{ id: 'official' }])
   const listModels = vi.fn(async (_id: string): Promise<{ id: string; name?: string }[]> => [{ id: 'flash', name: 'Flash' }])
   const notice = vi.fn()
-  const prompt = vi.fn(async (request: TuiPrompt) => { const answer = answers.shift(); return typeof answer === 'function' ? await answer(request) : answer ?? null })
+  const prompt = vi.fn(async (request: TuiPrompt) => {
+    if (request.options?.some(option => option.value === 'discard') && request.options?.some(option => option.value === 'keep')) return 'discard'
+    const answer = answers.shift(); return typeof answer === 'function' ? await answer(request) : answer ?? null
+  })
   ctx.provide('settings', { writable: true, describe: () => structuredClone(sections), mutate } as never)
   ctx.provide('llm', { listProviders, listModels } as never)
   ctx.provide('tui', { prompt, notice, prefs: () => ({ uiLanguage: language }) } as never)
@@ -49,6 +52,7 @@ describe('combined subagent settings', () => {
       const entries = pluginSettingsEntries(h.ctx)
       expect(entries.map(row => row.id)).toEqual(['advanced:subagent', 'subagents:settings'])
       expect(entries[0]?.fields).toEqual(['extra'])
+      expect(entries.find(row => row.id === 'subagents:settings')?.summary).toBe('1 depth · 8 max')
       await editSettingsEntry(h.ctx, 'subagents:settings', h.signal)
       expect(h.mutate).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }

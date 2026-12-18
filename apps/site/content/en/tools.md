@@ -8,7 +8,7 @@ Run `/tools` anytime to search every tool visible to the model and read its full
 
 ## Comparing the four Agent presets
 
-Switch presets on a blank session—or a resumed session with no recorded preset yet—with `/agent`, or set the default for new sessions under `/settings` → **`Agent presets`**:
+Switch presets on a blank session—or a resumed session with no recorded preset yet—with `/agent`, or set the default for new sessions under `/settings` → **`General` → `Session controls` → `Default Agent preset`**:
 
 | Preset | Focus | Tools included | Best for |
 |---|---|---|---|

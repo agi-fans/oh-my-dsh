@@ -25,7 +25,7 @@ Anchored right below the input box with **fixed left/right semantics** so number
 - **Line 2 (session metrics):** Occupancy and duration on the left (`Ctx`, `Cache`), throughput and work on the right (`TTFT`, `tok/s` / tokens).
 - **Line 3 (`verbose` density on wide terminals only):** Cumulative session duration on the left and total turns/steps on the right.
 - **Narrow-screen degradation:** Drops lowest-priority items in strict order (**Turns → Duration → Latency/Tokens/Cache**) so nothing reappears out of order as the window grows.
-- Customize in `/settings` → **`Terminal` → `Status line`**—changes apply **live on the real footer beneath the panel with the focused item underlined**.
+- Customize in `/settings` → **`Terminal` → `Status line`** (use **`Customize items…`** for per-item toggles and **`Restore layout`**)—changes apply **live on the real footer beneath the panel with the focused item underlined**.
 
 ## 2. `/context`: occupancy and breakdown
 

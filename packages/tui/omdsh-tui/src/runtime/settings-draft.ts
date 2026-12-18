@@ -27,6 +27,27 @@ export function settingsDraftSummary(ctx: Context, count: number): string {
     : uiText(language, 'Profile · {count} pending changes · Apply to save', { count })
 }
 
+/** Ask before discarding an unapplied draft so Esc/Cancel cannot drop edits silently. */
+export async function confirmDiscardSettingsDraft(ctx: Context, title: string, count: number, signal: AbortSignal): Promise<boolean> {
+  if (count <= 0) return true
+  const text = (source: string, values?: Record<string, string | number>): string =>
+    uiText(resolveUiLanguage(ctx.tui.prefs().uiLanguage), source, values)
+  const choice = await ctx.tui.prompt({
+    title: text(title),
+    question: count === 1 ? text('Discard 1 unsaved change?') : text('Discard {count} unsaved changes?', { count }),
+    detail: text('Your draft has not been applied.'),
+    options: [
+      { label: text('Keep editing'), value: 'keep' },
+      { label: text('Discard changes'), value: 'discard', tone: 'danger' as const },
+    ],
+    initialValue: 'keep',
+    allowCustom: false,
+    notify: false,
+    signal,
+  })
+  return choice === 'discard'
+}
+
 /** Resolve changed fields against a fresh revision without mutating the caller's draft. */
 export async function rebaseSettingsDraft(
   ctx: Context, baseline: SettingsDescriptor, latest: SettingsDescriptor, changes: ReadonlyMap<string, unknown>,
@@ -120,7 +141,11 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
         { label: text('Apply'), value: '@apply', group: text('Actions'), submitLabel: text('Apply'), disabled: !writable || !changes.size },
         { label: text('Cancel'), value: '@cancel', tone: 'muted' as const },
       ], dismissLabel: text('Back'), signal })
-    if (choice === null || choice === '@cancel' || signal.aborted) return
+    if (choice === null || choice === '@cancel' || signal.aborted) {
+      if (signal.aborted || changes.size === 0) return
+      if (await confirmDiscardSettingsDraft(ctx, title, changes.size, signal)) return
+      continue
+    }
     if (!ctx.settings.writable) continue
     const field = fields.find(field => field.key === choice)
     if (field !== undefined) { focused = field.key; await edit(field); continue }

@@ -21,7 +21,7 @@ import { HISTORY_SEARCH_MAX_VISIBLE, type HistorySearchState, renderHistorySearc
 import { DEEP_DRIVING_LABEL, renderEditor, renderFramedBlock, renderWelcome } from '../chrome/box.ts'
 import { renderMarkdown, renderStreamingMarkdown, type MarkdownStyle } from '../chrome/markdown.ts'
 import type { DocumentRows, FoldMark, Frame, TranscriptScroll } from '../chrome/renderer.ts'
-import { renderSettings, selectedStatusItem, settingsPanelHeight, type SettingsState } from './settings-list.ts'
+import { renderSettings, settingsPanelHeight, type SettingsState } from './settings-list.ts'
 import { renderTrajectory, type TrajectoryState } from './trajectory.ts'
 import {
   filteredPromptOptions,
@@ -32,7 +32,7 @@ import {
   renderPromptTreePage,
   type PromptSelectorState,
 } from './prompt-selector.ts'
-import { resolveStatusBarConfig, type ResolvedStatusBarConfig, type StatusBarConfig, type StatusPreset } from '../chrome/status-config.ts'
+import { isStatusItemId, resolveStatusBarConfig, type ResolvedStatusBarConfig, type StatusBarConfig, type StatusPreset } from '../chrome/status-config.ts'
 import { renderPermissionBadge, renderStatusFooter } from '../chrome/status-line.ts'
 import { createTheme, paintSurface, SPINNER, SYMBOL, BOX, type Theme, type ThemeColor, type ThemeName } from '../chrome/theme.ts'
 import { highlightToolText, toolPayloadLanguage } from '../chrome/code-highlight.ts'
@@ -113,6 +113,8 @@ export interface ViewOptions {
   /** Local input awaiting Harness admission or recovery confirmation. */
   queuedSubmissions?: readonly (TuiSubmission & { recovered?: boolean })[]
   queuedSubmissionScope?: string
+  /** Direct idle-send inbox ids hidden until claimed so no queue row flashes. */
+  hiddenQueuedMessageIds?: ReadonlySet<string>
   /** The idle root can continue its latest failed generation without a new prompt. */
   canContinue?: boolean
   /** Whether to emit color SGR sequences. */
@@ -3088,9 +3090,11 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const sessionTitle = viewed === undefined ? options.sessionTitle : viewed.label
   const controls = viewed === undefined ? options.sessionControls : viewed.controls
   const stats = viewed === undefined ? options.sessionStats : viewed.stats
-  const settingsFocus = options.settings !== undefined && options.promptSelector === undefined
-    ? selectedStatusItem(options.settings)
-    : undefined
+  const promptOption = options.promptSelector === undefined
+    ? undefined
+    : filteredPromptOptions(options.promptSelector.request, options.input, options.promptSelector.collapsed)[options.promptSelector.selected]
+  const promptFocus = promptOption?.value?.startsWith('item:') ? promptOption.value.slice('item:'.length) : undefined
+  const settingsFocus = promptFocus !== undefined && isStatusItemId(promptFocus) ? promptFocus : undefined
   const statusFooter = renderStatusFooter({
     model,
     ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
@@ -3225,11 +3229,14 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const editor = promptSelector === undefined && settings === undefined && search === undefined
     ? renderEditor(editorOpts, theme)
     : undefined
+  const queuedInbox = options.hiddenQueuedMessageIds === undefined
+    ? state.nextTurnInbox
+    : state.nextTurnInbox.filter(message => !options.hiddenQueuedMessageIds!.has(message.id))
   const queuedSubmissions = editor === undefined
     ? []
     : [
       ...renderSteering(state.nextStepInbox, theme, width),
-      ...renderQueuedSubmissions(options.inspected === undefined || options.queuedSubmissionScope === options.inspected.id ? options.queuedSubmissions ?? [] : [], theme, width, state.nextTurnInbox, options.inspected === undefined || options.inspected.writable === true),
+      ...renderQueuedSubmissions(options.inspected === undefined || options.queuedSubmissionScope === options.inspected.id ? options.queuedSubmissions ?? [] : [], theme, width, queuedInbox, options.inspected === undefined || options.inspected.writable === true),
     ]
   // Above the composer and below the queue: the failure explains why the queue
   // is not moving, and the row survives until the next submission.

@@ -9,7 +9,7 @@ import { resolveUiLanguage, uiText } from '../locale/index.ts'
 import { askPrompt } from '../prompt-intents.ts'
 import { managedProviderCredentialRef, parseBaseURL, parseModelIds, parseProviderId } from '../commands/auth-input.ts'
 import { walkPath } from '../commands/auth-providers.ts'
-import { rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
+import { confirmDiscardSettingsDraft, rebaseSettingsDraft, settingsDraftSummary } from './settings-draft.ts'
 import { openAccountSettings } from './account-settings.ts'
 import { cleanCompat, compatFieldsForProvider, compatSummary, editCompatOverrides, editModelCatalog, modelCompatFields, modelReasoningLevels } from './model-catalog-editor.ts'
 
@@ -47,9 +47,14 @@ function llm(ctx: Context) {
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
 export function modelSettingsEntry(ctx: Context) {
-  if (ctx.get('llm') === undefined || !ctx.settings.describe({ redactSecrets: true }).some(section => NAMESPACES.includes(section.ns))) return []
-  return [{ id: MODEL_SETTINGS, label: 'Endpoints and model lists', section: 'models' as const, subgroup: 'Connection settings', fields: [], behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only',
-    description: 'Add or edit providers, API URLs, protocols and model lists.', keywords: ['Model providers', 'baseURL', 'models', 'protocol'], summary: 'Configure' }]
+  const service = ctx.get('llm') as { listProviders?: () => readonly unknown[] } | undefined
+  if (service === undefined || !ctx.settings.describe({ redactSecrets: true }).some(section => NAMESPACES.includes(section.ns))) return []
+  let providers: number | undefined
+  try { providers = service.listProviders?.().length } catch { providers = undefined }
+  const summary = providers === undefined ? text(ctx, 'Configure')
+    : text(ctx, providers === 1 ? '1 provider' : '{count} providers', { count: providers })
+  return [{ id: MODEL_SETTINGS, label: 'Endpoints and model lists', section: 'models' as const, subgroup: 'Connection settings', fields: [], rawValue: true, behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only',
+    description: 'Add or edit providers, API URLs, protocols and model lists.', keywords: ['Model providers', 'baseURL', 'models', 'protocol'], summary }]
 }
 
 /** Choices come from the mounted adapter schema, including protocols added by later releases. */
@@ -244,7 +249,12 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
         { label: 'Cancel', value: 'cancel', tone: 'muted' as const },
         ...(deletable(section, entry) && !creating ? [{ label: 'Delete provider', value: 'delete', group: text(ctx, 'Danger zone'), tone: 'danger' as const, preview: text(ctx, 'Remove this provider and its profile configuration.'), disabled: !canWrite }] : []),
       ].map(option => ({ ...option, label: text(ctx, option.label) })), dismissLabel: text(ctx, 'Back'), signal })
-    if (choice === null || choice === 'cancel') return
+    if (choice === null || choice === 'cancel') {
+      if (signal.aborted) return
+      const pending = changes.size + (key ? 1 : 0)
+      if (pending === 0 || await confirmDiscardSettingsDraft(ctx, 'Provider settings', pending, signal)) return
+      continue
+    }
     if (!canWrite) continue
     try {
       if (choice === 'reload') {

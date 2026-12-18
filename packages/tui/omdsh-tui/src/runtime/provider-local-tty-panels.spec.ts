@@ -304,7 +304,8 @@ describe('LocalTui (tty)', () => {
       press(term, '\r'); await flushAsyncPaste()
       expect(term.visible().join('\n')).toContain(language === 'en' ? '2m · Draft' : '2m · 草稿')
       expect(mutate).not.toHaveBeenCalled()
-      press(term, '\x1b[27u'); await task
+      press(term, '\x1b[27u'); await flushAsyncPaste()
+      press(term, '\x1b[B\r'); await task
       expect(mutate).not.toHaveBeenCalled()
     } finally { tui.dispose(); await ctx.fiber.dispose() }
   })
@@ -336,7 +337,8 @@ describe('LocalTui (tty)', () => {
       await flushAsyncPaste()
       expect(term.visible().join('\n')).toContain(language === 'en' ? '0 · Draft' : '0 · 草稿')
       expect(mutate).not.toHaveBeenCalled()
-      press(term, '\x1b[27u')
+      press(term, '\x1b[27u'); await flushAsyncPaste()
+      press(term, '\x1b[B\r')
       await task
       expect(mutate).not.toHaveBeenCalled()
     } finally { tui.dispose(); await ctx.fiber.dispose() }
@@ -368,7 +370,8 @@ describe('LocalTui (tty)', () => {
       await flushAsyncPaste()
       expect(term.visible().join('\n')).toContain('20')
       expect(mutate).not.toHaveBeenCalled()
-      press(term, '\x1b[27u')
+      press(term, '\x1b[27u'); await flushAsyncPaste()
+      press(term, '\x1b[B\r')
       await task
       expect(mutate).not.toHaveBeenCalled()
     } finally { tui.dispose(); await ctx.fiber.dispose() }
@@ -511,6 +514,8 @@ describe('LocalTui (tty)', () => {
       expect(mutate).not.toHaveBeenCalled()
 
       press(term, '\x1b[27u')
+      await flushAsyncPaste()
+      press(term, '\x1b[B\r')
       await flushAsyncPaste()
       press(term, '\x1b[27u')
       await flushAsyncPaste()

@@ -8,7 +8,7 @@ omdsh 以已发布 Harness 的产品语义为基线，以终端的输入、布�
 | --- | --- | --- |
 | 选择模型 | [Model selection](../../refs/deepseek-harness/packages/client/ui-model-selection/README.md)：`/model` 使用所选模型默认 effort；Host 同时保存默认模型 | `/model` 和 Settings → Models 共用选择器；列表和参数查询均使用模型的默认 effort。`/model reasoning` 明确修改强度。 |
 | 设置未来权限 | [Permission presets](../../refs/deepseek-harness/packages/client/ui-permission-presets/README.md)：设置改未来默认，composer 改当前会话 | General → Default access 修改 `permission.defaultPreset`；Current session access 和 `/permission` 修改当前会话。默认选择器只列出 `catalog.defaultOptions`，不混入仅当前会话可用的 Auto。 |
-| 设置未来 Agent | [Agent preset](../../refs/deepseek-harness/packages/client/ui-agent-preset/README.md)：默认值与会话的已选模式分别存储 | Agent presets → Default Agent preset 修改 `agent-preset-registry.selectedDefault`，保留当前会话；Current session preset 通过 `agentPresetSelectable` 允许修改空白会话，以及尚未记录 preset 的非空恢复会话（直到下一回合开始）。 |
+| 设置未来 Agent | [Agent preset](../../refs/deepseek-harness/packages/client/ui-agent-preset/README.md)：默认值与会话的已选模式分别存储 | General → Session controls → Default Agent preset 修改 `agent-preset-registry.selectedDefault`，保留当前会话；Current session preset 通过 `agentPresetSelectable` 允许修改空白会话，以及尚未记录 preset 的非空恢复会话（直到下一回合开始）。 |
 | 创作插件 | 官方 Plugins 页面可以进入 Creator，保留草稿且不提交消息 | `/plugins` 的 Let the agent create a plugin 与 `/agent creator` 使用同一入口。空白会话切换为 `cordis`；已有对话时创建指定 preset 的新会话；不改变默认值。不可用或失败时保留当前会话。 |
 | 配置插件 | [Plugin manager](../../refs/deepseek-harness/packages/client/ui-plugin-manager/README.zh.md)：插件配置由其所有者提供，经 `settings.section` 与插件配置页承载 | Settings → Plugins 与 `/plugins` → Configure plugins 打开同一套 schema 表单，继续使用原 namespace、revision 和 credentials 服务。 |
 | 设置终端 | 终端呈现属于 omdsh | 外观、输入、通知、启动偏好和状态栏集中在 Terminal；搜索覆盖所有分类，空分类隐藏。 |

@@ -31,7 +31,10 @@ describe('plugin configuration', () => {
 
   async function harness(answers: readonly (string | null)[], uiLanguage: 'en' | 'zh-CN' = 'en') {
     const ctx = new Context()
-    const prompt = vi.fn<TuiService['prompt']>(async () => null)
+    const prompt = vi.fn<TuiService['prompt']>(async (request) => {
+      if (request.options?.some(option => option.value === 'discard') && request.options?.some(option => option.value === 'keep')) return 'discard'
+      return null
+    })
     for (const answer of answers) prompt.mockResolvedValueOnce(answer)
     const section = { ns: 'web-search-deepseek', schema: schema.toJSON(), revision: 7,
       value: { timeout: 12, mode: 'fast' }, base: { timeout: 10 }, user: { timeout: 12 }, applies: 'live', autoGenerate: true }
@@ -99,7 +102,7 @@ describe('plugin configuration', () => {
       const entries = config.pluginSettingsEntries(h.ctx)
       expect(entries.find(entry => entry.id === 'advanced:tui')).toMatchObject({ section: 'advanced', subgroup: 'Plugin configuration', fields: ['future'] })
       expect(entries.find(entry => entry.id === 'permission')).toMatchObject({ subgroup: 'Session controls' })
-      expect(entries.find(entry => entry.id === 'agent-preset-registry')).toMatchObject({ subgroup: 'New sessions' })
+      expect(entries.find(entry => entry.id === 'agent-preset-registry')).toMatchObject({ subgroup: 'Session controls' })
       expect(entries.find(entry => entry.id === 'advanced:permission')).toMatchObject({ subgroup: 'Additional fields', fields: ['future'] })
       expect(entries.some(entry => entry.id === 'agent-behavior' || entry.id === 'private-page')).toBe(false)
       // A namespace without a product form keeps only its unclaimed fields.

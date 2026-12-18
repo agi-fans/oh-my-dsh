@@ -72,8 +72,8 @@ Run `/team` anytime to open the interactive board (or `/team status` to print a 
 omdsh uses OAR-backed external subagents for locally installed Codex and Claude Code CLIs (enabled by default):
 
 1. Make sure `codex` and/or `claude` is installed on `PATH`, signed in, and configured natively.
-2. Open `/settings` → **`Plugins` → `Agents`** and select **`Codex (OAR)`** or **`Claude Code (OAR)`** to review or edit **Model**, **Reasoning effort**, **Timeout**, **Launch arguments** (including permission flags), and **Environment overrides**. The whole feature is controlled by **`Optional features` → `OAR external subagents (experimental)`**.
-3. Ask naturally—for example, “Have Codex review this migration” or “Delegate this test cleanup to Claude Code”—and the model calls `subagent_oar(runtime: "codex" | "claude", ...)`; the final answer returns to your main thread. Additional experimental runtimes (`Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) are available under `Optional features` → **`Additional OAR runtimes (experimental)`** (off by default because OAR auto-approves/YOLO for the CLI runtimes and runs Pi in-process without a DSH sandbox).
+2. Open `/settings` → **`Plugins` → `Agents` → `External agents (OAR)`** and select **`Codex`** or **`Claude Code`** to review or edit Configuration (Model, Reasoning effort, Timeout) and Advanced (Launch arguments, Environment overrides). All OAR switches live in this hub.
+3. Ask naturally—for example, “Have Codex review this migration” or “Delegate this test cleanup to Claude Code”—and the model calls `subagent_oar(runtime: "codex" | "claude", ...)`; the final answer returns to your main thread. Additional experimental runtimes (`Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) are off by default because OAR auto-approves/YOLO for the CLI runtimes and runs Pi in-process without a DSH sandbox; use **Enable additional agents** in the **External agents (OAR)** hub (confirmation required) to expose their runtime pages.
 
 ## Practical tips and limits
 

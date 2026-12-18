@@ -65,9 +65,12 @@ import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { ComposerFiles } from '../input/composer-files.ts'
 import {
+  FEATURE_TOGGLES,
+  applyFeatureToggle,
   defaultFeatureStates,
   featurePatchPath,
   featureStatesFromPatch,
+  normalizeFeatureStates,
   renderFeatureBlock,
   replaceFeatureBlock,
   type FeatureStates,
@@ -141,9 +144,11 @@ import {
 } from '../views/history-search.ts'
 import { type EditorCommand, InputEditor, lineEnd, lineStart, moveGraphemeLeft } from '../input/editor.ts'
 import {
+  applySettingValue,
   applySettingsEvent,
   createSettings,
   refreshSettings,
+  statusItemRows,
   type SettingsState,
   type PluginSettingsEntry,
   tuiSettingItems,
@@ -543,6 +548,7 @@ export class LocalTui implements TuiService {
   #timelineAbort: AbortController | undefined
   #queueHandler: ((signal: AbortSignal) => Promise<void>) | undefined
   #queueHotkeyAbort: AbortController | undefined
+  #statusItemsAbort: AbortController | undefined
   #rewinds = new Set<() => void>()
   #inspects = new Set<(id: string) => void>()
   #workflowInspects = new Set<(id: string) => void>()
@@ -1010,12 +1016,12 @@ export class LocalTui implements TuiService {
       claimedHumanInput = event.data.outcome !== 'canceled' && event.data.inserted.length === 0
         && removed.some(message => message.source.kind === 'user' && !this.#directInputIds.has(message.id))
       for (const message of removed) this.#directInputIds.delete(message.id)
-      if (event.data.target === 'next-turn' && this.#state.status === 'idle'
+      if (event.data.target === 'next-turn' && this.#state.status === 'idle' && this.#state.turnError === undefined
         && !inbox.some(message => message.source.kind === 'user')) {
         const first = event.data.inserted.find(message => message.source.kind === 'user')
         if (first !== undefined) this.#directInputIds.add(first.id)
       }
-    } else if (event.type === 'session/end-seed') this.#directInputIds.clear()
+    } else if (event.type === 'session/end-seed' || event.type === 'turn/end') this.#directInputIds.clear()
     this.#state = applyEvent(this.#state, event, presentation, workspace)
     if (event.type === 'turn/start' && this.#herdr.programStatus.state !== 'blocked') this.#notificationQueue.clear()
     if (claimedHumanInput && this.#tty && event.type === 'agent/inbox/spliced') {
@@ -1954,6 +1960,26 @@ export class LocalTui implements TuiService {
     this.#persistPrefs = persist ?? null
   }
 
+  /** Optional-feature state read from the active Profile patch. */
+  featureStates(): FeatureStates | undefined {
+    return this.#features ?? (this.#featurePatch === undefined ? undefined : defaultFeatureStates())
+  }
+
+  /** Persist one optional-feature toggle through the managed Profile-patch block. */
+  async setFeature(id: string, enabled: boolean): Promise<boolean> {
+    if (this.#disposed || this.#featurePatch === undefined) return false
+    if (!FEATURE_TOGGLES.some(feature => feature.id === id)) return false
+    const features = applyFeatureToggle(this.#features ?? defaultFeatureStates(), id, enabled)
+    this.#writeFeaturePatch(features)
+    this.#features = features
+    if (this.#settings !== null) {
+      const selected = this.#selectedSettingId()
+      this.#rebuildSettings(this.#pluginSettings?.entries() ?? [], selected)
+    }
+    if (this.#tty && !this.#disposed) this.#render()
+    return true
+  }
+
   /** Bind product configuration and Advanced forms; unbinding cancels and drains its active form. */
   bindPluginSettings(binding: PluginSettingsBinding): () => Promise<void> {
     if (this.#pluginSettings !== undefined) throw new Error('omdsh-tui: Plugin settings are already bound')
@@ -1962,6 +1988,8 @@ export class LocalTui implements TuiService {
       if (this.#pluginSettings !== binding) return
       this.#pluginSettings = undefined
       this.#pluginSettingsAbort?.abort()
+    this.#statusItemsAbort?.abort()
+    this.#statusItemsAbort = undefined
       await this.#pluginSettingsTask
       this.#rebuildSettings([])
       if (this.#tty && !this.#disposed) this.#render()
@@ -2657,6 +2685,7 @@ export class LocalTui implements TuiService {
         queuedSubmissionScope: this.#pendingScope(),
         queuedSubmissions: [...this.#queuedSubmissions, ...(this.#queueEditNewer ?? [])].map(submission =>
           this.#pendingInputs.receipt(submission)?.recovered ? { ...submission, recovered: true } : submission),
+        ...(this.#directInputIds.size === 0 ? {} : { hiddenQueuedMessageIds: this.#directInputIds }),
         colors: this.#colors,
         pwd: this.#pwd,
         ...(this.#branch !== undefined ? { branch: this.#branch } : {}),
@@ -4722,6 +4751,10 @@ export class LocalTui implements TuiService {
         void this.#editKeybindings()
         return
       }
+      if (command.name === 'status-items') {
+        void this.#editStatusItems()
+        return
+      }
       this.#runSlash(command.name)
       return
     }
@@ -4750,12 +4783,15 @@ export class LocalTui implements TuiService {
       if (this.#prefsSaveTask !== undefined) return
       if (command.domain === 'features') {
         if (command.state.features === undefined) return
-        try { this.#writeFeaturePatch(command.state.features) } catch (error) {
+        const features = normalizeFeatureStates(command.state.features)
+        try { this.#writeFeaturePatch(features) } catch (error) {
           void this.#settingsError(`Feature toggles were not saved: ${error instanceof Error ? error.message : String(error)}`)
           return
         }
-        this.#settings = command.state
-        this.#features = command.state.features
+        const selected = this.#selectedSettingId()
+        this.#settings = { ...command.state, features }
+        this.#features = features
+        this.#rebuildSettings(this.#pluginSettings?.entries() ?? [], selected)
         this.#render()
         return
       }
@@ -5614,7 +5650,7 @@ export class LocalTui implements TuiService {
     const runtimeActions = [
       { id: 'command:model', behavior: 'Session + Profile · Choose scope in Model', group: 'Models', subgroup: 'Model selection', label: 'Model and reasoning', description: 'Choose the current model and reasoning effort. Save as the default or use for this session.', value: [this.#model, this.#reasoningEffort].filter(Boolean).join(' · '), values: [], action: 'model', rawValue: true },
       { id: 'command:permission', behavior: 'Current session · Applies now', group: 'General', subgroup: 'Session controls', label: 'Current session access', description: 'Changes only this session. Default access controls future sessions.', value: permission ?? 'Choose', values: [], action: 'permission', ...(permission === undefined ? {} : { rawValue: true }) },
-      { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'Agent presets', subgroup: 'Current session', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined ? {} : { rawValue: true }) },
+      { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'General', subgroup: 'Session controls', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined ? {} : { rawValue: true }) },
       { id: 'command:login', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign in / add API key', description: 'Sign in to a provider account or save an API key.', keywords: ['Provider credentials', 'login', 'API key', 'OAuth'], value: 'Choose provider', values: [], action: 'login' },
       { id: 'command:logout', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign out / remove key', description: 'Choose a provider or account to sign out or remove locally saved credentials.', keywords: ['logout', 'credentials'], value: 'Choose provider', values: [], action: 'logout' },
       { id: 'command:plugins', group: 'Plugins', subgroup: 'Plugin management', label: 'Manage plugins', description: 'Inspect installed entries, enable bundles, discover plugins or start Creator.', value: 'Open', values: [], action: 'plugins' },
@@ -6184,6 +6220,61 @@ export class LocalTui implements TuiService {
       if (this.#fileReviewAbort === abort) this.#fileReviewAbort = undefined
     }
     return !abort.signal.aborted
+  }
+
+  async #editStatusItems(): Promise<void> {
+    const suspended = this.#suspendSettings()
+    const abort = new AbortController()
+    this.#statusItemsAbort = abort
+    const t = (source: string): string => uiText(resolveUiLanguage(this.#uiLanguage), source)
+    let selected: string | undefined
+    try {
+      while (!this.#disposed && !abort.signal.aborted) {
+        const rows = statusItemRows(this.prefs())
+        const choice = await this.prompt({
+          localize: true,
+          title: 'Status line items',
+          question: 'Choose an item to show or hide, or restore the layout.',
+          options: [
+            ...rows.map(row => ({
+              label: row.label,
+              value: `item:${row.id.slice('statusItem:'.length)}`,
+              badge: { label: row.value === 'shown' ? 'shown' : 'hidden', tone: row.value === 'shown' ? 'success' as const : 'muted' as const },
+              preview: t(row.description),
+            })),
+            ...(this.#pluginSettings?.reset === undefined ? [] : [{ label: 'Restore layout', value: 'restore', tone: 'muted' as const, preview: t('Restore inherited density and item visibility.') }]),
+            { label: 'Back', value: 'back', tone: 'muted' as const },
+          ],
+          ...(selected === undefined ? {} : { initialValue: selected }),
+          filterable: true,
+          allowCustom: false,
+          notify: false,
+          signal: abort.signal,
+          onSuperseded: () => { abort.abort() },
+        })
+        if (choice === null || choice === 'back' || this.#disposed || abort.signal.aborted) break
+        selected = choice
+        if (choice === 'restore') {
+          try {
+            await this.#pluginSettings?.reset?.('statusReset', undefined, abort.signal, 'Restore layout')
+          } catch (error) {
+            if (!abort.signal.aborted) this.notice(error instanceof Error ? error.message : String(error), { level: 'error' })
+          }
+          continue
+        }
+        if (!choice.startsWith('item:')) continue
+        const id = `statusItem:${choice.slice('item:'.length)}`
+        const row = rows.find(item => item.id === id)
+        if (row === undefined) continue
+        const next = applySettingValue(this.prefs(), id, row.value === 'shown' ? 'hidden' : 'shown')
+        this.#applyPrefs(next, { persist: true, forceToolsSync: false })
+        if (this.#tty && !this.#disposed) this.#render()
+      }
+    } finally {
+      if (this.#statusItemsAbort === abort) this.#statusItemsAbort = undefined
+      if (suspended) this.#resumeSuspendedSettings('statusCustomize')
+      else if (this.#tty && !this.#disposed) this.#render()
+    }
   }
 
   async #editKeybindings(): Promise<void> {
