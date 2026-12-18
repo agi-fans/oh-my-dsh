@@ -34,7 +34,7 @@ async function harness(answers: readonly (string | null)[], options: { installed
   const prompt = vi.fn(async (request: TuiPrompt) => { requests.push(request); return queue.shift() ?? null })
   const listBundles = vi.fn(async () => options.installed === true ? [{
     name: '@deepseek-ai/dsh-feishu', official: false, availability: 'profile' as const, enabled: true, installed: true,
-    optional: false, removable: true, version: '0.3.0-rc.2', rows: [], overrides: [], installTarget: { spec: '@deepseek-ai/dsh-feishu@0.3.0-rc.2', version: '0.3.0-rc.2' },
+    optional: false, removable: true, version: '0.3.0-rc.4', rows: [], overrides: [], installTarget: { spec: '@deepseek-ai/dsh-feishu@0.3.0-rc.4', version: '0.3.0-rc.4' },
   }] : [])
   const installBundle = vi.fn(async (_spec: string, _options: { requestId: PluginInstallRequestId; saveExact?: boolean }) => ({ ...changed, stage: 'install' as const }))
   const inspect = vi.fn(async () => ({ status: 'accepted' as const, kind: 'registry' as const, name: '@deepseek-ai/dsh-feishu', bundle: true, registry: null }))
@@ -71,8 +71,8 @@ describe('/plugins connectors', () => {
       expect(h.requests[1]?.options).toEqual(expect.arrayContaining([
         expect.objectContaining({ label: 'Feishu', value: '@deepseek-ai/dsh-feishu', badge: expect.objectContaining({ label: expect.stringContaining('Not installed'), tone: 'muted' }) }),
       ]))
-      expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.2', undefined, expect.any(AbortSignal))
-      expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.2', expect.objectContaining({ saveExact: true }))
+      expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.4', undefined, expect.any(AbortSignal))
+      expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.4', expect.objectContaining({ saveExact: true }))
     } finally { await h.ctx.fiber.dispose() }
   })
 

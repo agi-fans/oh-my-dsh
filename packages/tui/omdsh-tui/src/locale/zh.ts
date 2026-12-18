@@ -999,6 +999,7 @@ export const zh = {
   "Retrying in {seconds}s": "{seconds} 秒后重试",
   "Compacting {seconds}s": "正在压缩上下文 · {seconds} 秒",
   "Continues in {seconds}s · {key} take time": "{seconds} 秒后继续 · {key} 暂停倒计时",
+  "Times out in {seconds}s · {key} take time": "{seconds} 秒后超时 · {key} 暂停倒计时",
   "Take your time · waiting for your answer": "慢慢来 · 等待你的回答",
   "No match for {query}.": "没有匹配 {query} 的选项。",
   "Nothing to choose.": "没有可选项。",

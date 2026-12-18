@@ -248,6 +248,11 @@ describe('timed question cards', () => {
     expect(text).toContain('ctrl+t take time')
     expect(text).toContain('esc later')
     expect(text).toContain('ctrl+s skip')
+    const reject = renderPromptSelector({
+      ...state,
+      request: { ...state.request, wait: { ...state.request.wait!, mode: 'reject' } },
+    }, createTheme(colors), 90, '', 0)
+    expect(stripAnsi(reject.lines.join('\n'))).toContain('Times out in')
     const held = renderPromptSelector({ ...state, waitHeld: true }, createTheme(colors), 90, '', 0)
     expect(stripAnsi(held.lines.join('\n'))).toContain('Take your time')
   })

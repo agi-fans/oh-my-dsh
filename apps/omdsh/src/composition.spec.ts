@@ -792,6 +792,7 @@ describe('upstream capability adaptation rows', () => {
     const uiCua = row('ui-cua')
     const runtime = row('cua-runtime')
     expect(uiCua?.name).toBe('@deepseek-ai/dsh-cua')
+    expect(uiCua?.config).toMatchObject({ enabled: false })
     expect(runtime).toMatchObject({
       name: '@deepseek-ai/dsh-cua/runtime-group',
       group: true,

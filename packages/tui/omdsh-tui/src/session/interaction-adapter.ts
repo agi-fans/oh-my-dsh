@@ -18,9 +18,9 @@ import {
   type UserQuestionService,
   type AskUserQuestionAnswer,
   type AskUserQuestionItem,
-  type AskUserQuestionRequest,
 } from '@deepseek-ai/dsh-user-questions'
-import type { TuiService } from '../definition.ts'
+import type { AskUserQuestionRequestEvent, QuestionTimeoutEvent } from '@deepseek-ai/dsh-user-questions/types'
+import type { TuiPrompt, TuiService } from '../definition.ts'
 import type {} from '../runtime/approval-rules.ts'
 import { approvalActionDetail } from '../views/approval-rule.ts'
 
@@ -90,7 +90,7 @@ export function parsePromptAnswer(
 /** Collect a complete batch under one Harness wait, including PTC sub-calls. */
 async function askQuestions(
   tui: TuiService,
-  request: AskUserQuestionRequest,
+  request: AskUserQuestionRequestEvent,
   service?: UserQuestionService,
   notify = true,
 ): Promise<AskUserQuestionAnswer> {
@@ -100,8 +100,11 @@ async function askQuestions(
   let timer: ReturnType<typeof setTimeout> | undefined
   let claim: AsyncIterator<{ remainingMs: number }> | undefined
   let claimEnded: Promise<IteratorResult<{ remainingMs: number }>> | undefined
-  let wait: { deadline: number; hold(): void } | undefined
+  let watch: AsyncIterator<QuestionTimeoutEvent> | undefined
+  let watchEnded: Promise<IteratorResult<QuestionTimeoutEvent>> | undefined
+  let wait: TuiPrompt['wait'] | undefined
   const timedOut = (): UserQuestionError => new UserQuestionError('The question is still awaiting an answer.', 'ASK_TIMED_OUT')
+  const clearWait = (): void => { clearTimeout(timer); timer = undefined; wait = undefined }
   try {
     signal.throwIfAborted()
     if (request.wait?.timed === true) {
@@ -113,11 +116,45 @@ async function askQuestions(
       claimEnded = claim.next()
       // A remote/business stream can also fail independently of its parent.
       void claimEnded.catch(error => { lifetime.abort(error) })
+      clearTimeout(timer)
       wait = {
         deadline: Date.now() + first.value.remainingMs,
-        hold: () => { clearTimeout(timer); timer = undefined; wait = undefined },
+        mode: 'continue',
+        hold: clearWait,
       }
       timer = setTimeout(() => { lifetime.abort(timedOut()) }, first.value.remainingMs)
+    } else if (request.timeout !== undefined) {
+      if (service === undefined || request.agent === undefined) throw timedOut()
+      const agent = request.agent
+      const timeoutId = request.timeout.id
+      watch = service.watchTimeout(agent, timeoutId, signal)[Symbol.asyncIterator]()
+      const first = await watch.next()
+      signal.throwIfAborted()
+      if (first.done) throw timedOut()
+      if ('remainingMs' in first.value) {
+        let held = false
+        // The Host's QuestionDeadline owns expiry and aborts request.signal;
+        // this countdown is display-only so it cannot fire ahead of the Host
+        // or reject a request after another observer calls holdTimeout.
+        wait = {
+          deadline: Date.now() + first.value.remainingMs,
+          mode: 'reject',
+          hold: () => {
+            clearWait()
+            if (held) return
+            held = true
+            try {
+              service.holdTimeout(agent, timeoutId)
+            } catch {
+              // The Agent or deadline already closed between input and hold.
+            }
+          },
+        }
+        watchEnded = watch.next()
+        void watchEnded.then((next) => {
+          if (!next.done && 'held' in next.value) clearWait()
+        }, (error) => { lifetime.abort(error) })
+      }
     }
     const answers: AskUserQuestionAnswer['answers'] = []
     const rawAnswers = new Map<number, string>()
@@ -192,6 +229,8 @@ async function askQuestions(
     lifetime.abort()
     if (claimEnded !== undefined) await claimEnded.catch(() => {})
     await claim?.return?.()
+    if (watchEnded !== undefined) await watchEnded.catch(() => {})
+    await watch?.return?.()
   }
 }
 

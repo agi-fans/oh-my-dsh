@@ -3,6 +3,7 @@ import { LocalTui } from '../runtime/provider-local.ts'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import UserQuestionService from '@deepseek-ai/dsh-user-questions'
+import type { QuestionTimeoutId } from '@deepseek-ai/dsh-user-questions/types'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
@@ -282,6 +283,89 @@ describe('timed TUI questions', () => {
     await vi.advanceTimersByTimeAsync(2_000)
     await expect(result).resolves.toEqual({ pending: true, callId })
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('shows and enforces a Host question deadline', async () => {
+    vi.useFakeTimers()
+    const prompt = vi.fn(awaitingPrompt)
+    const { ctx, agent } = await questionContext(prompt)
+    const result = ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 2_000 })
+    const checked = expect(result).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    await vi.advanceTimersByTimeAsync(0)
+    const request = prompt.mock.calls[0]?.[0] as TuiPrompt | undefined
+    expect(request?.wait).toMatchObject({ mode: 'reject', deadline: Date.now() + 2_000 })
+    await vi.advanceTimersByTimeAsync(2_000)
+    await checked
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('holds a Host question deadline until the answer arrives', async () => {
+    vi.useFakeTimers()
+    const entered = Promise.withResolvers<string | null>()
+    const prompt = vi.fn((_request: TuiPrompt) => entered.promise)
+    const { ctx, agent } = await questionContext(prompt)
+    const result = ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 2_000 })
+    await vi.advanceTimersByTimeAsync(0)
+    const request = prompt.mock.calls[0]?.[0] as TuiPrompt | undefined
+    request?.wait?.hold()
+    let settled = false
+    void result.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(settled).toBe(false)
+    entered.resolve('1')
+    await expect(result).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Project'] }] })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cancels rather than times out when a Host-timeout prompt is dismissed', async () => {
+    vi.useFakeTimers()
+    const prompt = vi.fn(async () => null)
+    const { ctx, agent } = await questionContext(prompt)
+    await expect(ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 2_000 }))
+      .rejects.toMatchObject({ code: 'ASK_CANCELLED' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('settles a queued Host timeout behind a held first prompt', async () => {
+    vi.useFakeTimers()
+    const entered = Promise.withResolvers<string | null>()
+    const prompt = vi.fn((_request: TuiPrompt) => entered.promise)
+    const { ctx, agent } = await questionContext(prompt)
+    const first = ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 5_000 })
+    const second = ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 1_000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(prompt).toHaveBeenCalledOnce()
+    prompt.mock.calls[0]?.[0].wait?.hold()
+    const checked = expect(second).rejects.toMatchObject({ code: 'ASK_TIMED_OUT' })
+    await vi.advanceTimersByTimeAsync(1_000)
+    await checked
+    expect(prompt).toHaveBeenCalledOnce()
+    entered.resolve('1')
+    await expect(first).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Project'] }] })
+  })
+
+  it('does not time out when another observer holds the Host deadline', async () => {
+    vi.useFakeTimers()
+    const entered = Promise.withResolvers<string | null>()
+    const prompt = vi.fn((_request: TuiPrompt) => entered.promise)
+    const { ctx, agent } = await questionContext(prompt)
+    let timeoutId: QuestionTimeoutId | undefined
+    const original = ctx.userQuestions.watchTimeout.bind(ctx.userQuestions)
+    const watch = vi.spyOn(ctx.userQuestions, 'watchTimeout').mockImplementation((agentArg, id, signalArg) => {
+      timeoutId = id
+      return original(agentArg, id, signalArg)
+    })
+    const result = ctx.userQuestions.ask({ agent, questions: questionBatch, timeoutMs: 2_000 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(timeoutId).toBeDefined()
+    expect(ctx.userQuestions.holdTimeout(agent, timeoutId!)).toBe(true)
+    let settled = false
+    void result.then(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(settled).toBe(false)
+    entered.resolve('1')
+    await expect(result).resolves.toEqual({ answers: [{ id: 'scope', selected: ['Project'] }] })
+    watch.mockRestore()
   })
 
   it('holds the whole batch after editing or Take time', async () => {

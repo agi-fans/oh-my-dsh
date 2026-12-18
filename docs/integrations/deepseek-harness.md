@@ -1,16 +1,16 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.33.0`，直接 DSH 依赖为 `0.3.0-rc.2`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.33.0`，直接 DSH 依赖为 `0.3.0-rc.4`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
 | omdsh 根、CLI、TUI | `0.33.0`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.3.0-rc.2`，锁文件中 209 个 DSH 包统一使用该版本 |
-| Cordis / Loader / Timer / Schemastery | `4.2.1` / `1.2.1`（Loader / Group / Include）/ `1.3.0` / `3.20.0`，Cosmokit 为 `1.10.0`，`node-addon-require-builtin` 为 `^0.1.10` |
+| 直接 DSH 运行时依赖 | npm `0.3.0-rc.4`，锁文件中 216 个 DSH 包统一使用该版本 |
+| Cordis / Loader / Timer / Schemastery | `4.2.1` / `1.2.1`（Loader / Group / Include）/ `1.3.1` / `3.20.1`，Cosmokit 为 `1.10.1`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
-| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.9.1` |
+| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.10.0`（Pi runtime 同步使用 `@earendil-works/pi-coding-agent@1.10.0`） |
 
 事实来源是[CLI manifest](../../apps/omdsh/package.json)、[TUI manifest](../../packages/tui/omdsh-tui/package.json)、[lockfile](../../pnpm-lock.yaml)和[产品组合](../../apps/omdsh/config/cordis.yml)。`refs/` 仅用于研究，不参与解析、编译、测试或运行；`examples/hello` 是独立插件示例，不是 workspace 成员。
 
@@ -34,9 +34,11 @@
 
 2026-12-12 升级至 [`0.3.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-alpha.1)，同步 Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1`。上游将实验性执行环境包整体重命名为 `@deepseek-ai/dsh-exec-host`、`@deepseek-ai/dsh-exec-host-ssh`、`@deepseek-ai/dsh-exec-host-ssh-config` 与 `@deepseek-ai/dsh-tool-exec-host`（对应 `execHosts` / `toolExecHosts` 服务、`workingDirectory.host` 与 `workspace-root/change` 的 `host` 字段，并将 SSH bootstrap 选项收归 `bootstrap` 与 `$DSH_HOME/state/exec-host-ssh/known_hosts`），产品组合、`/env` 命令、可选功能开关（`tool-exec-host`）及本地回退策略随之切换，同时在转录回放中保留对旧 `data.environment` 字段的兼容；将模型上下文中的当前工作目录声明与请求前目录校验从 `dsh-working-directory` 拆出为 `@deepseek-ai/dsh-working-directory-context`，产品在 `working-directory` 之后显式补挂该插件；移除 `dsh-agent-loop` 声明式 `agents` 配置支持，产品移除 `cordis.yml` 中的 `agents: []`；并将 `SessionProjectionRegistry`（`getProjections`）与 `ArraySessionData` 绑定到 `sessionData` 服务，`/btw` 种子与测试夹具同步传入对应的 `SessionDataService` 实例。
 
+2026-12-14 升级至 [`0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)，锁文件中 209 个 DSH 包统一对齐该版本，Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1` 保持不变。上游从 `@deepseek-ai/dsh-agent` 移除仅面向测试的 `ctx.agents.register` 并迁入 `@deepseek-ai/dsh-agent-loop-testkit`（omdsh 全仓未调用 `agents.register`，无破坏性影响），`@deepseek-ai/dsh-llm-pi-ai` 为模型目录未声明图片宽高上限的提供方引入默认 `2000px` 限制（可通过 `requestImageMaxDimension` 覆盖），DeepSeek 模型列表缓存仅在列表变化时记录加载日志，`dsh-agent-loop` 恢复对旧 Profile 中 `agents` 配置字段的兼容，同时移除实验包 `@deepseek-ai/dsh-client-ui-rewind`（omdsh 未挂载）。随后接入上游内置桌面 Computer Use 能力：在组合中按平台挂载 `ui-cua`（`@deepseek-ai/dsh-cua`）与 `cua-runtime`（`@deepseek-ai/dsh-cua/runtime-group`，含 `@deepseek-ai/dsh-computer-use` 以及作为 `optionalDependencies` 安装的 `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`，Linux 两行均禁用，`agentPreset: code` 对齐 omdsh 的 PTC 预设 ID），默认 `ui-cua.enabled: false`；在 `/settings → Plugins → Tools → Computer use` 提供免重启实时开关、开启后自动权限引导、系统键鼠输入策略、macOS 辅助功能/屏幕录制权限检查与申请（含屏幕录制重启提示）、Windows 桌面/截图/提权状态查看以及已保存应用授权管理，并在工具卡渲染器支持 `cua` 与 `cua_run_code` 呈现（应用与系统输入运行时确认复用现有 Harness User Questions 适配；桌面端专用的 `dsh-cua-animations` 与 `dsh-app-cast` 不挂载）。同步更新版本与组合回归测试及参考子模块。
+
 2026-12-17 外部子代理切换为 OAR 后，将 Cordis 稳定线对齐到 `4.2.1`、`cordis-plugin-loader/include/group` 到 `1.2.1`，避免新发布的 `4.2.1` / `1.2.1` 与旧精确依赖在首次 npm 安装时产生 peer 冲突；DSH 包仍统一为 `0.3.0-rc.2`，Timer 保持 `1.3.0`、Schemastery 保持 `3.20.0`、`pi-ai` 保持 `1.9.1`。
 
-2026-12-14 升级至 [`0.3.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.2)，锁文件中 209 个 DSH 包统一对齐该版本，Cordis 稳定线（`4.2.0` / `1.2.0` / `1.3.0` / `3.20.0`，Cosmokit `1.10.0`）与 `@earendil-works/pi-ai@1.9.1` 保持不变。上游从 `@deepseek-ai/dsh-agent` 移除仅面向测试的 `ctx.agents.register` 并迁入 `@deepseek-ai/dsh-agent-loop-testkit`（omdsh 全仓未调用 `agents.register`，无破坏性影响），`@deepseek-ai/dsh-llm-pi-ai` 为模型目录未声明图片宽高上限的提供方引入默认 `2000px` 限制（可通过 `requestImageMaxDimension` 覆盖），DeepSeek 模型列表缓存仅在列表变化时记录加载日志，`dsh-agent-loop` 恢复对旧 Profile 中 `agents` 配置字段的兼容，同时移除实验包 `@deepseek-ai/dsh-client-ui-rewind`（omdsh 未挂载）。随后接入上游内置桌面 Computer Use 能力：在组合中按平台挂载 `ui-cua`（`@deepseek-ai/dsh-cua`）与 `cua-runtime`（`@deepseek-ai/dsh-cua/runtime-group`，含 `@deepseek-ai/dsh-computer-use` 以及作为 `optionalDependencies` 安装的 `@deepseek-ai/dsh-cua-macos` / `@deepseek-ai/dsh-cua-windows`，Linux 两行均禁用，`agentPreset: code` 对齐 omdsh 的 PTC 预设 ID），默认 `ui-cua.enabled: false`；在 `/settings → Plugins → Tools → Computer use` 提供免重启实时开关、开启后自动权限引导、系统键鼠输入策略、macOS 辅助功能/屏幕录制权限检查与申请（含屏幕录制重启提示）、Windows 桌面/截图/提权状态查看以及已保存应用授权管理，并在工具卡渲染器支持 `cua` 与 `cua_run_code` 呈现（应用与系统输入运行时确认复用现有 Harness User Questions 适配；桌面端专用的 `dsh-cua-animations` 与 `dsh-app-cast` 不挂载）。同步更新版本与组合回归测试及参考子模块。
+2026-12-18 升级至 [`0.3.0-rc.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)，锁文件中 216 个 DSH 包统一对齐该版本，Timer 与 Schemastery 同步到 `1.3.1` / `3.20.1`，`@earendil-works/pi-ai` / `@earendil-works/pi-coding-agent` 解析到 `1.10.0`，Cordis `4.2.1` 与 Loader / Group / Include `1.2.1` 保持不变。上游 `0.3.0-rc.3` 将 Computer Use 默认改为开启，并新增首次使用说明、`approvalTimeoutMs` 默认 30 秒与 `offerSkill: true`；omdsh 在 `cordis.yml` 中显式保留 `ui-cua.enabled: false`，TUI 的 Harness User Questions 适配新增 `timeoutMs` / `watchTimeout` / `holdTimeout` 支持，审批与首次使用提示显示 `Times out in Ns · Ctrl+T take time` 并可在用户操作时暂停倒计时。`0.3.0-rc.4` 让 Bash 工具执行层可省略 `description`（模型 schema 仍要求该字段），现有 Bash 调用卡按空描述回退；`working-directory-context` 新增可选 `required` 配置（默认 `true`）及 `tool-registry-native` 新增 `allow` 过滤不改变当前组合行为。本地 `refs/deepseek-harness` 保持原有只读快照，不随 npm 依赖升级。
 
 ## 工作目录
 
@@ -46,7 +48,7 @@
 
 产品设置 `tool-ask-user.config.mode: timed`、默认等待 120 秒。[interaction-adapter](../../packages/tui/omdsh-tui/src/session/interaction-adapter.ts)通过 `user-questions/request` 和 `attachWait` 接入问答与剩余时间；终端负责倒计时，编辑和 `Ctrl+T` 会持有当前 wait。`Ctrl+S` 跳过单题，有限时问题按 `Esc` 返回 pending，`Ctrl+C` 与调用方取消返回中断。整批问题共享一个 deadline；排队中的问题仍按 Host 原截止时间结束，不先持有 wait。
 
-待答计数与 `/questions` 从公开 `userQuestions` 投影读取，补答调用 `answer()`，沿 Harness 的 `user-question-reply` 排队与入日志，转录重放显示同一问答文本。收起不提交答案；已排队补答不能重复发送；命令卸载与会话释放会取消输入。Profile 可显式恢复 legacy，模型也可在 timed 下设置 `timeout: -1`；这些阻塞调用没有有限倒计时，收起作为取消处理。
+待答计数与 `/questions` 从公开 `userQuestions` 投影读取，补答调用 `answer()`，沿 Harness 的 `user-question-reply` 排队与入日志，转录重放显示同一问答文本。收起不提交答案；已排队补答不能重复发送；命令卸载与会话释放会取消输入。Profile 可显式恢复 legacy，模型也可在 timed 下设置 `timeout: -1`；这些阻塞调用没有有限倒计时，收起作为取消处理。`0.3.0-rc.4` 起上游可为阻塞式问题设置 Host `timeoutMs`（Computer Use 审批默认 30 秒）；TUI 通过 `watchTimeout` / `holdTimeout` 显示超时倒计时并允许 `Ctrl+T` 或编辑暂停，`Esc` 仍按取消（`ASK_CANCELLED`）处理。
 
 PTC 默认执行预算为 180 秒，留出默认问答等待和 sub-call 记录时间。问答的 Take time 不暂停外层程序预算；PTC 进程若在记录 dispatch 结果前结束，上游无法恢复该问题用于补答，这仍是上游契约限制。Standard 和 PTC 的真实 CLI 调用验证见 [timed-question.spec.ts](../../apps/omdsh/src/timed-question.spec.ts)。
 

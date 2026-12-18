@@ -96,7 +96,7 @@
 | `startEpoch()` vs `*Epoch` 字段 | `MainScreenRenderer.startEpoch()` 标志着主屏文档替换分界；`SessionController` 与 `LocalTui` 的 `*Epoch`（如 `#inspectEpoch`、`#agentBehaviorEpoch`）则是异步请求的单调代次围栏 | 两者虽然都叫 `epoch`，前者负责清分前后两个逻辑文档与 `#physical` 行映射，后者负责丢弃过期异步回调 |
 | `Turn` / `Step` / `Run` | `Turn` 是用户发起并等待模型交还控制权的完整轮次；`Step` 是一次 LLM 推理加其后工具调用周期；`Run` 在工具分组里指可折叠的一组连续过程行或一次后台执行批次 | `/undo` 恢复点与文件快照围绕 `Turn`；状态栏耗时与 TTFT 按 `Step` 与会话投影统计；`Ctrl+O` 折叠粒度是过程分组或卡片 |
 | `Live Viewport` / `Frozen Scrollback` / `Card` / `Overlay` | `Live Viewport` 是主屏底部可覆写的活跃视口；`Frozen Scrollback` 是已越界进入终端原生历史的不可改写快照；`Card` 是锚定在 composer 上方的小选单/输入框；`Overlay` 是借用 alternate screen 的全屏预览或树状视图 | 只有装不进 `Card` 的全屏视图才升级成 `Overlay`；写入 `Frozen Scrollback` 后永不擦除重写 |
-| `Host` / `Workspace Root` vs `environment` / `working-directory/change` | 当前 Harness `0.3.0-rc.2` 协议使用 `workspace-root/change` 与 `data.host` 表达当前工作目录和执行环境；`working-directory/change` 与 `data.environment` 是早期历史日志中的旧字段 | 新逻辑一律读写 `workspace-root/change` 与 `data.host`，仅 [`tool-presentation.ts`](../../packages/tui/omdsh-tui/src/runtime/tool-presentation.ts) 保留历史回放识别 |
+| `Host` / `Workspace Root` vs `environment` / `working-directory/change` | 当前 Harness `0.3.0-rc.4` 协议使用 `workspace-root/change` 与 `data.host` 表达当前工作目录和执行环境；`working-directory/change` 与 `data.environment` 是早期历史日志中的旧字段 | 新逻辑一律读写 `workspace-root/change` 与 `data.host`，仅 [`tool-presentation.ts`](../../packages/tui/omdsh-tui/src/runtime/tool-presentation.ts) 保留历史回放识别 |
 
 ---
 

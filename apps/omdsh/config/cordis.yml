@@ -826,13 +826,16 @@
       style: switch
       allowHostSwitch: false
 
-  # Built-in desktop Computer Use (macOS and Windows). Off by default
-  # (`ui-cua.enabled: false`); turning it on in `/settings → Plugins → Tools`
-  # live-mounts the exclusive registry and the host platform's native provider
-  # without a restart. Linux leaves both rows disabled.
+  # Built-in desktop Computer Use (macOS and Windows). Upstream 0.3.0-rc.3
+  # changed `ui-cua.enabled` to default true; omdsh keeps it explicitly off.
+  # Turning it on in `/settings → Plugins → Tools` live-mounts the exclusive
+  # registry and the host platform's native provider without a restart. Linux
+  # leaves both rows disabled.
   - id: ui-cua
     name: '@deepseek-ai/dsh-cua'
     disabled: !!js "process.platform !== 'darwin' && process.platform !== 'win32'"
+    config:
+      enabled: false
 
   - id: cua-runtime
     name: '@deepseek-ai/dsh-cua/runtime-group'

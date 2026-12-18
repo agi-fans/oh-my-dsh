@@ -768,9 +768,12 @@ export function renderPromptSelector(
   const bodyRow = () => bodyStart + body.reduce((count, line) => count + wrapTextStable(expandTabs(line, 8, 2), contentWidth).length, 0)
   if (state.request.wait !== undefined) {
     const remaining = Math.max(0, Math.ceil((state.request.wait.deadline - Date.now()) / 1_000))
+    const waitLabel = state.request.wait.mode === 'reject'
+      ? 'Times out in {seconds}s · {key} take time'
+      : 'Continues in {seconds}s · {key} take time'
     body.push(theme.fg('dim', state.waitHeld === true
       ? theme.text('Take your time · waiting for your answer')
-      : theme.text('Continues in {seconds}s · {key} take time', { seconds: remaining, key: formatHotkeyKeys(HOTKEY_TAKE_TIME) })))
+      : theme.text(waitLabel, { seconds: remaining, key: formatHotkeyKeys(HOTKEY_TAKE_TIME) })))
   }
   const detail = state.request.detail ?? ''
   const detailTextLines = detail === '' ? []

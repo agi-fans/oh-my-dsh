@@ -52,6 +52,10 @@ try {
   for (const runtime of ['codex', 'claude', 'antigravity', 'grok', 'kimi', 'opencode', 'pi']) {
     assert.ok(forms.some(row => row.id === 'oar:' + runtime && row.section === 'integrations' && row.subgroup === 'Agents'), 'OAR ' + runtime + ' settings entry')
   }
+  if (process.platform === 'darwin' || process.platform === 'win32') {
+    const cua = ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'ui-cua')
+    assert.equal(cua?.value?.enabled, false, 'Computer use stays off by default despite upstream default-on')
+  }
   // The advisor was removed with its plugin, so neither its settings section nor
   // its product form may survive the composition.
   assert.equal(forms.find(row => row.id === 'advisor'), undefined)

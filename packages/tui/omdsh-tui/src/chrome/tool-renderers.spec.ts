@@ -18,6 +18,19 @@ describe('renderTool', () => {
     })
 
     expect(renderTool({
+      name: 'bash', arguments: '{"command":"ls -la"}', output: 'total 0', status: 'ok', expanded: true,
+      presentation: {
+        call: { card: 'terminal', title: 'ls -la' },
+        result: { card: 'terminal', output: 'total 0', exitCode: 0 },
+      },
+    })).toMatchObject({ input: ['ls -la'], output: ['total 0'], outputPreview: 'tail' })
+    const rawBash = renderTool({
+      name: 'bash', arguments: '{"command":"pwd"}', output: '/repo', status: 'ok', expanded: true,
+    })
+    expect(rawBash.summary).toBeUndefined()
+    expect(rawBash).toMatchObject({ input: ['{', '  "command": "pwd"', '}'], output: ['/repo'] })
+
+    expect(renderTool({
       name: 'custom-edit', arguments: '{}', output: '', status: 'ok', expanded: true,
       presentation: { result: { card: 'diff', title: 'Updated a.ts', diffs: [{ path: 'a.ts', oldText: 'a', newText: 'b' }] } },
     })).toEqual({

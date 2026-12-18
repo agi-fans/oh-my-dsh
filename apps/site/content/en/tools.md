@@ -47,7 +47,7 @@ Switch presets on a blank session—or a resumed session with no recorded preset
 ## Turning optional tools on or off
 
 Most toggles live directly in `/settings` → **`Plugins`** (no manual file editing required):
-- Toggle **Computer use** under `/settings` → **`Plugins` → `Tools`** on macOS and Windows (off by default; live-mounts raw `cua` inside `run_code` for the `PTC` preset and `cua_run_code` for other presets without restarting, and guides through OS and application permissions).
+- Toggle **Computer use** under `/settings` → **`Plugins` → `Tools`** on macOS and Windows (off by default; live-mounts raw `cua` inside `run_code` for the `PTC` preset and `cua_run_code` for other presets without restarting, guides through OS and application permissions, shows a first-use notice and a 30-second approval countdown that Ctrl+T can pause, and registers the `computer-use` skill).
 - Toggle **Record file changes**, **Session history tools**, **Ralph loop**, **Repeat tool reminder**, **Remote SSH environments (experimental)** (off by default; enables `/env` remote tool execution), **Forge PR/MR integration (experimental)** (off by default; `/pr` and `/mr`), and **Timeline task tree (experimental)** (off by default; `Alt+T` or bare `/timeline`) under Optional features.
 - Only advanced overrides (such as disabling `search` inside `tool-web` while keeping `fetch`, or enabling `interrupt_agent`) require editing `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`.
 

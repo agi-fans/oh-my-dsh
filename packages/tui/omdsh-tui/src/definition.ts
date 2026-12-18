@@ -280,8 +280,8 @@ export interface TuiPrompt {
   dismissLabel?: string
   /** Ctrl+S submits an explicit empty answer for this question. */
   skippable?: boolean
-  /** Local countdown for a claimed Harness wait; editing or Ctrl+T holds the wait. */
-  wait?: { deadline: number; hold(): void }
+  /** Local countdown for a claimed Harness wait or Host deadline; editing or Ctrl+T holds it. `reject` labels Host-enforced expiry. */
+  wait?: { deadline: number; hold(): void; mode?: 'continue' | 'reject' }
   /** Ctrl+C interrupts this operation; returning true keeps the primary Turn running. */
   interrupt?(): boolean | void
   signal?: AbortSignal
