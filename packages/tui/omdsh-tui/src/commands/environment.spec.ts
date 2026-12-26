@@ -10,6 +10,7 @@ import type { TuiPrompt, TuiService } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
 import { createStoredSession } from '../test-support/session.ts'
 import * as commandEnv from './environment.ts'
+import { applyEnvironmentSpec, formatExecHostError, parseEnvSpec } from './environment.ts'
 
 interface HarnessOptions {
   withToolEnv?: boolean
@@ -22,6 +23,7 @@ interface HarnessOptions {
   worktreeLocked?: boolean
   defaultCwd?: string
   missingPaths?: readonly string[]
+  capabilities?: (handle: unknown, options: { signal: AbortSignal; progress?: { stage(s: string): void; log(l: string, m: string): void } }) => Promise<unknown>
 }
 
 async function harness(options: HarnessOptions = {}) {
@@ -108,6 +110,7 @@ async function harness(options: HarnessOptions = {}) {
       list: () => remoteHosts,
       handle: (id: string) => ({ id }),
       define,
+      ...(options.capabilities === undefined ? {} : { capabilities: options.capabilities }),
     } as unknown as ExecHostRegistry)
   }
 
@@ -237,6 +240,133 @@ describe('/env command', () => {
       const text = result?.result.kind === 'success' ? result.result.text : ''
       expect(text).toContain('Workspace directories:')
       expect(text).toContain('`/repo/main`, `/repo/shared`')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('filters remote hosts whose handle collides with localAlias', async () => {
+    const h = await harness({
+      interactive: false,
+      remoteHosts: [
+        { handle: 'local', displayName: 'local-shadow' },
+        { handle: 'ssh-build', displayName: 'build' },
+      ],
+    })
+    try {
+      const result = await h.execute('/env status')
+      const text = result?.result.kind === 'success' ? result.result.text : ''
+      expect(text).not.toContain('local-shadow')
+      expect(text).toContain('ssh-build')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('supports multi-host /env allow and reports model switching in /env status', async () => {
+    const h = await harness({
+      interactive: false,
+      remoteHosts: [
+        { handle: 'ssh-build', displayName: 'build' },
+        { handle: 'ssh-gpu', displayName: 'gpu' },
+      ],
+    })
+    try {
+      const res = await h.execute('/env allow local build:/srv/app')
+      expect(res?.result).toMatchObject({
+        kind: 'success',
+        text: expect.stringContaining('Model switching (list_host / change_host) is enabled'),
+      })
+      expect(h.allowed()).toEqual([
+        { kind: 'local' },
+        { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' },
+      ])
+      // Current host stayed local because local remained in allowedHosts.
+      expect(h.selected()).toEqual({ kind: 'local' })
+
+      const status = await h.execute('/env status')
+      const statusText = status?.result.kind === 'success' ? status.result.text : ''
+      expect(statusText).toContain('enabled (`list_host`, `change_host`)')
+      expect(statusText).toContain('Allowed hosts (2)')
+      expect(statusText).toContain('| `ssh-build` | build | remote | allowed |')
+
+      // Removing local switches active host to the remaining allowed remote host.
+      const remoteOnly = await h.execute('/env allow build:/srv/app gpu:/srv')
+      expect(remoteOnly?.result).toMatchObject({ kind: 'success' })
+      expect(h.allowed()).toEqual([
+        { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' },
+        { kind: 'exec-host', id: 'ssh-gpu', cwd: '/srv' },
+      ])
+      expect(h.selected()).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('manages multi-host allowlists interactively through the @allow toggle flow', async () => {
+    const h = await harness({
+      promptAnswers: ['@allow', 'host:ssh-build', 'dir:/srv/app', '@use', '@apply'],
+    })
+    try {
+      await h.execute('/env')
+      expect(h.allowed()).toEqual([
+        { kind: 'local' },
+        { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' },
+      ])
+      expect(h.notice).toHaveBeenCalledWith(expect.stringContaining('Model switching (list_host / change_host) is enabled'))
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('reports live SSH connection stages and classified bootstrap guidance on failure', async () => {
+    const h = await harness({
+      interactive: true,
+      capabilities: async (_handle, options) => {
+        options.progress?.stage('node')
+        options.progress?.log('info', 'Checking remote node on PATH')
+        await new Promise(resolve => setTimeout(resolve, 160))
+        throw Object.assign(new Error('node not found in PATH'), { code: 'EXEC_HOST_SSH_NODE_NOT_FOUND' })
+      },
+    })
+    let progressPrompt: TuiPrompt | undefined
+    h.prompt.mockImplementation(async (request: TuiPrompt) => {
+      if (request.presentation === 'progress') {
+        progressPrompt = request
+        return await new Promise<string | null>(resolve => {
+          request.signal?.addEventListener('abort', () => resolve(null), { once: true })
+        })
+      }
+      return null
+    })
+    try {
+      const result = await h.execute('/env build /srv/app')
+      expect(progressPrompt?.title).toBe('Connecting to build')
+      expect(progressPrompt?.refreshDocument?.()).toContain('Preparing remote Node.js runtime…')
+      expect(progressPrompt?.refreshDocument?.()).toContain('Checking remote node on PATH')
+      expect(result?.result).toMatchObject({
+        kind: 'error',
+        text: expect.stringContaining('ssh.node'),
+      })
+      const text = result?.result.kind === 'error' ? result.result.text : ''
+      expect(text).toContain('Checking remote node on PATH')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('parses colon specs including Windows paths and formats classified error codes', async () => {
+    expect(parseEnvSpec('build:/srv/app')).toEqual({ hostToken: 'build', path: '/srv/app' })
+    expect(parseEnvSpec('build:C:\\work\\repo')).toEqual({ hostToken: 'build', path: 'C:\\work\\repo' })
+    expect(parseEnvSpec('local')).toEqual({ hostToken: 'local' })
+
+    const t = (source: string, values?: Record<string, string | number>) =>
+      source.replace(/\{(\w+)\}/gu, (_, key: string) => String(values?.[key] ?? ''))
+    const guidance = formatExecHostError(
+      Object.assign(new Error('bwrap unavailable'), { code: 'SANDBOX_UNAVAILABLE' }),
+      'build',
+      t,
+      ['sandbox probe failed'],
+    )
+    expect(guidance).toContain('bwrap')
+    expect(guidance).toContain('/permission')
+    expect(guidance).toContain('sandbox probe failed')
+
+    const h = await harness({ interactive: false })
+    try {
+      const applied = await applyEnvironmentSpec(h.ctx, h.agent, 'build:/srv/app', new AbortController().signal, { interactive: false })
+      expect(applied.host).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' })
+      expect(h.selected()).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' })
     } finally { await h.ctx.fiber.dispose() }
   })
 })

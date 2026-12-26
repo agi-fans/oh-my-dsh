@@ -172,6 +172,12 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       notice: vi.fn(),
       prompt: vi.fn(async (request: TuiPrompt) => {
         prompts.push(request)
+        if (request.presentation === 'progress') {
+          return await new Promise<string | null>(resolve => {
+            if (request.signal?.aborted) { resolve(null); return }
+            request.signal?.addEventListener('abort', () => resolve(null), { once: true })
+          })
+        }
         return request.title === 'Trust SSH host key' ? 'accept' : null
       }),
     } as unknown as TuiService)

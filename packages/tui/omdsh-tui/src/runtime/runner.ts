@@ -17,6 +17,7 @@ import { looksLikeSlashCommand, submissionCommandText } from '../input/image-pas
 import type {} from './session-runtime.ts'
 import type {} from './startup-notices.ts'
 import { composerShellCommand, composerShellShare, runComposerShell } from './composer-shell.ts'
+import { applyEnvironmentSpec } from '../commands/environment.ts'
 
 export const name = 'omdsh-runner'
 export const inject = ['tui', 'omdshSession', 'omdshStartup']
@@ -116,18 +117,48 @@ async function run(ctx: Context, tui: TuiService, cancelled: AbortSignal): Promi
     })
   })
   try {
-    const args = ctx.get('cmdlineArgs')?.get() ?? []
-    if (args[0] === '--resume' && args[1] !== undefined) {
+    const args = [...(ctx.get('cmdlineArgs')?.get() ?? [])]
+    let startupResume: string | undefined
+    let startupEnv: string | undefined
+    let cursor = 0
+    while (cursor < args.length) {
+      if (args[cursor] === '--resume' && args[cursor + 1] !== undefined) {
+        startupResume = args[cursor + 1]
+        cursor += 2
+      } else if (args[cursor] === '--env' && args[cursor + 1] !== undefined) {
+        startupEnv = args[cursor + 1]
+        cursor += 2
+      } else {
+        break
+      }
+    }
+    const initialPrompt = args.slice(cursor)
+    let startupReady = true
+    if (startupResume !== undefined) {
       operation = new AbortController()
       try {
-        await controller.execute(`/resume ${args[1]}`, operation.signal)
+        await controller.execute(`/resume ${startupResume}`, operation.signal)
       } catch (error: unknown) {
+        startupReady = false
         if (!operation.signal.aborted) tui.notice(error instanceof Error ? error.message : String(error), { level: 'error' })
       } finally {
         operation = undefined
-        }
-    } else if (args.length > 0) {
-      await controller.send(args.join(' '))
+      }
+    }
+    if (startupReady && startupEnv !== undefined && controller.agent !== undefined) {
+      operation = new AbortController()
+      try {
+        const applied = await applyEnvironmentSpec(ctx, controller.agent, startupEnv, operation.signal, { interactive: tui.interactive === true })
+        tui.notice(applied.message)
+      } catch (error: unknown) {
+        startupReady = false
+        if (!operation.signal.aborted) tui.notice(error instanceof Error ? error.message : String(error), { level: 'error' })
+      } finally {
+        operation = undefined
+      }
+    }
+    if (startupReady && initialPrompt.length > 0) {
+      await controller.send(initialPrompt.join(' '))
     }
     for (;;) {
       const submission = await tui.readInput(cancelled)

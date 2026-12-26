@@ -4,8 +4,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import type {
+  ExecHostCapabilities,
   ExecHostConfirmation,
   ExecHostContext,
+  ExecHostOpenLogLevel,
+  ExecHostOpenStage,
   ExecHostRegistry,
   ExecHostRunner,
 } from '@deepseek-ai/dsh-exec-host'
@@ -21,19 +24,44 @@ export const inject = ['commands', 'tui', 'omdshSession']
 
 type TranslateFn = (source: string, values?: Record<string, string | number>) => string
 
-interface EnvHost {
+export interface EnvHost {
   readonly handle: string
   readonly displayName: string
   readonly local: boolean
 }
 
-function availableHosts(ctx: Context): readonly EnvHost[] {
-  const remote = (ctx.get('execHosts')?.list() ?? []).map(host => ({
-    handle: String(host.handle),
-    displayName: host.displayName,
-    local: false,
-  }))
-  return [{ handle: 'local', displayName: 'Local machine', local: true }, ...remote]
+const PROGRESS_SURFACE_DELAY_MS = 120
+const MAX_PROGRESS_LOG_LINES = 8
+
+const STAGE_LABELS: Readonly<Record<ExecHostOpenStage, string>> = {
+  connect: 'Connecting over SSH…',
+  platform: 'Checking remote platform…',
+  node: 'Preparing remote Node.js runtime…',
+  daemon: 'Preparing remote execution daemon…',
+  ripgrep: 'Preparing remote ripgrep…',
+  start: 'Starting remote daemon…',
+}
+
+function availableHosts(ctx: Context, policy?: ExecHostPolicyService): readonly EnvHost[] {
+  const localAlias = policy?.localAlias ?? 'local'
+  const remote = (ctx.get('execHosts')?.list() ?? [])
+    .filter(host => String(host.handle) !== localAlias)
+    .map(host => ({
+      handle: String(host.handle),
+      displayName: host.displayName,
+      local: false,
+    }))
+  return [{ handle: localAlias, displayName: 'Local machine', local: true }, ...remote]
+}
+
+function sameAllowedHost(left: AllowedHost, right: AllowedHost): boolean {
+  if (left.kind === 'local' && right.kind === 'local') return true
+  if (left.kind === 'exec-host' && right.kind === 'exec-host') return left.id === right.id
+  return false
+}
+
+function allowedHostKey(host: AllowedHost): string {
+  return host.kind === 'local' ? '@local' : `host:${host.id}`
 }
 
 async function commitHostSelection(
@@ -46,6 +74,34 @@ async function commitHostSelection(
   policy.setAllowedHosts(agent.session, [target])
   try {
     await policy.setCurrentHost(agent, target, signal)
+  } catch (error) {
+    try {
+      policy.setAllowedHosts(agent.session, previous)
+    } catch {
+      // Preserve the original failure when restoring the previous list fails.
+    }
+    throw error
+  }
+}
+
+async function commitAllowedHosts(
+  policy: ExecHostPolicyService,
+  agent: Agent,
+  nextAllowed: readonly AllowedHost[],
+  signal?: AbortSignal,
+): Promise<AllowedHost> {
+  if (nextAllowed.length === 0) throw new Error('At least one execution host must remain allowed.')
+  const previous = policy.allowedHosts(agent.session)
+  const current = policy.currentHost(agent.session)
+  const matchedCurrent = nextAllowed.find(entry => sameAllowedHost(entry, current))
+  const nextCurrent = matchedCurrent ?? nextAllowed[0]!
+  const needsSwitch = matchedCurrent === undefined
+    || (current.kind === 'exec-host' && nextCurrent.kind === 'exec-host' && current.cwd !== nextCurrent.cwd)
+  policy.setAllowedHosts(agent.session, nextAllowed)
+  if (!needsSwitch) return nextCurrent
+  try {
+    await policy.setCurrentHost(agent, nextCurrent, signal)
+    return nextCurrent
   } catch (error) {
     try {
       policy.setAllowedHosts(agent.session, previous)
@@ -124,12 +180,165 @@ function directoryProbeRunner(environments: ExecHostRegistry): ExecHostRunner<Pr
 }
 
 function translator(ctx: Context): TranslateFn {
-  const language = resolveUiLanguage(ctx.tui.prefs?.()?.uiLanguage)
+  const language = resolveUiLanguage(ctx.get('tui')?.prefs?.()?.uiLanguage)
   return (source, values) => uiText(language, source, values)
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  const seen = new Set<unknown>()
+  for (let current: unknown = error; current !== null && typeof current === 'object' && !seen.has(current); current = (current as { cause?: unknown }).cause) {
+    seen.add(current)
+    const code = (current as { code?: unknown }).code
+    if (typeof code === 'string' && code !== '') return code
+  }
+  return undefined
+}
+
+/** Map known SSH/bootstrap error codes to actionable recovery guidance while preserving technical detail. */
+export function formatExecHostError(
+  error: unknown,
+  hostName: string,
+  t: TranslateFn,
+  logs: readonly string[] = [],
+): string {
+  const raw = errorMessage(error)
+  const code = errorCodeOf(error)
+  let guidance: string | undefined
+  switch (code) {
+    case 'EXEC_HOST_UNREACHABLE':
+      guidance = t('Could not reach SSH host {host}. Verify your network, ~/.ssh/config entry, and that `ssh {host}` connects.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_NODE_NOT_FOUND':
+      guidance = t('No compatible Node.js was found on the non-interactive SSH PATH of {host}. Install Node.js 24.22.3+ / 26.13.1+ there or set `ssh.node` on `exec-host-ssh-config` in /settings.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_NODE_UNSUPPORTED':
+      guidance = t('The Node.js binary on {host} does not meet the daemon version requirement. Upgrade it or set `ssh.node` on `exec-host-ssh-config` in /settings.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED':
+      guidance = t('Automatic Node.js setup failed on {host}. Check remote download access, or configure `ssh.node` / `ssh.bootstrap.node.file` on `exec-host-ssh-config` in /settings.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_DEPENDENCY_MISSING':
+      guidance = t('A remote prerequisite required for automatic setup (such as curl, tar, or sha256sum/shasum) is missing on {host}. Install it or configure `ssh.node` and `ssh.daemonPath`.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_HOST_KEY_UNTRUSTED':
+      guidance = t('The SSH host key for {host} is not trusted yet. Connect once with `ssh {host}` or pin its SHA256 fingerprint in `ssh.hostKeys`.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_DAEMON_INCOMPATIBLE':
+    case 'EXEC_HOST_DAEMON_UPGRADE_REQUIRED':
+    case 'EXEC_HOST_PROTOCOL_UNSUPPORTED':
+      guidance = t('The remote execution daemon on {host} is incompatible with this Harness version. Upgrade or remove the stale daemon under `~/.cache/dsh/daemon/` and reconnect.', { host: hostName })
+      break
+    case 'EXEC_HOST_SSH_BOOTSTRAP_FAILED':
+      guidance = t('Remote daemon bootstrap failed on {host}. Check remote permissions, disk space, and SSH connectivity.', { host: hostName })
+      break
+    case 'SANDBOX_UNAVAILABLE':
+      guidance = t('No supported sandbox runner (such as bwrap) is available on {host}. Install bwrap there or switch permission mode to Full access via /permission.', { host: hostName })
+      break
+    default:
+      break
+  }
+  const tail = logs.slice(-4)
+  const parts = [
+    guidance,
+    guidance === undefined ? raw : `${t('Details')}: ${raw}`,
+    ...(tail.length === 0 ? [] : [`${t('Connection log')}:\n${tail.map(line => `- ${line}`).join('\n')}`]),
+  ].filter((part): part is string => part !== undefined && part !== '')
+  return parts.join('\n')
+}
+
+interface ConnectOutcome {
+  readonly capabilities?: ExecHostCapabilities
+  readonly untrusted?: boolean
+  readonly logs: readonly string[]
+}
+
+/**
+ * Open or reuse an SSH execution host connection with delayed live stage/log progress.
+ * Fast connections never flash a progress modal; unknown host keys fall through to
+ * `confirmHostKey` without competing prompts.
+ */
+async function connectWithProgress(
+  ctx: Context,
+  environments: ExecHostRegistry,
+  host: EnvHost,
+  signal: AbortSignal,
+  t: TranslateFn,
+  interactive: boolean,
+): Promise<ConnectOutcome> {
+  if (typeof environments.capabilities !== 'function') return { logs: [] }
+  const logs: string[] = []
+  let currentStage: ExecHostOpenStage | undefined
+  const cancel = new AbortController()
+  const finished = new AbortController()
+  const combined = AbortSignal.any([signal, cancel.signal])
+  const tui = ctx.get('tui')
+  let promptDone: Promise<unknown> | undefined
+
+  const renderProgressDetail = (): string => {
+    const stageText = currentStage === undefined
+      ? t('Opening SSH connection…')
+      : t(STAGE_LABELS[currentStage])
+    if (logs.length === 0) return stageText
+    return [stageText, '', ...logs.slice(-MAX_PROGRESS_LOG_LINES)].join('\n')
+  }
+
+  const timer = interactive && tui !== undefined && tui.interactive === true
+    ? setTimeout(() => {
+      if (finished.signal.aborted || combined.aborted) return
+      promptDone = tui.prompt({
+        title: t('Connecting to {host}', { host: host.displayName }),
+        question: t('Preparing remote SSH execution environment'),
+        detail: renderProgressDetail(),
+        refreshDocument: renderProgressDetail,
+        presentation: 'progress',
+        options: [{ label: t('Cancel'), value: 'cancel' }],
+        allowCustom: false,
+        notify: false,
+        signal: AbortSignal.any([signal, finished.signal]),
+        interrupt: () => { cancel.abort(new Error('SSH connection cancelled.')); return true },
+        onSuperseded: () => { cancel.abort(new Error('SSH connection cancelled.')) },
+      }).then(() => {
+        if (!finished.signal.aborted) cancel.abort(new Error('SSH connection cancelled.'))
+      }, () => {
+        if (!finished.signal.aborted) cancel.abort(new Error('SSH connection cancelled.'))
+      })
+    }, PROGRESS_SURFACE_DELAY_MS)
+    : undefined
+
+  try {
+    const capabilities = await environments.capabilities(environments.handle(host.handle), {
+      signal: combined,
+      progress: {
+        stage: (stage: ExecHostOpenStage) => { currentStage = stage },
+        log: (level: ExecHostOpenLogLevel, message: string) => {
+          const line = level === 'info' ? message : `${level}: ${message}`
+          logs.push(line)
+          if (logs.length > 50) logs.shift()
+        },
+      },
+    })
+    return { capabilities, logs }
+  } catch (error) {
+    if (interactive && errorCodeOf(error) === 'EXEC_HOST_SSH_HOST_KEY_UNTRUSTED' && !combined.aborted) {
+      return { untrusted: true, logs }
+    }
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { __omdshLogs: logs })
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+    finished.abort()
+    await promptDone
+  }
+}
+
+function logsOf(error: unknown): readonly string[] {
+  if (error !== null && typeof error === 'object' && Array.isArray((error as { __omdshLogs?: unknown }).__omdshLogs)) {
+    return (error as { __omdshLogs: readonly string[] }).__omdshLogs
+  }
+  return []
 }
 
 /** Prompt the human to verify an unknown SSH server host key fingerprint before connecting. */
@@ -138,7 +347,8 @@ async function confirmHostKey(
   question: ExecHostConfirmation,
   signal: AbortSignal,
 ): Promise<boolean> {
-  if (ctx.tui.interactive !== true) return false
+  const tui = ctx.get('tui')
+  if (tui === undefined || tui.interactive !== true) return false
   const t = translator(ctx)
   const keys = question.keys.map(entry => `- ${entry.type}: ${entry.fingerprint}`).join('\n')
   const detail = [
@@ -146,7 +356,7 @@ async function confirmHostKey(
     keys,
     t('Confirm the SHA256 fingerprint on the remote machine. Accepting writes only to the DSH known_hosts file and keeps ~/.ssh/known_hosts untouched.'),
   ].filter(Boolean).join('\n')
-  return confirmPrompt(request => ctx.tui.prompt(request), {
+  return confirmPrompt(request => tui.prompt(request), {
     localize: ['title', 'options', 'actions'],
     title: 'Trust SSH host key',
     question: t('Trust the SSH host key for {hostname}?', { hostname: question.hostname }),
@@ -156,6 +366,25 @@ async function confirmHostKey(
     cancelLabel: 'Cancel',
     signal,
   })
+}
+
+/** Split `<host>` or `<host>:<path>` while preserving exact host names and Windows drive paths. */
+export function parseEnvSpec(
+  spec: string,
+  hosts: readonly Pick<EnvHost, 'handle' | 'displayName' | 'local'>[] = [],
+): { hostToken: string; path?: string } {
+  const trimmed = spec.trim()
+  if (trimmed === '') return { hostToken: '' }
+  if (hosts.some(host => host.handle === trimmed || host.displayName === trimmed || (host.local && trimmed.toLowerCase() === 'local'))) {
+    return { hostToken: trimmed }
+  }
+  const colon = trimmed.indexOf(':')
+  if (colon > 0) {
+    const hostToken = trimmed.slice(0, colon).trim()
+    const path = trimmed.slice(colon + 1).trim()
+    return path === '' ? { hostToken } : { hostToken, path }
+  }
+  return { hostToken: trimmed }
 }
 
 function resolveRequestedHost(
@@ -177,8 +406,16 @@ function resolveRequestedHost(
       handles: byDisplay.map(entry => entry.handle).join(', '),
     }))
   }
-  const available = hosts.map(host => host.local ? 'local' : `${host.displayName} (${host.handle})`).join(', ')
+  const available = hosts.map(host => host.local ? host.handle : `${host.displayName} (${host.handle})`).join(', ')
   throw new Error(t('Unknown host "{host}". Discovered hosts: {available}.', { host: token, available }))
+}
+
+function formatAllowedHostEntry(host: AllowedHost, hosts: readonly EnvHost[]): string {
+  if (host.kind === 'local') return '`local` (Local machine)'
+  const info = hosts.find(entry => !entry.local && entry.handle === host.id)
+  return info === undefined
+    ? `\`${host.id}\` (\`${host.cwd}\`)`
+    : `\`${info.displayName}\` (\`${host.id}\`: \`${host.cwd}\`)`
 }
 
 function formatStatusMarkdown(
@@ -188,23 +425,83 @@ function formatStatusMarkdown(
 ): string {
   const current = policy.currentHost(agent.session)
   const selected = current.kind === 'exec-host' ? current : undefined
+  const allowed = policy.allowedHosts(agent.session)
+  const canSwitch = policy.canSwitchHosts(agent.session)
   const localCwd = currentWorkingDirectory(ctx, agent.session)
   const dirs = workspaceDirectories(ctx, agent.session)
-  const hosts = availableHosts(ctx)
+  const hosts = availableHosts(ctx, policy)
   const activeHost = selected === undefined ? undefined : hosts.find(host => host.handle === selected.id)
+  const hostState = (host: EnvHost): string => {
+    const isActive = host.local ? selected === undefined : selected?.id === host.handle
+    if (isActive) return 'active'
+    const isAllowed = allowed.some(entry => host.local ? entry.kind === 'local' : entry.kind === 'exec-host' && entry.id === host.handle)
+    return isAllowed ? 'allowed' : '—'
+  }
   const lines = [
     '## Execution environment',
     '',
-    `- **Active host:** ${selected === undefined ? 'local (Local machine)' : `\`${activeHost?.displayName ?? selected.id}\` (\`${selected.id}\`)`}`,
+    `- **Active host:** ${selected === undefined ? `${policy.localAlias} (Local machine)` : `\`${activeHost?.displayName ?? selected.id}\` (\`${selected.id}\`)`}`,
     `- **Tool directory:** \`${selected === undefined ? localCwd : selected.cwd}\``,
+    `- **Model host switching:** ${canSwitch ? 'enabled (`list_host`, `change_host`)' : 'disabled (single host)'}`,
+    `- **Allowed hosts (${allowed.length}):** ${allowed.map(entry => formatAllowedHostEntry(entry, hosts)).join(', ')}`,
     `- **Local workspace:** \`${localCwd}\``,
     ...(dirs.length > 1 ? [`- **Workspace directories:** ${dirs.map(dir => `\`${dir}\``).join(', ')}`] : []),
     '',
-    '| Handle | Name | Location |',
-    '|---|---|---|',
-    ...hosts.map(host => `| \`${host.handle}\` | ${host.displayName} | ${host.local ? 'local' : 'remote'} |`),
+    '| Handle | Name | Location | Status |',
+    '|---|---|---|---|',
+    ...hosts.map(host => `| \`${host.handle}\` | ${host.displayName} | ${host.local ? 'local' : 'remote'} | ${hostState(host)} |`),
   ]
   return lines.join('\n')
+}
+
+async function resolveRemoteDirectoryTarget(
+  ctx: Context,
+  policy: ExecHostPolicyService,
+  agent: Agent,
+  host: EnvHost,
+  requestedPath: string | undefined,
+  signal: AbortSignal,
+  t: TranslateFn,
+  interactive: boolean,
+): Promise<string> {
+  const environments = ctx.get('execHosts')
+  if (environments === undefined) {
+    if (requestedPath === undefined) {
+      throw new Error(t('Usage: /env [host [path]|local|allow ...|status]'))
+    }
+    return requestedPath
+  }
+  let logs: readonly string[] = []
+  let capabilities: ExecHostCapabilities | undefined
+  try {
+    const opened = await connectWithProgress(ctx, environments, host, signal, t, interactive)
+    capabilities = opened.capabilities
+    logs = opened.logs
+    const current = policy.currentHost(agent.session)
+    const allowedMatch = policy.allowedHosts(agent.session).find(entry => entry.kind === 'exec-host' && entry.id === host.handle)
+    const fallbackBase = current.kind === 'exec-host' && current.id === host.handle
+      ? current.cwd
+      : allowedMatch?.kind === 'exec-host'
+        ? allowedMatch.cwd
+        : capabilities?.home ?? null
+    const runner = directoryProbeRunner(environments)
+    const probed = await runner(
+      environments.handle(host.handle),
+      { base: fallbackBase, path: requestedPath ?? null },
+      { signal, ...(interactive ? { confirm: question => confirmHostKey(ctx, question, signal) } : {}) },
+    )
+    if (probed.kind !== 'directory') {
+      throw new Error(t('Remote path is not a directory: {path}', { path: probed.path }))
+    }
+    return probed.path
+  } catch (error) {
+    if (signal.aborted) throw error
+    const combinedLogs = logs.length > 0 ? logs : logsOf(error)
+    if (errorCodeOf(error) !== undefined || combinedLogs.length > 0) {
+      throw new Error(formatExecHostError(error, host.displayName, t, combinedLogs), { cause: error })
+    }
+    throw error
+  }
 }
 
 async function applyLocalEnvironment(
@@ -226,57 +523,135 @@ async function applyRemoteEnvironment(
   requestedPath: string | undefined,
   signal: AbortSignal,
   t: TranslateFn,
-): Promise<string> {
-  let targetPath = requestedPath
-  const environments = ctx.get('execHosts')
-  if (environments !== undefined) {
-    const current = policy.currentHost(agent.session)
-    const runner = directoryProbeRunner(environments)
-    const probed = await runner(
-      environments.handle(host.handle),
-      { base: current.kind === 'exec-host' && current.id === host.handle ? current.cwd : null, path: requestedPath ?? null },
-      { signal, confirm: question => confirmHostKey(ctx, question, signal) },
-    )
-    if (probed.kind !== 'directory') {
-      throw new Error(t('Remote path is not a directory: {path}', { path: probed.path }))
-    }
-    targetPath = probed.path
-  }
-  if (targetPath === undefined) {
-    throw new Error(t('Usage: /env [host [path]|local|status]'))
-  }
+  interactive: boolean,
+): Promise<{ cwd: string; message: string }> {
+  const targetPath = await resolveRemoteDirectoryTarget(ctx, policy, agent, host, requestedPath, signal, t, interactive)
   await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: targetPath }, signal)
-  return t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
-    host: host.displayName,
+  return {
     cwd: targetPath,
-  })
+    message: t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
+      host: host.displayName,
+      cwd: targetPath,
+    }),
+  }
+}
+
+/**
+ * Apply one CLI or command environment spec (`local`, `<host>`, or `<host>:<path>`)
+ * to an active Agent. Shared by interactive `/env`, startup `--env`, and `omdsh exec --env`.
+ */
+export async function applyEnvironmentSpec(
+  ctx: Context,
+  agent: Agent,
+  spec: string,
+  signal: AbortSignal,
+  options: { interactive?: boolean } = {},
+): Promise<{ host: AllowedHost; displayName: string; message: string }> {
+  const t = translator(ctx)
+  const policy = ctx.get('execHostPolicy')
+  if (policy === undefined) {
+    throw new Error(t('Remote SSH environments are not enabled. Turn on "Remote SSH environments (experimental)" under /settings → Plugins → Optional features and restart or reload.'))
+  }
+  const hosts = availableHosts(ctx, policy)
+  const { hostToken, path } = parseEnvSpec(spec, hosts)
+  if (hostToken === '') throw new Error(t('Usage: /env [host [path]|local|allow ...|status]'))
+  const matched = resolveRequestedHost(hosts, hostToken, t)
+  if (matched.local) {
+    if (path !== undefined && path !== '') throw new Error(t('Usage: /env [host [path]|local|allow ...|status]'))
+    const message = await applyLocalEnvironment(ctx, policy, agent, signal, t)
+    return { host: { kind: 'local' }, displayName: matched.displayName, message }
+  }
+  const interactive = options.interactive ?? (ctx.get('tui')?.interactive === true)
+  const applied = await applyRemoteEnvironment(ctx, policy, agent, matched, path, signal, t, interactive)
+  return {
+    host: { kind: 'exec-host', id: matched.handle, cwd: applied.cwd },
+    displayName: matched.displayName,
+    message: applied.message,
+  }
+}
+
+async function applyAllowSpecs(
+  ctx: Context,
+  policy: ExecHostPolicyService,
+  agent: Agent,
+  rawSpecs: string,
+  signal: AbortSignal,
+  t: TranslateFn,
+  interactive: boolean,
+): Promise<string> {
+  const tokens = rawSpecs.trim().split(/\s+/u).filter(Boolean)
+  if (tokens.length === 0) {
+    throw new Error(t('Usage: /env allow <host[:path]> [host[:path] ...]'))
+  }
+  const hosts = availableHosts(ctx, policy)
+  const byKey = new Map<string, AllowedHost>()
+  for (const token of tokens) {
+    const { hostToken, path } = parseEnvSpec(token, hosts)
+    const matched = resolveRequestedHost(hosts, hostToken, t)
+    if (matched.local) {
+      if (path !== undefined && path !== '') throw new Error(t('Usage: /env allow <host[:path]> [host[:path] ...]'))
+      byKey.set('@local', { kind: 'local' })
+      continue
+    }
+    const existing = policy.allowedHosts(agent.session).find(entry => entry.kind === 'exec-host' && entry.id === matched.handle)
+    const cwd = path === undefined && existing?.kind === 'exec-host'
+      ? existing.cwd
+      : await resolveRemoteDirectoryTarget(ctx, policy, agent, matched, path, signal, t, interactive)
+    byKey.set(`host:${matched.handle}`, { kind: 'exec-host', id: matched.handle, cwd })
+  }
+  const nextAllowed = [...byKey.values()]
+  const active = await commitAllowedHosts(policy, agent, nextAllowed, signal)
+  const list = nextAllowed.map(entry => formatAllowedHostEntry(entry, hosts)).join(', ')
+  const activeLabel = formatAllowedHostEntry(active, hosts)
+  return nextAllowed.length > 1
+    ? t('Allowed hosts updated ({count}): {hosts}. Active: {active}. Model switching (list_host / change_host) is enabled.', {
+      count: nextAllowed.length,
+      hosts: list,
+      active: activeLabel,
+    })
+    : t('Allowed hosts updated (1): {hosts}. Model host switching is disabled.', { hosts: list })
 }
 
 async function browseRemoteDirectory(
   ctx: Context,
-  policy: ExecHostPolicyService,
   environments: ExecHostRegistry,
-  agent: Agent,
   host: EnvHost,
   initialBase: string | null,
   signal: AbortSignal,
   t: TranslateFn,
-): Promise<{ ok: true; message: string } | { ok: false; back: boolean; error?: string }> {
+  actionLabel?: string,
+): Promise<{ ok: true; path: string } | { ok: false; back: boolean; error?: string }> {
   let base: string | null = initialBase
   let path: string | null = null
   let diagnostic = ''
+  let connected = false
   const runner = directoryProbeRunner(environments)
   while (!signal.aborted) {
     let probed: ProbeResult
+    let logs: readonly string[] = []
     try {
+      if (!connected) {
+        const opened = await connectWithProgress(ctx, environments, host, signal, t, true)
+        logs = opened.logs
+        if (opened.capabilities !== undefined && base === null) base = opened.capabilities.home
+        connected = !opened.untrusted
+      }
       probed = await runner(
         environments.handle(host.handle),
         { base, path },
         { signal, confirm: question => confirmHostKey(ctx, question, signal) },
       )
+      connected = true
     } catch (error) {
       if (signal.aborted) return { ok: false, back: false }
-      return { ok: false, back: true, error: errorMessage(error) }
+      const combinedLogs = logs.length > 0 ? logs : logsOf(error)
+      return {
+        ok: false,
+        back: true,
+        error: errorCodeOf(error) !== undefined || combinedLogs.length > 0
+          ? formatExecHostError(error, host.displayName, t, combinedLogs)
+          : errorMessage(error),
+      }
     }
     if (probed.kind !== 'directory') {
       diagnostic = t('Remote path is not a directory: {path}', { path: probed.path })
@@ -299,7 +674,7 @@ async function browseRemoteDirectory(
       filterable: true,
       initialValue: '@use',
       options: [
-        { label: t('Use this directory'), value: '@use', description: probed.path },
+        { label: actionLabel ?? t('Use this directory'), value: '@use', description: probed.path },
         { label: t('Enter path…'), value: '@input', description: t('Type an absolute or relative path on {host}', { host: host.displayName }) },
         ...(probed.parent === null ? [] : [{ label: '..', value: '@parent', description: probed.parent }]),
         ...probed.entries.map(entry => ({ label: `${entry.name}/`, value: `dir:${entry.path}`, description: entry.path })),
@@ -310,18 +685,7 @@ async function browseRemoteDirectory(
     }))
     if (signal.aborted || answer === null || answer === '@cancel') return { ok: false, back: false }
     if (answer === '@back') return { ok: false, back: true }
-    if (answer === '@use') {
-      try {
-        await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: probed.path }, signal)
-        const message = t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
-          host: host.displayName,
-          cwd: probed.path,
-        })
-        return { ok: true, message }
-      } catch (error) {
-        return { ok: false, back: true, error: errorMessage(error) }
-      }
-    }
+    if (answer === '@use') return { ok: true, path: probed.path }
     if (answer === '@parent' && probed.parent !== null) {
       base = probed.parent
       path = null
@@ -353,6 +717,136 @@ async function browseRemoteDirectory(
   return { ok: false, back: false }
 }
 
+async function pickRemoteDirectory(
+  ctx: Context,
+  host: EnvHost,
+  initialBase: string | null,
+  signal: AbortSignal,
+  t: TranslateFn,
+  actionLabel?: string,
+): Promise<{ ok: true; path: string } | { ok: false; back: boolean; error?: string }> {
+  const environments = ctx.get('execHosts')
+  if (environments === undefined) {
+    const typed = await ctx.tui.prompt(askPrompt({
+      localize: ['actions'],
+      title: host.displayName,
+      question: t('Enter a directory path on {host}', { host: host.displayName }),
+      detail: t('Directory path on remote host'),
+      initialInput: initialBase ?? '/',
+      signal,
+    }))
+    if (signal.aborted) return { ok: false, back: false }
+    if (typed === null || typed.trim() === '') return { ok: false, back: true }
+    return { ok: true, path: typed.trim() }
+  }
+  return browseRemoteDirectory(ctx, environments, host, initialBase, signal, t, actionLabel)
+}
+
+async function interactiveManageAllowedHosts(
+  ctx: Context,
+  policy: ExecHostPolicyService,
+  agent: Agent,
+  signal: AbortSignal,
+  t: TranslateFn,
+): Promise<{ applied: boolean; message?: string }> {
+  const draft = new Map<string, AllowedHost>()
+  for (const entry of policy.allowedHosts(agent.session)) {
+    draft.set(allowedHostKey(entry), entry)
+  }
+  let diagnostic = ''
+  while (!signal.aborted) {
+    const hosts = availableHosts(ctx, policy)
+    const count = draft.size
+    const hint = count > 1
+      ? t('{count} hosts selected. Saving enables model switching (list_host / change_host).', { count })
+      : t('Select 2 or more hosts to let the model switch between them via list_host and change_host.')
+    const choice = await ctx.tui.prompt(choosePrompt({
+      localize: ['actions'],
+      title: t('Allowed execution hosts'),
+      question: t('Toggle which hosts this session may run tools on'),
+      detail: [diagnostic, hint].filter(Boolean).join('\n'),
+      initialValue: '@apply',
+      options: [
+        ...hosts.map(host => {
+          const key = host.local ? '@local' : `host:${host.handle}`
+          const selected = draft.get(key)
+          const mark = selected === undefined ? '[ ]' : '[✓]'
+          const description = host.local
+            ? currentWorkingDirectory(ctx, agent.session)
+            : selected?.kind === 'exec-host'
+              ? selected.cwd
+              : host.handle !== host.displayName ? host.handle : undefined
+          return {
+            label: `${mark} ${host.local ? t('Local machine') : host.displayName}`,
+            value: key,
+            ...(description === undefined ? {} : { description }),
+            ...(selected === undefined ? {} : { badge: { label: 'allowed', tone: 'muted' as const } }),
+          }
+        }),
+        {
+          label: t('Apply allowed hosts ({count})', { count }),
+          value: '@apply',
+          description: count > 1 ? t('Enables list_host and change_host for this session') : t('Single host (model switching disabled)'),
+        },
+        { label: t('Back to hosts'), value: '@back' },
+      ],
+      signal,
+    }))
+    if (signal.aborted || choice === null || choice === '@back') return { applied: false }
+    if (choice === '@apply') {
+      if (draft.size === 0) {
+        diagnostic = t('Select at least one host before applying.')
+        continue
+      }
+      try {
+        const nextAllowed = [...draft.values()]
+        const active = await commitAllowedHosts(policy, agent, nextAllowed, signal)
+        const list = nextAllowed.map(entry => formatAllowedHostEntry(entry, hosts)).join(', ')
+        const activeLabel = formatAllowedHostEntry(active, hosts)
+        const message = nextAllowed.length > 1
+          ? t('Allowed hosts updated ({count}): {hosts}. Active: {active}. Model switching (list_host / change_host) is enabled.', {
+            count: nextAllowed.length,
+            hosts: list,
+            active: activeLabel,
+          })
+          : t('Allowed hosts updated (1): {hosts}. Model host switching is disabled.', { hosts: list })
+        return { applied: true, message }
+      } catch (error) {
+        diagnostic = errorMessage(error)
+        continue
+      }
+    }
+    if (choice === '@local') {
+      if (draft.has('@local')) draft.delete('@local')
+      else draft.set('@local', { kind: 'local' })
+      diagnostic = ''
+      continue
+    }
+    if (choice.startsWith('host:')) {
+      if (draft.has(choice)) {
+        draft.delete(choice)
+        diagnostic = ''
+        continue
+      }
+      const handle = choice.slice('host:'.length)
+      const host = hosts.find(candidate => !candidate.local && candidate.handle === handle)
+      if (host === undefined) continue
+      const current = policy.currentHost(agent.session)
+      const initialBase = current.kind === 'exec-host' && current.id === host.handle ? current.cwd : null
+      const picked = await pickRemoteDirectory(ctx, host, initialBase, signal, t, t('Allow this directory'))
+      if (picked.ok) {
+        draft.set(choice, { kind: 'exec-host', id: host.handle, cwd: picked.path })
+        diagnostic = ''
+      } else if (!picked.back) {
+        return { applied: false }
+      } else {
+        diagnostic = picked.error ?? ''
+      }
+    }
+  }
+  return { applied: false }
+}
+
 async function interactiveSwitch(
   ctx: Context,
   policy: ExecHostPolicyService,
@@ -363,8 +857,10 @@ async function interactiveSwitch(
   const agent = invocation.agent
   let diagnostic = ''
   while (!signal.aborted) {
-    const hosts = availableHosts(ctx)
+    const hosts = availableHosts(ctx, policy)
     const active = policy.currentHost(agent.session)
+    const allowed = policy.allowedHosts(agent.session)
+    const canSwitch = policy.canSwitchHosts(agent.session)
     const current = active.kind === 'exec-host' ? active : undefined
     const localCwd = currentWorkingDirectory(ctx, agent.session)
     const hasRemote = hosts.some(host => !host.local)
@@ -381,21 +877,43 @@ async function interactiveSwitch(
       options: [
         ...hosts.map(host => {
           const isActive = host.local ? current === undefined : current?.id === host.handle
+          const allowedEntry = allowed.find(entry => host.local ? entry.kind === 'local' : entry.kind === 'exec-host' && entry.id === host.handle)
+          const remoteCwd = current?.id === host.handle ? current.cwd : allowedEntry?.kind === 'exec-host' ? allowedEntry.cwd : ''
           const description = host.local
             ? localCwd
-            : [host.handle !== host.displayName ? host.handle : '', current?.id === host.handle ? current.cwd : ''].filter(Boolean).join(' · ')
+            : [host.handle !== host.displayName ? host.handle : '', remoteCwd].filter(Boolean).join(' · ')
+          const badge = isActive
+            ? { label: 'current', tone: 'muted' as const }
+            : canSwitch && allowedEntry !== undefined
+              ? { label: 'allowed', tone: 'muted' as const }
+              : undefined
           return {
             label: host.local ? t('Local machine') : host.displayName,
             value: host.local ? '@local' : `host:${host.handle}`,
             ...(description === '' ? {} : { description }),
-            ...(isActive ? { badge: { label: 'current', tone: 'muted' as const } } : {}),
+            ...(badge === undefined ? {} : { badge }),
           }
         }),
+        ...(hasRemote ? [{
+          label: t('Manage allowed hosts (model switching)…'),
+          value: '@allow',
+          description: canSwitch
+            ? t('{count} hosts allowed · list_host / change_host enabled', { count: allowed.length })
+            : t('Single host · allow multiple hosts so the model can switch'),
+        }] : []),
         { label: t('Cancel'), value: '@cancel' },
       ],
       signal,
     }))
     if (signal.aborted || choice === null || choice === '@cancel') return { kind: 'success' }
+    if (choice === '@allow') {
+      const result = await interactiveManageAllowedHosts(ctx, policy, agent, signal, t)
+      if (result.applied && result.message !== undefined) {
+        ctx.tui.notice(result.message)
+        return { kind: 'success' }
+      }
+      continue
+    }
     if (choice === '@local') {
       try {
         const message = await applyLocalEnvironment(ctx, policy, agent, signal, t)
@@ -410,44 +928,25 @@ async function interactiveSwitch(
     const handle = choice.slice('host:'.length)
     const host = hosts.find(candidate => !candidate.local && candidate.handle === handle)
     if (host === undefined) continue
-    const environments = ctx.get('execHosts')
-    if (environments === undefined) {
-      const typed = await ctx.tui.prompt(askPrompt({
-        localize: ['actions'],
-        title: host.displayName,
-        question: t('Enter a directory path on {host}', { host: host.displayName }),
-        detail: t('Directory path on remote host'),
-        initialInput: current?.id === host.handle ? current.cwd : '/',
-        signal,
-      }))
-      if (signal.aborted) return { kind: 'success' }
-      if (typed === null || typed.trim() === '') continue
-      try {
-        const target = typed.trim()
-        await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: target }, signal)
-        ctx.tui.notice(t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
-          host: host.displayName,
-          cwd: target,
-        }))
-        return { kind: 'success' }
-      } catch (error) {
-        diagnostic = errorMessage(error)
-        continue
-      }
-    }
-    const outcome = await browseRemoteDirectory(
+    const outcome = await pickRemoteDirectory(
       ctx,
-      policy,
-      environments,
-      agent,
       host,
       current?.id === host.handle ? current.cwd : null,
       signal,
       t,
     )
     if (outcome.ok) {
-      ctx.tui.notice(outcome.message)
-      return { kind: 'success' }
+      try {
+        await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: outcome.path }, signal)
+        ctx.tui.notice(t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
+          host: host.displayName,
+          cwd: outcome.path,
+        }))
+        return { kind: 'success' }
+      } catch (error) {
+        diagnostic = errorMessage(error)
+        continue
+      }
     }
     if (!outcome.back) return { kind: 'success' }
     diagnostic = outcome.error ?? ''
@@ -473,18 +972,33 @@ export async function handleEnvCommand(ctx: Context, invocation: CommandInvocati
   }
   if (raw === '') return interactiveSwitch(ctx, policy, invocation, t)
   const space = raw.search(/\s/u)
-  const hostToken = space < 0 ? raw : raw.slice(0, space)
-  const pathArg = space < 0 ? undefined : raw.slice(space).trim()
+  const firstToken = space < 0 ? raw : raw.slice(0, space)
+  const rest = space < 0 ? '' : raw.slice(space).trim()
   try {
-    const matched = resolveRequestedHost(availableHosts(ctx), hostToken, t)
+    if (firstToken.toLowerCase() === 'allow') {
+      const message = await applyAllowSpecs(ctx, policy, invocation.agent, rest, invocation.signal, t, ctx.tui.interactive === true)
+      return { kind: 'success', text: message }
+    }
+    const hosts = availableHosts(ctx, policy)
+    const parsed = rest === '' ? parseEnvSpec(firstToken, hosts) : { hostToken: firstToken, path: rest }
+    const matched = resolveRequestedHost(hosts, parsed.hostToken, t)
     if (matched.local) {
-      if (pathArg !== undefined && pathArg !== '') {
-        return { kind: 'error', text: t('Usage: /env [host [path]|local|status]') }
+      if (parsed.path !== undefined && parsed.path !== '') {
+        return { kind: 'error', text: t('Usage: /env [host [path]|local|allow ...|status]') }
       }
       return { kind: 'success', text: await applyLocalEnvironment(ctx, policy, invocation.agent, invocation.signal, t) }
     }
-    const message = await applyRemoteEnvironment(ctx, policy, invocation.agent, matched, pathArg, invocation.signal, t)
-    return { kind: 'success', text: message }
+    const applied = await applyRemoteEnvironment(
+      ctx,
+      policy,
+      invocation.agent,
+      matched,
+      parsed.path,
+      invocation.signal,
+      t,
+      ctx.tui.interactive === true,
+    )
+    return { kind: 'success', text: applied.message }
   } catch (error) {
     if (invocation.signal.aborted) return { kind: 'success' }
     return { kind: 'error', text: errorMessage(error) }
@@ -496,7 +1010,7 @@ export function apply(ctx: Context): void {
     {
       name: 'env',
       description: 'Switch the execution environment for model tools (local or remote SSH)',
-      input: { hint: '[host [path]|local|status]' },
+      input: { hint: '[host [path]|local|allow ...|status]' },
       handler: invocation => handleEnvCommand(ctx, invocation),
     },
   ], 'omdsh environment command')

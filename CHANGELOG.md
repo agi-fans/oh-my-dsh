@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Added stopped-queue resume support via `agent.wake()`: press `Alt+Enter` inside `/queue` (`Alt+Q`) or run `/queue resume` when queued messages remain paused after an interrupt.
 - Added classified `.credentials.yaml` failure diagnostics and recovery guidance (`CREDENTIALS_DOCUMENT_INVALID`) in `omdsh doctor`, interactive boot, and `omdsh exec`, reporting exact file paths and issues (syntax, version, entry, content, or unsafe POSIX permissions) without echoing secrets.
 - Surfaced Workspace v3 multi-directory environment folders (`ctx.workspaceRegistry.environments`) in `/context` details and `/env status` when a workspace includes multiple directories.
+- Expanded remote SSH execution environment support across `/env` and the CLI: added delayed live SSH connection/bootstrap stage progress and classified recovery diagnostics (`EXEC_HOST_*` / `SANDBOX_UNAVAILABLE`), filtered `localAlias` host conflicts, added multi-host allowlist management (`/env allow <host[:path]> ...` and interactive toggle UI) to enable model `list_host` / `change_host` switching, and added `--env <host[:path]>` for both interactive `omdsh` and headless `omdsh exec --json`.
 
 ### Changed
 

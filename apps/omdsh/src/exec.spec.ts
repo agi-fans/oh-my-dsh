@@ -101,4 +101,75 @@ describe('executeAgent descendant ownership', () => {
     }))
     await ctx.fiber.dispose()
   })
+
+  it('applies --env before sending the prompt in exec mode and reports the remote environment in session.created', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const rootSession = createStoredSession(ctx, SessionId('session-exec-env'))
+    let appliedBeforeFollowup = false
+    let currentHost: Record<string, unknown> = { kind: 'local' }
+    const rootAgent = {
+      id: rootSession.id,
+      session: rootSession,
+      status: 'idle',
+      model: { current: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) },
+      cancel: () => undefined,
+      followup: () => {
+        appliedBeforeFollowup = currentHost.kind === 'exec-host' && currentHost.cwd === '/srv/app'
+        rootSession.append('turn/start', { turn: 1 } as never)
+        rootSession.append('assistant/message', {
+          turn: 1,
+          step: 1,
+          message: { role: 'assistant', content: [{ type: 'text', text: 'remote ok' }] },
+        } as never, { surfaceOp: 'append' })
+        rootSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } } as never)
+      },
+      whenIdle: async () => undefined,
+    }
+    ctx.provide('agents', {
+      get: (id: string) => (id === rootSession.id ? rootAgent : undefined),
+      create: async (options: { setup?: (agentCtx: Context, agent: never) => Promise<void> }) => {
+        const childCtx = new Context()
+        childCtx.provide('agentPresets', { defaultId: 'standard', presetForSession: () => undefined, mount: async () => ({ id: 'standard' }) })
+        childCtx.provide('sessionProjections', {})
+        childCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined })
+        await options.setup?.(childCtx, rootAgent as never)
+        return { agent: rootAgent, dispose: async () => undefined }
+      },
+    } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) } as never)
+    ctx.provide('agentPresets', { presetForSession: () => undefined, resolve: async () => ({ id: 'standard' }) } as never)
+    ctx.provide('execHostPolicy', {
+      localAlias: 'local',
+      allowedHosts: () => [currentHost],
+      currentHost: () => currentHost,
+      canSwitchHosts: () => false,
+      setAllowedHosts: () => undefined,
+      setCurrentHost: async (_a: unknown, target: Record<string, unknown>) => { currentHost = target },
+    } as never)
+    ctx.provide('execHosts', {
+      list: () => [{ handle: 'ssh-build', displayName: 'build' }],
+      handle: (id: string) => ({ id }),
+      define: () => async () => ({ kind: 'directory', path: '/srv/app', parent: '/srv', entries: [] }),
+    } as never)
+    const emitted: Array<{ type: string; data: unknown }> = []
+    try {
+      const result = await executeAgent(
+        ctx,
+        { prompt: 'Run remotely', env: 'build:/srv/app' },
+        { emit: (type: string, data: unknown) => { emitted.push({ type, data }) } } as never,
+        new AbortController().signal,
+      )
+      expect(result).toMatchObject({ outcome: 'completed', exitCode: 0, text: 'remote ok' })
+      expect(appliedBeforeFollowup).toBe(true)
+      expect(emitted).toContainEqual(expect.objectContaining({
+        type: 'session.created',
+        data: expect.objectContaining({
+          environment: { host: 'ssh-build', displayName: 'build', cwd: '/srv/app' },
+        }),
+      }))
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
 })
