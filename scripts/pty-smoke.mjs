@@ -469,7 +469,9 @@ const libraryMetadata = () => {
 }
 mark = out.length
 term.write('\x15/resume\r')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Session Library'), 'session library', deadline))) {
+// Match the card's footer action rather than 'Session Library', which also
+// appears in `/resume`'s slash-autocomplete description before the card opens.
+if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Alt+A archive'), 'session library', deadline))) {
   term.kill()
   process.exit(1)
 }
