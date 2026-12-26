@@ -2298,6 +2298,99 @@ describe('focused transcript edges', () => {
   })
 })
 
+describe('waking turn-trigger notices', () => {
+  function runWakingTurn(
+    message: { id: string; source: Record<string, unknown>; content: { type: 'text'; text: string }[] },
+    target: 'next-turn' | 'next-step' = 'next-turn',
+  ): SessionEvent[] {
+    return [
+      ev('agent/inbox/spliced', { target, start: 0, inserted: [message] }, 1),
+      ev('turn/start', { turn: 1 }, 2),
+      ev('agent/inbox/spliced', { target, start: 0, removedCount: 1, inserted: [] }, 3),
+      ev('user/message', message, 4),
+      ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }, 5),
+      ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 6),
+    ]
+  }
+
+  it('renders a concise notice for schedule and goal triggers and preserves them on replay', () => {
+    const schedule = runWakingTurn({
+      id: 'sched-1',
+      source: { kind: 'schedule' },
+      content: [{ type: 'text', text: 'Check CI status on main' }],
+    })
+    let live = initialTranscript()
+    for (const event of schedule) live = applyEvent(live, event)
+    const replayed = replayEvents(schedule)
+    expect(replayed.blocks).toEqual(live.blocks)
+    expect(live.blocks[0]).toEqual({
+      kind: 'notice',
+      level: 'info',
+      text: 'Automation task · Check CI status on main',
+    })
+
+    const goal = replayEvents(runWakingTurn({
+      id: 'goal-2',
+      source: { kind: 'goal', round: 2 },
+      content: [{ type: 'text', text: 'Continue verification\nLine two with details' }],
+    }))
+    expect(goal.blocks[0]).toEqual({
+      kind: 'notice',
+      level: 'info',
+      text: 'Goal · round 2 · Continue verification',
+      detail: 'Continue verification\nLine two with details',
+    })
+  })
+
+  it.each([
+    [{ kind: 'tool-jobs' }, 'Background job'],
+    [{ kind: 'agent-message' }, 'Agent message'],
+    [{ kind: 'team-message' }, 'Team message'],
+    [{ kind: 'cordis-host-runner' }, 'Plugin update'],
+    [{ kind: 'webhook', provider: 'github' }, 'GitHub webhook'],
+    [{ kind: 'webhook', provider: 'linear' }, 'Webhook'],
+    [{ kind: 'subagent-settled', stopReason: 'completed' }, 'Subagent completed'],
+    [{ kind: 'subagent-settled', stopReason: 'error' }, 'Subagent failed'],
+    [{ kind: 'custom-trigger' }, 'Triggered turn'],
+  ] as const)('labels waking source %j as %s', (source, expected) => {
+    const state = replayEvents(runWakingTurn({
+      id: 'trig-1',
+      source: source as Record<string, unknown>,
+      content: [{ type: 'text', text: 'Run check' }],
+    }))
+    expect(state.blocks[0]).toMatchObject({ kind: 'notice', level: 'info', text: `${expected} · Run check` })
+  })
+
+  it('renders an idle Step-1 next-step trigger only without a human or next-turn claim, and keeps context injections hidden', () => {
+    const idleStep = replayEvents(runWakingTurn({
+      id: 'step-1',
+      source: { kind: 'schedule' },
+      content: [{ type: 'text', text: 'Idle reminder' }],
+    }, 'next-step'))
+    expect(idleStep.blocks[0]).toMatchObject({ kind: 'notice', text: 'Automation task · Idle reminder' })
+
+    // A human message in the same next-step batch owns the opening; non-human stays hidden.
+    const mixedBatch = replayEvents([
+      ev('agent/inbox/spliced', {
+        target: 'next-step',
+        start: 0,
+        inserted: [
+          { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'human prompt' }] },
+          { id: 's1', source: { kind: 'schedule' }, content: [{ type: 'text', text: 'side notice' }] },
+        ],
+      }, 1),
+      ev('turn/start', { turn: 1 }, 2),
+      ev('agent/inbox/spliced', { target: 'next-step', start: 0, removedCount: 2, inserted: [] }, 3),
+      ev('user/message', { id: 'u1', source: { kind: 'user' }, content: [{ type: 'text', text: 'human prompt' }] }, 4),
+      ev('user/message', { id: 's1', source: { kind: 'schedule' }, content: [{ type: 'text', text: 'side notice' }] }, 5),
+      // Ordinary pre-step context injections never enter the main transcript.
+      ev('user/message', { id: 'ctx-1', source: { kind: 'agent-instructions' }, content: [{ type: 'text', text: 'AGENTS.md' }] }, 6),
+      ev('user/message', { id: 'ctx-2', source: { kind: 'time-context' }, content: [{ type: 'text', text: '2026-12-26' }] }, 7),
+    ])
+    expect(mixedBatch.blocks).toEqual([{ kind: 'user', text: 'human prompt' }])
+  })
+})
+
 describe('windowTranscript', () => {
   const theme = createTheme(false)
   const body = Array.from({ length: 10 }, (_, i) => 'row-' + i)

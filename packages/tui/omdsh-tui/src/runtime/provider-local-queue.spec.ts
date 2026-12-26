@@ -263,7 +263,7 @@ describe('local Message Queue controls', () => {
     expect(edit).not.toHaveBeenCalled()
   })
 
-  it('does not render an idle direct send as a queued row before it is claimed', () => {
+  it('renders an idle direct send immediately as a user bubble instead of a queued row', () => {
     const { tui, term } = fixture()
     const admission = { type: 'agent/inbox/spliced', seq: 1, time: 1, data: { target: 'next-turn', start: 0,
       inserted: [{ id: 'direct', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }],
@@ -271,12 +271,13 @@ describe('local Message Queue controls', () => {
     const mark = term.captured.length
     tui.event(admission)
     const painted = stripAnsi(term.captured.slice(mark))
-    expect(painted).not.toContain('Queue')
+    expect(painted).not.toContain('Queue · next turn')
     expect(painted).not.toContain('next turn')
-    expect(painted).not.toContain('hello')
+    expect(painted).toContain('hello')
+    expect(painted).toContain('Deep Driving')
   })
 
-  it('keeps real follow-ups visible and reveals a stuck direct message after turn/end', () => {
+  it('keeps real follow-ups visible and reveals a stuck direct message in the queue after turn/end', () => {
     const { tui, term } = fixture()
     const first = { id: 'direct', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }
     const second = { id: 'queued', source: { kind: 'user' }, content: [{ type: 'text', text: 'follow up' }] }
@@ -285,10 +286,56 @@ describe('local Message Queue controls', () => {
     splice({ start: 1, inserted: [second] }, 2)
     const queued = stripAnsi(term.captured)
     expect(queued).toContain('Queue · next turn · follow up')
-    expect(queued).not.toContain('hello')
+    expect(queued).not.toContain('Queue · next turn · hello')
     const mark = term.captured.length
     tui.event({ type: 'turn/end', seq: 3, time: 3, data: { turn: 1, reason: { kind: 'completed' } } } as unknown as SessionEvent)
-    expect(stripAnsi(term.captured.slice(mark))).toContain('hello')
+    const revealed = stripAnsi(term.captured.slice(mark))
+    expect(revealed).toContain('Queue · 2 · next turn')
+    expect(revealed).toContain('1  hello')
+    expect(revealed).toContain('2  follow up')
+  })
+
+  it('echoes a plain idle submission immediately on Enter and reconciles seamlessly on user/message', async () => {
+    const { tui, term } = fixture()
+    const pending = tui.readInput()
+    term.press('instant hello\r')
+    const immediate = stripAnsi(term.captured)
+    expect(immediate).toContain('instant hello')
+    expect(immediate).toContain('Deep Driving')
+    const submission = await pending
+    expect(submission?.text).toBe('instant hello')
+
+    const msg = { id: 'm1', source: { kind: 'user' }, content: [{ type: 'text', text: 'instant hello' }] }
+    tui.event({ type: 'agent/inbox/spliced', seq: 1, time: 1, data: { target: 'next-turn', start: 0, inserted: [msg] } } as unknown as SessionEvent)
+    tui.event({ type: 'turn/start', seq: 2, time: 2, data: { turn: 1 } } as unknown as SessionEvent)
+    tui.event({ type: 'agent/inbox/spliced', seq: 3, time: 3, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } } as unknown as SessionEvent)
+    const beforeSettle = term.captured.length
+    tui.event({ type: 'user/message', seq: 4, time: 4, data: msg } as unknown as SessionEvent)
+    // Settling replaces an identical user bubble in place with zero duplicate text or shift.
+    expect(stripAnsi(term.captured.slice(beforeSettle))).not.toContain('instant hello')
+  })
+
+  it('removes the optimistic user bubble when admission fails or the turn ends before user/message', async () => {
+    const { tui, term } = fixture()
+    const pending = tui.readInput()
+    term.press('will rollback\r')
+    const submission = await pending
+    expect(stripAnsi(term.captured)).toContain('will rollback')
+    const beforeRestore = term.captured.length
+    tui.restoreInput(submission!)
+    const restored = stripAnsi(term.captured.slice(beforeRestore))
+    expect(restored).toContain('── 🐳 ──')
+    expect(restored).toContain('will rollback')
+    expect(restored).not.toContain('Deep Driving')
+
+    // Also clear if a claimed direct message is blocked before user/message settles.
+    const msg = { id: 'm2', source: { kind: 'user' }, content: [{ type: 'text', text: 'blocked turn' }] }
+    tui.event({ type: 'agent/inbox/spliced', seq: 1, time: 1, data: { target: 'next-turn', start: 0, inserted: [msg] } } as unknown as SessionEvent)
+    tui.event({ type: 'turn/start', seq: 2, time: 2, data: { turn: 1 } } as unknown as SessionEvent)
+    tui.event({ type: 'agent/inbox/spliced', seq: 3, time: 3, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } } as unknown as SessionEvent)
+    tui.event({ type: 'turn/end', seq: 4, time: 4, data: { turn: 1, reason: { kind: 'blocked' } } } as unknown as SessionEvent)
+    const afterBlocked = stripAnsi(term.captured)
+    expect(afterBlocked).toContain('Turn was blocked before the next model step could start.')
   })
 
   it.each([false, true])('does not announce an ordinary idle send as queued (refresh=%s)', refresh => {

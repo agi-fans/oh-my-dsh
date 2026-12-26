@@ -40,6 +40,12 @@ export type Block =
     text: string
     /** The first image the reader attached, kept so it can be previewed inline. */
     image?: ImageAttachmentRef
+    /**
+     * Transient echo rendered between submission/inbox admission and durable
+     * `user/message` settlement. Renders identically to the settled block and
+     * stays pinned to the live region so rollback never mutates scrollback.
+     */
+    pending?: true
   }
   | {
     kind: 'assistant'
@@ -171,6 +177,10 @@ export interface TranscriptState {
   nextTurnInbox: UserMessage[]
   /** Durable steering/context waiting for the next model step. */
   nextStepInbox: UserMessage[]
+  /** Non-human inbox message ids claimed to open the active turn. */
+  wakingTriggerIds?: readonly string[] | undefined
+  /** True once the active turn has claimed a next-turn batch or produced process output. */
+  turnOpened?: boolean | undefined
   /**
    * Text of the turn that ended in failure, held until the next submission.
    * The transcript keeps its own error notice, but that row scrolls away while
@@ -214,6 +224,12 @@ export function initialTranscript(): TranscriptState {
     nextStepInbox: [],
     turnError: undefined,
   }
+}
+
+/** The first image among a message or result's content blocks, if any. */
+export function firstImage(content: readonly ContentBlock[]): ImageAttachmentRef | undefined {
+  for (const block of content) if (block.type === 'image') return block.attachment
+  return undefined
 }
 
 /**

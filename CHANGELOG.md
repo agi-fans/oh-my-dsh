@@ -26,6 +26,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Resolved existing local Markdown file links in the live transcript to `file://` OSC 8 hyperlinks (with Git repository root fallback and `#L` line fragments) so terminal native clicks work in scrollback, while degrading unopenable or unsafe link schemes to plain text.
 - Paced streaming transcript repaints adaptively from the rolling median of the last five content-frame render costs (capped at 100 ms) while keeping interactive scrolling and typing immediate, and cached `wrapIndexed` output per logical line so editing or moving the cursor inside long multiline drafts avoids re-wrapping unchanged lines.
 - Accepted `Shift+Backspace` and `Shift+Delete` across the composer and inline search inputs, and dismissed stale autocomplete menus cleanly without overwriting unrelated text when the cursor moves out of the active token.
+- Rendered idle direct submissions immediately as live-pinned user bubbles (and painted the post-Enter frame before non-critical history and draft disk writes), reconciling seamlessly with zero row shift when durable `user/message` events settle after prompt assembly and pre-step hooks.
+- Surfaced waking non-human turn triggers (`schedule`, `goal`, `tool-jobs`, `subagent-settled`, `agent-message`, `team-message`, `webhook`, and `cordis-host-runner`) as concise single-line transcript notices (with `Ctrl+O` expansion for multi-line or long payloads) while keeping ordinary context injections in `/trajectory`.
 
 ### Removed
 

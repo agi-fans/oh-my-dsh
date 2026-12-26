@@ -6,7 +6,7 @@ import { browseHelp } from './help-reader.ts'
 import { readReference } from './reference-reader.ts'
 import { FileBrowser } from './file-browser.ts'
 import type { TuiDocumentPosition, TuiFileReview } from '../definition.ts'
-import { reasoningKey } from '../views/transcript-types.ts'
+import { contentToText, firstImage, reasoningKey } from '../views/transcript-types.ts'
 /**
  * TUI capability seam — local terminal provider.
 
@@ -709,6 +709,21 @@ export class LocalTui implements TuiService {
   #transientTimer: ReturnType<typeof setTimeout> | null = null
   /** Idle submissions also pass through the inbox, but are not queue gestures. */
   #directInputIds = new Set<string>()
+  /**
+   * Transient user echo kept on screen between idle submission/inbox admission
+   * and durable `user/message` settlement, so prompt assembly and pre-step
+   * hooks do not leave a blank gap after Enter.
+   */
+  #optimisticUser: {
+    submission?: TuiSubmission
+    messageId?: string
+    block: Extract<Block, { kind: 'user' }>
+  } | undefined
+  #optimisticBlocks: {
+    base: readonly Block[]
+    echo: Extract<Block, { kind: 'user' }>
+    blocks: Block[]
+  } | undefined
   /** Aborts the live Shell card, so Ctrl+C interrupts the command it belongs to. */
   #shellAbort: (() => void) | undefined
   /** Turn scopes whose tools stay detailed as new calls arrive during inspection. */
@@ -1019,12 +1034,38 @@ export class LocalTui implements TuiService {
       claimedHumanInput = event.data.outcome !== 'canceled' && event.data.inserted.length === 0
         && removed.some(message => message.source.kind === 'user' && !this.#directInputIds.has(message.id))
       for (const message of removed) this.#directInputIds.delete(message.id)
+      if (event.data.outcome === 'canceled' && this.#optimisticUser?.messageId !== undefined
+        && removed.some(message => message.id === this.#optimisticUser!.messageId)) {
+        this.#clearOptimisticUser()
+      }
       if (event.data.target === 'next-turn' && this.#state.status === 'idle' && this.#state.turnError === undefined
         && !inbox.some(message => message.source.kind === 'user')) {
         const first = event.data.inserted.find(message => message.source.kind === 'user')
-        if (first !== undefined) this.#directInputIds.add(first.id)
+        if (first !== undefined) {
+          this.#directInputIds.add(first.id)
+          const text = contentToText(first.content)
+          const image = firstImage(first.content)
+          if (text !== '') {
+            this.#setOptimisticUser(text, {
+              ...(this.#optimisticUser?.submission === undefined ? {} : { submission: this.#optimisticUser.submission }),
+              messageId: first.id,
+              ...(image === undefined ? {} : { image }),
+            })
+          }
+        }
       }
-    } else if (event.type === 'session/end-seed' || event.type === 'turn/end') this.#directInputIds.clear()
+    } else if (event.type === 'user/message') {
+      if (event.data.source.kind === 'user' && this.#optimisticUser !== undefined) {
+        if (this.#optimisticUser.messageId === undefined
+          || this.#optimisticUser.messageId === event.data.id
+          || this.#optimisticUser.block.text === contentToText(event.data.content)) {
+          this.#clearOptimisticUser()
+        }
+      }
+    } else if (event.type === 'session/end-seed' || event.type === 'turn/end') {
+      this.#directInputIds.clear()
+      this.#clearOptimisticUser()
+    }
     this.#state = applyEvent(this.#state, event, presentation, workspace)
     if (event.type === 'turn/start' && this.#herdr.programStatus.state !== 'blocked') this.#notificationQueue.clear()
     if (claimedHumanInput && this.#tty && event.type === 'agent/inbox/spliced') {
@@ -1113,6 +1154,10 @@ export class LocalTui implements TuiService {
     }
     if (options.root === true && this.#inspected !== undefined) return
     if (this.#state.status === 'compacting') return
+    if (status === 'idle' && this.#optimisticUser?.messageId !== undefined
+      && !this.#state.nextTurnInbox.some(message => message.id === this.#optimisticUser!.messageId)) {
+      this.#clearOptimisticUser()
+    }
     this.#state = { ...this.#state, status }
     this.#syncTick()
     if (this.#tty) this.#render()
@@ -1721,7 +1766,17 @@ export class LocalTui implements TuiService {
     if (reason === 'refresh') {
       const pendingIds = new Set<string>(state.nextTurnInbox.map(message => message.id))
       for (const id of this.#directInputIds) if (!pendingIds.has(id)) this.#directInputIds.delete(id)
-    } else this.#directInputIds.clear()
+      if (this.#optimisticUser !== undefined) {
+        const last = state.blocks.at(-1)
+        const settled = last?.kind === 'user' && last.text === this.#optimisticUser.block.text
+        const missingWhenIdle = status === 'idle' && this.#optimisticUser.messageId !== undefined
+          && !pendingIds.has(this.#optimisticUser.messageId)
+        if (settled || missingWhenIdle) this.#clearOptimisticUser()
+      }
+    } else {
+      this.#directInputIds.clear()
+      this.#clearOptimisticUser()
+    }
     // A notice does not turn a blank session into a document that /new needs
     // to separate. Refreshes are the same document.
     const boundary = reason === 'open' || (reason === 'new' && this.#state.blocks.some(block =>
@@ -2075,11 +2130,15 @@ export class LocalTui implements TuiService {
   /** Compatibility helper for provider-level text editing tests and embedders. */
   async readline(): Promise<string | null> {
     const submission = await this.readInput()
-    if (submission !== null) this.#pendingInputs.finish(submission)
+    if (submission !== null) {
+      this.#clearOptimisticUser({ submission })
+      this.#pendingInputs.finish(submission)
+    }
     return submission?.text ?? null
   }
 
   restoreInput(submission: TuiSubmission, sessionId?: string): void {
+    this.#clearOptimisticUser({ submission })
     const origin = this.#pendingInputs.receipt(submission)?.sessionId
     if (origin !== '__default__') sessionId ??= origin
     if (sessionId !== undefined && sessionId !== this.#draftScope || this.#prompt !== null || this.#disposed) {
@@ -2447,8 +2506,39 @@ export class LocalTui implements TuiService {
     this.#render()
   }
 
+  #setOptimisticUser(
+    text: string,
+    options: { submission?: TuiSubmission; messageId?: string; image?: ImageAttachmentRef } = {},
+  ): void {
+    if (text === '') return
+    const existing = this.#optimisticUser
+    const sameBlock = existing !== undefined
+      && existing.block.text === text
+      && existing.block.image === options.image
+    const block: Extract<Block, { kind: 'user' }> = sameBlock
+      ? existing.block
+      : { kind: 'user', text, ...(options.image === undefined ? {} : { image: options.image }), pending: true }
+    this.#optimisticUser = {
+      ...(options.submission === undefined ? {} : { submission: options.submission }),
+      ...(options.messageId === undefined ? {} : { messageId: options.messageId }),
+      block,
+    }
+  }
+
+  #clearOptimisticUser(match?: { submission?: TuiSubmission; messageId?: string }): void {
+    const current = this.#optimisticUser
+    if (current === undefined) return
+    if (match !== undefined) {
+      if (match.submission !== undefined && current.submission !== match.submission) return
+      if (match.messageId !== undefined && current.messageId !== match.messageId) return
+    }
+    this.#optimisticUser = undefined
+    this.#optimisticBlocks = undefined
+  }
+
   #busy(): boolean {
     if (this.#state.status !== 'idle') return true
+    if (this.#optimisticUser !== undefined) return true
     if (this.#state.blocks.some((block) => block.kind === 'tool' && block.status === 'running')) return true
     return this.#subagents?.agents.some(agent => agent.phase === 'running' || agent.phase === 'starting') === true
   }
@@ -2658,9 +2748,27 @@ export class LocalTui implements TuiService {
       if (key === 'ctrl+enter') return this.#session.keyboardProtocol === 'kitty' || this.#receivedModifiedEnter.has(key)
       return true
     })), 'alternate-send')
-    const renderState = this.#reveal === undefined
+    const baseState = this.#reveal === undefined
       ? this.#state
       : revealStreamingAssistant(this.#state, this.#reveal.revealed)
+    let renderState = baseState
+    if (this.#optimisticUser !== undefined) {
+      const echo = this.#optimisticUser.block
+      let blocks: Block[]
+      if (this.#optimisticBlocks !== undefined
+        && this.#optimisticBlocks.base === baseState.blocks
+        && this.#optimisticBlocks.echo === echo) {
+        blocks = this.#optimisticBlocks.blocks
+      } else {
+        blocks = [...baseState.blocks, echo]
+        this.#optimisticBlocks = { base: baseState.blocks, echo, blocks }
+      }
+      renderState = {
+        ...baseState,
+        status: baseState.status === 'idle' ? 'running' : baseState.status,
+        blocks,
+      }
+    }
     const workingLabel = this.#workingLabel()
     const frame = this.#tty
       ? renderView(renderState, {
@@ -5329,13 +5437,14 @@ export class LocalTui implements TuiService {
     return delivery ?? this.#busyEnter
   }
 
-  #recordHistory(historyText: string): void {
-    if (historyText === '') return
-    if (this.#history[this.#history.length - 1] === historyText) return
+  #recordHistory(historyText: string, persist = true): boolean {
+    if (historyText === '') return false
+    if (this.#history[this.#history.length - 1] === historyText) return false
     const existing = this.#history.lastIndexOf(historyText)
     if (existing !== -1) this.#history.splice(existing, 1)
     this.#history.push(historyText)
-    this.#historyStore?.add(historyText)
+    if (persist) this.#historyStore?.add(historyText)
+    return true
   }
 
   #submit(text: string, delivery?: 'queue' | 'steer' | 'alternate'): void {
@@ -5360,7 +5469,7 @@ export class LocalTui implements TuiService {
     if (!command && this.#state.status === 'running') {
       submission.delivery = queueEditNewer !== null || this.#queueEditPending ? 'queue' : this.#resolveDelivery(delivery)
     }
-    this.#recordHistory(historyText)
+    const persistHistory = this.#recordHistory(historyText, false)
     this.#historyIndex = 0
     this.#draft = ''
     this.#editor.literal = false
@@ -5383,7 +5492,23 @@ export class LocalTui implements TuiService {
       if (queueEditNewer !== null) this.#queuedSubmissions.push(...queueEditNewer)
       this.#runSlash(slash.name, slash.args)
       this.#clearDraft()
+      if (persistHistory) this.#historyStore?.add(historyText)
       return
+    }
+    const directOptimistic = !command
+      && this.#state.status === 'idle'
+      && this.#state.turnError === undefined
+      && this.#pending !== null
+      && this.#queuedSubmissions.length === 0
+      && (queueEditNewer === null || queueEditNewer.length === 0)
+      && !this.#queueEditPending
+      && !this.#state.nextTurnInbox.some(message => message.source.kind === 'user')
+      && images.length === 0
+      && files.length === 0
+      && submittedText.trim() !== ''
+    if (directOptimistic) {
+      this.#setOptimisticUser(submittedText, { submission })
+      this.#syncTick()
     }
     this.#followTail()
     if (submittedText !== '' || images.length > 0 || files.length > 0 || this.#pending !== null) this.#dispatchInput(submission)
@@ -5391,9 +5516,11 @@ export class LocalTui implements TuiService {
     if (submittedText !== '' || images.length > 0 || files.length > 0) {
       this.#popStashedDraft()
     }
-    this.#pendingInputs.flush(this.#pendingScope())
-    this.#clearDraft()
+    // Paint the cleared composer and optimistic user bubble before non-critical
+    // disk writes (history append and draft removal) so Enter feels immediate.
     this.#render()
+    this.#clearDraft()
+    if (persistHistory) this.#historyStore?.add(historyText)
   }
 
   #submitInspect(text: string, delivery?: 'queue' | 'steer' | 'alternate'): void {

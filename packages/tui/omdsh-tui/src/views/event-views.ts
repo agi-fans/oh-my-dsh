@@ -14,7 +14,6 @@ import type {} from '@deepseek-ai/dsh-hook-protocol'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type {} from '@deepseek-ai/dsh-llm-retry/types'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-tool-todo'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type {} from '@deepseek-ai/dsh-workspace-changes'
@@ -28,6 +27,7 @@ import { formatTokens } from '../chrome/status-line.ts'
 import {
   contentToReasoning,
   contentToText,
+  firstImage,
   initialTranscript,
   prettyArgs,
   type Block,
@@ -79,6 +79,53 @@ function questionReplyText(text: string): string {
     return lines.length === 0 ? text : `Answer to pending question\n\n${lines.join('\n\n')}`
   } catch {
     return text
+  }
+}
+
+const MAX_TRIGGER_PREVIEW_CHARS = 80
+
+/** Label a waking non-human turn trigger from its recorded Harness source. */
+function turnTriggerTitle(source: Record<string, unknown>): string {
+  const kind = typeof source.kind === 'string' ? source.kind : ''
+  switch (kind) {
+    case 'schedule': return 'Automation task'
+    case 'goal': return typeof source.round === 'number' ? `Goal · round ${source.round}` : 'Goal'
+    case 'tool-jobs': return 'Background job'
+    case 'agent-message': return 'Agent message'
+    case 'team-message': return 'Team message'
+    case 'cordis-host-runner': return 'Plugin update'
+    case 'webhook': return source.provider === 'github' ? 'GitHub webhook' : 'Webhook'
+    case 'subagent-settled': {
+      switch (source.stopReason) {
+        case 'completed': return 'Subagent completed'
+        case 'aborted': return 'Subagent aborted'
+        case 'error': return 'Subagent failed'
+        case 'max-tokens': return 'Subagent hit token limit'
+        case 'refusal': return 'Subagent refused'
+        default: return 'Subagent settled'
+      }
+    }
+    default: return 'Triggered turn'
+  }
+}
+
+/** Build a single-line waking-trigger notice with optional Ctrl+O detail. */
+function formatTurnTriggerNotice(source: unknown, content: string): { text: string; detail?: string } {
+  const record = typeof source === 'object' && source !== null && !Array.isArray(source)
+    ? source as Record<string, unknown>
+    : {}
+  const title = turnTriggerTitle(record)
+  const trimmed = content.trim()
+  if (trimmed === '') return { text: title }
+  const firstLine = trimmed.split('\n').map(line => line.trim()).find(Boolean) ?? ''
+  const compact = firstLine.replace(/\s+/gu, ' ')
+  const clipped = compact.length > MAX_TRIGGER_PREVIEW_CHARS
+    ? compact.slice(0, MAX_TRIGGER_PREVIEW_CHARS - 1).trimEnd() + '…'
+    : compact
+  const hasDetail = trimmed.includes('\n') || compact.length > MAX_TRIGGER_PREVIEW_CHARS
+  return {
+    text: clipped === '' ? title : `${title} · ${clipped}`,
+    ...(hasDetail ? { detail: trimmed } : {}),
   }
 }
 
@@ -390,8 +437,14 @@ function foldEvent(
         todos: [],
         compactCommandId: undefined,
         compaction: undefined,
+        wakingTriggerIds: undefined,
+        turnOpened: false,
         turnSpans: withTurnSpan(state, event.data.turn, { start: event.time }, mutable),
       }
+    case 'step/start':
+      return event.data.step > 1 && state.turnOpened !== true
+        ? { ...state, turnOpened: true }
+        : state
     case 'llm/retry': {
       const blocks = editableBlocks(state, mutable)
       hideFailedAttempt(blocks, event.data.turn, event.data.step, indexes)
@@ -469,6 +522,8 @@ function foldEvent(
         status: 'idle',
         compactCommandId: undefined,
         compaction: undefined,
+        wakingTriggerIds: undefined,
+        turnOpened: undefined,
         turnError: failure,
         ...(stoppedTurns === undefined ? {} : { stoppedTurns }),
         ...(span === undefined
@@ -481,12 +536,11 @@ function foldEvent(
       // catalog) reach the surface as user-role messages but are model input,
       // not what the human typed; only human prompts render as transcript.
       //
-      // An injection marked `form: 'notice'` is the exception, and it has to be:
-      // the model already knows the content, so a transcript that hides it
-      // diverges from what the model can refer to. Resuming such a session would
-      // show an answer whose cause is missing. Notices raised by a plugin —
-      // shared Shell output, a side question, an external model's opinion —
-      // therefore render as their own row rather than as a human prompt.
+      // Exceptions that must remain visible so live and resumed transcripts
+      // preserve cause and effect:
+      // - `form: 'notice'` injections (shared Shell output, side questions).
+      // - Waking non-human turn triggers claimed to start a turn (schedule,
+      //   goal, background jobs, subagent settlements, webhooks).
       const source = event.data.source
       if ((source.kind as string) === 'retry' && event.data.content.length === 0) return { ...state, turnError: undefined }
       if ('form' in source && source.form === 'notice') {
@@ -496,7 +550,25 @@ function foldEvent(
         noticeBlocks.push({ kind: 'notice', level: 'info', text: notice })
         return { ...state, blocks: noticeBlocks }
       }
-      if (source.kind !== 'user' && source.kind !== 'user-question-reply') return state
+      if (source.kind !== 'user' && source.kind !== 'user-question-reply') {
+        const waking = state.wakingTriggerIds
+        const surfaceOp = (event as { surfaceOp?: string }).surfaceOp
+        if ((source.kind as string) === 'compact-checkpoint' || surfaceOp === 'replace'
+          || waking === undefined || !waking.includes(event.data.id)) {
+          return state
+        }
+        const remaining = waking.filter(id => id !== event.data.id)
+        const trigger = formatTurnTriggerNotice(source, contentToText(event.data.content))
+        const blocks = editableBlocks(state, mutable)
+        blocks.push({ kind: 'notice', level: 'info', ...trigger })
+        const { stoppedTurns: _settled, ...rest } = state
+        return {
+          ...rest,
+          blocks,
+          turnError: undefined,
+          wakingTriggerIds: remaining.length === 0 ? undefined : remaining,
+        }
+      }
       const content = contentToText(event.data.content)
       const text = source.kind === 'user-question-reply' ? questionReplyText(content) : content
       if (text === '') return state
@@ -516,7 +588,7 @@ function foldEvent(
     }
     case 'assistant/message': {
       const { turn, step, message } = event.data
-      return settleAssistant(
+      const settled = settleAssistant(
         state,
         turn,
         step,
@@ -525,12 +597,15 @@ function foldEvent(
         event.data.interrupted === true,
         mutable,
       )
+      return settled.turnOpened === true ? settled : { ...settled, turnOpened: true }
     }
-    case 'tool/call':
-      return startToolCall(
+    case 'tool/call': {
+      const started = startToolCall(
         state, event.data.callId, event.data.name, event.data.arguments, undefined, presentation, mutable, indexes,
         event.data.turn, event.time,
       )
+      return started.turnOpened === true ? started : { ...started, turnOpened: true }
+    }
     case 'hook/result': {
       const result = event.data
       if ((result.exitCode === undefined || result.exitCode === 0) && ['pass', 'allow'].includes(result.decision)) return state
@@ -655,17 +730,35 @@ function foldEvent(
     }
     case 'agent/inbox/spliced': {
       const key = event.data.target === 'next-turn' ? 'nextTurnInbox' : 'nextStepInbox'
+      const prevInbox = state[key]
+      const removed = prevInbox.slice(event.data.start, event.data.start + (event.data.removedCount ?? 0))
+      const claimed = event.data.outcome !== 'canceled' && event.data.inserted.length === 0 && removed.length > 0
+      let wakingTriggerIds = state.wakingTriggerIds
+      let turnOpened = state.turnOpened
+      if (claimed && state.status === 'running') {
+        if (event.data.target === 'next-turn') {
+          const nonHuman = removed.filter(message => message.source.kind !== 'user').map(message => message.id)
+          wakingTriggerIds = nonHuman.length === 0 ? undefined : nonHuman
+          turnOpened = true
+        } else if (state.turnOpened === false) {
+          const hasHuman = removed.some(message => message.source.kind === 'user')
+          const nonHuman = hasHuman ? [] : removed.map(message => message.id)
+          wakingTriggerIds = nonHuman.length === 0 ? undefined : nonHuman
+        }
+      }
       return {
         ...state,
-        [key]: state[key].toSpliced(
+        [key]: prevInbox.toSpliced(
           event.data.start,
           event.data.removedCount ?? 0,
           ...event.data.inserted,
         ),
+        wakingTriggerIds,
+        turnOpened,
       }
     }
     case 'session/end-seed':
-      return { ...state, nextTurnInbox: [], nextStepInbox: [] }
+      return { ...state, nextTurnInbox: [], nextStepInbox: [], wakingTriggerIds: undefined, turnOpened: undefined }
     // Log-only vocabulary (boundaries, usage, compaction, approvals, ...):
     // nothing to display; the recognized core events above own the surface.
     default:
@@ -761,12 +854,6 @@ function applyToolResult(
   if (origin === undefined) return state
   const created = startToolCall(state, callId, origin.name, origin.arguments, origin.parentCallId, undefined, mutable, indexes)
   return applyToolResult(created, callId, content, isError, error, presentation, mutable, indexes)
-}
-
-/** The first image among a result's content blocks, if the call returned one. */
-function firstImage(content: readonly ContentBlock[]): ImageAttachmentRef | undefined {
-  for (const block of content) if (block.type === 'image') return block.attachment
-  return undefined
 }
 
 function settleTool(

@@ -83,7 +83,9 @@ import {
 } from './transcript-types.ts'
 
 function isBlockPending(block: Block): boolean {
-  return (block.kind === 'assistant' && block.streaming) || (block.kind === 'tool' && block.status === 'running')
+  return (block.kind === 'user' && block.pending === true)
+    || (block.kind === 'assistant' && block.streaming)
+    || (block.kind === 'tool' && block.status === 'running')
 }
 
 export interface ViewOptions {
