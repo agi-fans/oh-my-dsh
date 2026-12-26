@@ -351,7 +351,7 @@ describe('omdsh plugin', () => {
     installFake(dir, '@scope/engines', {
       name: '@scope/engines',
       version: '1.0.0',
-      engines: { dsh: '^0.3.0-alpha.0' },
+      engines: { dsh: '^0.4.0-alpha.0' },
       peerDependencies: { '@deepseek-ai/dsh-agent': '^0.0.1' },
     })
     expect(incompatiblePeerMessage(dir, anchor)).toBeUndefined()

@@ -37,7 +37,7 @@ function readSystemInputPolicy(section: SettingsDescriptor, access: CuaAccess | 
   writable: boolean
   overriddenByProvider: boolean
 } {
-  const fromProfile = object(section.value).blockSystemInput !== false
+  const fromProfile = object(section.value).blockSystemInput === true
   if (access === undefined) {
     return { blocked: fromProfile, writable: true, overriddenByProvider: false }
   }
@@ -301,7 +301,7 @@ export async function openCuaSettings(ctx: Context, signal: AbortSignal): Promis
       { label: t(ctx, 'Status'), value: t(ctx, enabled ? 'Enabled' : 'Disabled'), tone: enabled ? 'success' : 'muted' },
       {
         label: t(ctx, 'System mouse and keyboard'),
-        value: t(ctx, input.blocked ? 'Blocked (default)' : 'Allowed')
+        value: t(ctx, input.blocked ? 'Blocked' : 'Allowed (default)')
           + (input.overriddenByProvider ? ` · ${t(ctx, 'Overridden by native provider config')}` : ''),
         tone: input.blocked ? 'muted' : 'warning',
       },
@@ -372,7 +372,7 @@ export async function openCuaSettings(ctx: Context, signal: AbortSignal): Promis
       badge: { label: t(ctx, input.blocked ? 'Blocked' : 'Allowed'), tone: input.blocked ? 'muted' : 'warning' },
       preview: input.overriddenByProvider
         ? t(ctx, 'Controlled by explicit blockSystemInput on the native provider entry.')
-        : t(ctx, 'Off by default. Lets the model request explicit system pointer/keyboard input when background automation is insufficient.'),
+        : t(ctx, 'Allowed by default. Lets the model request explicit system pointer/keyboard input when background automation is insufficient; block it to keep automation window-only.'),
       submitLabel: t(ctx, input.blocked ? 'Allow' : 'Block'),
       ...(canEditInput ? {} : { disabled: true }),
     })

@@ -176,27 +176,12 @@ describe('process-isolated subagent transport', () => {
   })
 })
 
-describe('workflow and Ralph tool box', () => {
-  it('mounts the PTC engine as the workflowEngine provider', () => {
-    const engine = row('workflow-ptc')
-    expect(engine.name).toBe('@deepseek-ai/dsh-workflow-ptc')
-    expect(engine.disabled).toBeUndefined()
-    expect(engine.config?.provider).toBe('spawn')
-    // The seam package itself must NOT be mounted: it would double-register
-    // the `workflowEngine` service and fail the boot.
-    expect(shippedRows().filter(candidate => candidate.name === '@deepseek-ai/dsh-workflow')).toHaveLength(0)
-  })
-
-
-  it('ships Ralph disabled against the continuable in-process provider', () => {
-    const ralph = row('tool-ralph')
-    expect(ralph.name).toBe('@deepseek-ai/dsh-tool-ralph')
-    // Off by default, matching the upstream base bundle: completion is a worker
-    // self-report, so the tool is an explicit opt-in through an overlay.
-    expect(ralph.disabled).toBe(true)
-    // Ralph iterates fresh agents, so it needs the continuable transport the
-    // in-process spawn provider supplies.
-    expect(ralph.config?.subagentProvider).toBe('spawn')
-    expect(typeof ralph.config?.maxRounds).toBe('number')
+describe('retired workflow and Ralph tools', () => {
+  it('omits the removed workflow and Ralph rows from the shipped composition', () => {
+    const names = shippedRows().map(candidate => candidate.name)
+    expect(names).not.toContain('@deepseek-ai/dsh-workflow')
+    expect(names).not.toContain('@deepseek-ai/dsh-workflow-ptc')
+    expect(names).not.toContain('@deepseek-ai/dsh-tool-workflow')
+    expect(names).not.toContain('@deepseek-ai/dsh-tool-ralph')
   })
 })

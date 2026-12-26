@@ -71,8 +71,10 @@ describe('Plan behavior through the shipped composition', () => {
             if (${JSON.stringify(outcome)} === 'dismiss') await ask('AFTER_DISMISS');
             const history = present(agent);
             const seed = agent.session.snapshotEvents();
-            const fork = await ctx.agents.create({ sessionId: 'plan-fork', seed, inheritedEventCount: seed.length,
-              meta: { cwd: process.cwd(), parentSession: agent.session.id, isSeeded: true, agentPreset: ${JSON.stringify(preset)} }, agentOptions, setup });
+            const forkData = await ctx.sessionData.create('plan-fork',
+              { cwd: process.cwd(), parentSession: agent.session.id, isSeeded: true, agentPreset: ${JSON.stringify(preset)} },
+              { seed, inheritedEventCount: seed.length });
+            const fork = await ctx.agents.createFromData(forkData, { agentOptions, setup });
             handles.push(fork);
             console.log('PLAN_PROBE ' + JSON.stringify({ baseline, idle, entered, badExit, afterBadExit, queuedExit, cancelledExit, settled,
               prompts, requestsBeforeFollowup, presentations: history, forkState: ctx.planMode.get(fork.agent), forkPresentations: present(fork.agent),

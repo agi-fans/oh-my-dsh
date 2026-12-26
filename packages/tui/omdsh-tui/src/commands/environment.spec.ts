@@ -5,7 +5,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import type { ExecHostConfirmation, ExecHostContext, ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { WorktreeSessionError, type ToolExecHost, type ToolExecHostSelection } from '@deepseek-ai/dsh-tool-exec-host'
+import type { AllowedHost } from '@deepseek-ai/dsh-exec-host-policy'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
 import { createStoredSession } from '../test-support/session.ts'
@@ -14,8 +14,8 @@ import * as commandEnv from './environment.ts'
 interface HarnessOptions {
   withToolEnv?: boolean
   interactive?: boolean
-  hosts?: readonly ToolExecHost[]
-  initialSelection?: ToolExecHostSelection
+  remoteHosts?: readonly { handle: string; displayName: string }[]
+  initialSelection?: AllowedHost
   promptAnswers?: (string | null | ((request: TuiPrompt) => string | null))[]
   tree?: Readonly<Record<string, { name: string; path: string; hidden: boolean }[]>>
   confirmQuestion?: ExecHostConfirmation
@@ -29,10 +29,10 @@ async function harness(options: HarnessOptions = {}) {
   await ctx.plugin(SessionStore)
   await ctx.plugin(CommandRuntime)
 
-  let selected: ToolExecHostSelection | undefined = options.initialSelection
-  const hosts: readonly ToolExecHost[] = options.hosts ?? [
-    { handle: 'local', displayName: 'Local machine', local: true, platform: process.platform },
-    { handle: 'ssh-build', displayName: 'build', local: false },
+  let selected: AllowedHost = options.initialSelection ?? { kind: 'local' }
+  let allowed: readonly AllowedHost[] = [selected]
+  const remoteHosts = options.remoteHosts ?? [
+    { handle: 'ssh-build', displayName: 'build' },
   ]
   const answers = [...(options.promptAnswers ?? [])]
   const prompt = vi.fn(async (request: TuiPrompt) => {
@@ -51,18 +51,23 @@ async function harness(options: HarnessOptions = {}) {
     prefs: () => ({ uiLanguage: 'en' }),
   } as unknown as TuiService)
 
-  const set = vi.fn(async (_s: unknown, target: ToolExecHostSelection | undefined) => {
-    if (options.worktreeLocked) throw new WorktreeSessionError()
+  const setAllowedHosts = vi.fn((_s: unknown, hosts: readonly AllowedHost[]) => {
+    allowed = hosts
+  })
+  const setCurrentHost = vi.fn(async (_a: unknown, target: AllowedHost) => {
+    if (options.worktreeLocked) throw new Error('Cannot switch execution hosts while the session is in a worktree (WORKTREE_HOST_UNSUPPORTED).')
     selected = target
-    return target
   })
 
   if (options.withToolEnv !== false) {
     let trusted = options.confirmQuestion === undefined
-    ctx.provide('toolExecHosts', {
-      hosts: () => hosts,
-      selectionOf: () => selected,
-      set,
+    ctx.provide('execHostPolicy', {
+      localAlias: 'local',
+      canSwitchHosts: () => allowed.length > 1,
+      allowedHosts: () => allowed,
+      setAllowedHosts,
+      currentHost: () => selected,
+      setCurrentHost,
     } as never)
 
     const define = vi.fn((fn: (args: { base: string | null; path: string | null }, env: Pick<ExecHostContext, 'fs' | 'path' | 'cwd'>) => Promise<unknown>) => {
@@ -99,16 +104,20 @@ async function harness(options: HarnessOptions = {}) {
         return fn(args, fakeEnv)
       }
     })
-    ctx.provide('execHosts', { handle: (id: string) => ({ id }), define } as unknown as ExecHostRegistry)
+    ctx.provide('execHosts', {
+      list: () => remoteHosts,
+      handle: (id: string) => ({ id }),
+      define,
+    } as unknown as ExecHostRegistry)
   }
 
   await ctx.plugin(commandEnv)
   const execute = (line: string) => ctx.commands.execute(agent, line, [], new AbortController().signal)
-  return { ctx, agent, prompt, notice, set, execute, selected: () => selected }
+  return { ctx, agent, prompt, notice, setAllowedHosts, setCurrentHost, execute, selected: () => selected, allowed: () => allowed }
 }
 
 describe('/env command', () => {
-  it('explains how to enable remote SSH environments when toolExecHosts is unmounted', async () => {
+  it('explains how to enable remote SSH environments when execHostPolicy is unmounted', async () => {
     const h = await harness({ withToolEnv: false })
     try {
       const result = await h.execute('/env')
@@ -120,18 +129,20 @@ describe('/env command', () => {
   })
 
   it('reports status in non-interactive mode and handles /env local and /env <host> <path>', async () => {
-    const h = await harness({ interactive: false, initialSelection: { host: 'ssh-build', cwd: '/srv/app' } })
+    const h = await harness({ interactive: false, initialSelection: { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' } })
     try {
       const bareStatus = await h.execute('/env')
       expect(bareStatus?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('ssh-build') })
 
       const switchedRemote = await h.execute('/env build /srv/app/packages')
       expect(switchedRemote?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('/srv/app/packages') })
-      expect(h.set).toHaveBeenCalledWith(h.agent.session, { host: 'ssh-build', cwd: '/srv/app/packages' })
+      expect(h.setAllowedHosts).toHaveBeenCalledWith(h.agent.session, [{ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app/packages' }])
+      expect(h.setCurrentHost).toHaveBeenCalledWith(h.agent, { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app/packages' }, expect.any(AbortSignal))
 
       const switchedLocal = await h.execute('/env local')
       expect(switchedLocal?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('local machine') })
-      expect(h.set).toHaveBeenCalledWith(h.agent.session, undefined)
+      expect(h.setAllowedHosts).toHaveBeenCalledWith(h.agent.session, [{ kind: 'local' }])
+      expect(h.setCurrentHost).toHaveBeenCalledWith(h.agent, { kind: 'local' }, expect.any(AbortSignal))
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -145,7 +156,7 @@ describe('/env command', () => {
     const declined = await harness({ confirmQuestion: question, promptAnswers: ['host:ssh-build', 'cancel', '@cancel'] })
     try {
       await declined.execute('/env')
-      expect(declined.set).not.toHaveBeenCalled()
+      expect(declined.setCurrentHost).not.toHaveBeenCalled()
       expect(declined.prompt.mock.calls[1]![0].detail).toContain('SHA256:abc123fingerprint')
       expect(declined.prompt.mock.calls[2]![0].detail).toContain('EXEC_HOST_SSH_HOST_KEY_UNTRUSTED')
     } finally { await declined.ctx.fiber.dispose() }
@@ -156,12 +167,12 @@ describe('/env command', () => {
     })
     try {
       await accepted.execute('/env')
-      expect(accepted.set).toHaveBeenCalledWith(accepted.agent.session, { host: 'ssh-build', cwd: '/srv/app' })
+      expect(accepted.setCurrentHost).toHaveBeenCalledWith(accepted.agent, { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' }, expect.any(AbortSignal))
       expect(accepted.notice).toHaveBeenCalledWith(expect.stringContaining('/srv/app'))
     } finally { await accepted.ctx.fiber.dispose() }
   })
 
-  it('supports manual path entry, missing-directory validation, and surfaces WorktreeSessionError', async () => {
+  it('supports manual path entry, missing-directory validation, and rolls back allowedHosts on worktree rejection', async () => {
     const h = await harness({
       promptAnswers: ['host:ssh-build', '@input', '/srv/missing', '@input', '/srv/app', '@use'],
     })
@@ -169,19 +180,20 @@ describe('/env command', () => {
       await h.execute('/env')
       const retryPrompt = h.prompt.mock.calls[3]![0]
       expect(retryPrompt.detail).toContain('Remote path is not a directory: /srv/missing')
-      expect(h.set).toHaveBeenCalledWith(h.agent.session, { host: 'ssh-build', cwd: '/srv/app' })
+      expect(h.setCurrentHost).toHaveBeenCalledWith(h.agent, { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' }, expect.any(AbortSignal))
     } finally { await h.ctx.fiber.dispose() }
 
     const locked = await harness({ worktreeLocked: true, interactive: false })
     try {
       const res = await locked.execute('/env build /srv/app')
       expect(res?.result).toMatchObject({ kind: 'error', text: expect.stringContaining('worktree') })
+      expect(locked.allowed()).toEqual([{ kind: 'local' }])
     } finally { await locked.ctx.fiber.dispose() }
   })
 
   it('falls back to the remote default directory or host list when the active remote directory no longer exists', async () => {
     const recovered = await harness({
-      initialSelection: { host: 'ssh-build', cwd: '/srv/missing' },
+      initialSelection: { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/missing' },
       promptAnswers: ['host:ssh-build', '@use'],
     })
     try {
@@ -189,11 +201,11 @@ describe('/env command', () => {
       expect(recovered.prompt).toHaveBeenCalledTimes(2)
       expect(recovered.prompt.mock.calls[1]![0].detail).toContain('Remote path is not a directory: /srv/missing')
       expect(recovered.prompt.mock.calls[1]![0].detail).toContain('Current path: /srv')
-      expect(recovered.set).toHaveBeenCalledWith(recovered.agent.session, { host: 'ssh-build', cwd: '/srv' })
+      expect(recovered.setCurrentHost).toHaveBeenCalledWith(recovered.agent, { kind: 'exec-host', id: 'ssh-build', cwd: '/srv' }, expect.any(AbortSignal))
     } finally { await recovered.ctx.fiber.dispose() }
 
     const bothMissing = await harness({
-      initialSelection: { host: 'ssh-build', cwd: '/srv/missing' },
+      initialSelection: { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/missing' },
       defaultCwd: '/srv/gone',
       missingPaths: ['/srv/missing', '/srv/gone'],
       promptAnswers: ['host:ssh-build', '@cancel'],
@@ -205,7 +217,26 @@ describe('/env command', () => {
         title: 'Execution environment',
         detail: expect.stringContaining('Remote path is not a directory: /srv/gone'),
       })
-      expect(bothMissing.set).not.toHaveBeenCalled()
+      expect(bothMissing.setCurrentHost).not.toHaveBeenCalled()
     } finally { await bothMissing.ctx.fiber.dispose() }
+  })
+
+  it('lists Workspace v3 directories in /env status when the session environment has multiple folders', async () => {
+    const h = await harness({ interactive: false })
+    h.ctx.provide('workspaceRegistry', {
+      environments: {
+        get: (id: string) => id === 'env-1'
+          ? { id: 'env-1', resources: [{ kind: 'dir', path: '/repo/main' }, { kind: 'dir', path: '/repo/shared' }], createdAt: '', updatedAt: '' }
+          : undefined,
+      },
+      resolveBySession: () => ({ defaultEnvironmentId: 'env-1' }),
+    } as never)
+    try {
+      const result = await h.execute('/env status')
+      expect(result?.result).toMatchObject({ kind: 'success' })
+      const text = result?.result.kind === 'success' ? result.result.text : ''
+      expect(text).toContain('Workspace directories:')
+      expect(text).toContain('`/repo/main`, `/repo/shared`')
+    } finally { await h.ctx.fiber.dispose() }
   })
 })

@@ -18,6 +18,7 @@ export interface ContextOverview extends ContextDiagnostics {
   workflow: string
   access?: string
   environment?: string
+  workspaceDirectories?: readonly string[]
   turns: number
   steps: number
   inputTokens: number
@@ -35,6 +36,9 @@ export function contextOverviewDetails(snapshot: ContextOverview): string {
     `| Workflow | ${snapshot.workflow} |`,
     ...(snapshot.access === undefined ? [] : [`| Access | ${snapshot.access} |`]),
     ...(snapshot.environment === undefined ? [] : [`| Environment | \`${snapshot.environment}\` |`]),
+    ...(snapshot.workspaceDirectories !== undefined && snapshot.workspaceDirectories.length > 1
+      ? [`| Workspace directories | ${snapshot.workspaceDirectories.map(dir => `\`${dir}\``).join(', ')} |`]
+      : []),
     `| Activity | ${snapshot.turns} turns · ${snapshot.steps} steps |`,
     `| Tokens | ${formatTokens(snapshot.inputTokens)} in · ${formatTokens(snapshot.outputTokens)} out |`,
     `| Queue | ${snapshot.followUp} follow-up · ${snapshot.steering} steering |`,

@@ -12,6 +12,7 @@ import type { PluginSettingsEntry } from '../views/settings-list.ts'
 import { editSettingsDraft } from './settings-draft.ts'
 import { BTW_PRESET } from './btw-policy.ts'
 import { accountSettingsEntry, openAccountSettings } from './account-settings.ts'
+import { AUXILIARY_SETTINGS_ID, auxiliaryModelSettingsEntry, openAuxiliaryModelSettings } from './auxiliary-model-settings.ts'
 import { CUA_SETTINGS_FIELDS, CUA_SETTINGS_ID, cuaSettingsEntry, openCuaSettings } from './cua-settings.ts'
 import { MCP_MANAGER_NS, MCP_SETTINGS_ID, mcpSettingsEntry, openMcpSettings } from './mcp-settings.ts'
 import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
@@ -265,7 +266,7 @@ export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })
-  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
+  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */
@@ -290,6 +291,7 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
   if (id === 'web:settings') { await openWebSettings(ctx, signal); return }
   if (id === MCP_SETTINGS_ID) { await openMcpSettings(ctx, signal, resetOnly); return }
   if (id === 'account:deepseek') { await openAccountSettings(ctx, signal); return }
+  if (id === AUXILIARY_SETTINGS_ID) { await openAuxiliaryModelSettings(ctx, signal, resetOnly); return }
   if (id === 'models:providers') { await openModelSettings(ctx, signal); return }
   if (id === OAR_GROUP_ID) { await openOarGroupSettings(ctx, signal); return }
   if (id.startsWith('oar:')) { await openOarSettings(ctx, id.slice('oar:'.length), signal); return }

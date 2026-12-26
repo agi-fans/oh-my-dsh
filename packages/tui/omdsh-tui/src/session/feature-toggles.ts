@@ -77,20 +77,14 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     hidden: true,
   },
   {
-    id: 'tool-ralph',
-    label: 'Ralph loop',
-    description: 'Let the model re-run a task until it reports completion. Off by default because the tool is a self-report, not an evaluation.',
-    enabledByDefault: false,
-  },
-  {
     id: 'repeat-tool-reminder',
     label: 'Repeat-tool reminder',
     description: 'Nudge the model out of identical tool-call loops. Off removes the advisory text those nudges add to the context.',
     enabledByDefault: true,
   },
   {
-    id: 'tool-exec-host',
-    rowIds: ['exec-host', 'exec-host-ssh-config', 'tool-exec-host'],
+    id: 'exec-host-policy',
+    rowIds: ['exec-host', 'exec-host-ssh-config', 'exec-host-policy'],
     label: 'Remote SSH environments (experimental)',
     description: 'Discover SSH hosts from ~/.ssh/config and run file, search, shell and PTC tools remotely via /env. Off by default.',
     enabledByDefault: false,

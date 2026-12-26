@@ -127,9 +127,19 @@ export class BtwService extends Service {
     try {
       signal.throwIfAborted()
       const cwd = currentWorkingDirectory(ctx, parent.session)
-      const seed = btwSeed(parent.session, id, cwd, ctx.get('sessionData'))
-      handle = await ctx.get('agents')!.create({ sessionId: id, seed, inheritedEventCount: SessionLogOffset(prefixEvents),
-        meta: { cwd, parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET }, agentOptions: { ...selection, maxTokens: 8192 }, signal, setup })
+      const sessionData = ctx.get('sessionData')
+      if (sessionData === undefined) throw new Error('Session data service is required for side consultations.')
+      const seed = btwSeed(parent.session, id, cwd, sessionData)
+      const data = await sessionData.create(
+        id,
+        { cwd, parentSession: parent.id, isSeeded: true, origin: 'side', agentPreset: BTW_PRESET },
+        { seed, inheritedEventCount: SessionLogOffset(prefixEvents), signal },
+      )
+      handle = await ctx.get('agents')!.createFromData(data, {
+        agentOptions: { ...selection, maxTokens: 8192 },
+        signal,
+        setup,
+      })
       const agent = handle.agent
       signal.throwIfAborted()
       ctx.get('goals')?.disarm(agent)

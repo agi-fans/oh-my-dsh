@@ -17,7 +17,8 @@ describe('preset tool presentation on the wire', () => {
 
   it('sends the native catalog for the standard preset', async () => {
     const names = await wireToolNames('standard')
-    expect(names).toContain('workflow_run')
+    expect(names).not.toContain('workflow_run')
+    expect(names).not.toContain('ralph')
     expect(names).toContain('enter_worktree')
     expect(names).toContain('exit_worktree')
     // Exactly one shell stack mounts per host: the bash tool gates off Windows

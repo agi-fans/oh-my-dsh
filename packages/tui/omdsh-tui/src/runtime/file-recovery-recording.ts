@@ -31,7 +31,7 @@ export class TurnRecoveryRecording {
         await this.save(current.record).catch(() => {})
       }
       return decision
-    }, true)
+    }, { prepend: true })
     ctx.on('agent/turn-stopping', async ({ agent }) => { const state = this.active.get(agent); if (state !== undefined) await this.finish(state) })
     ctx.on('agent/status', ({ agent, status }) => { const state = this.active.get(agent); if (status === 'idle' && state !== undefined) void this.finish(state) })
     ctx.on('agent/disposed', ({ agent }) => { this.active.delete(agent) })

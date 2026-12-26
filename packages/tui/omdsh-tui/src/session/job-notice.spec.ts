@@ -33,6 +33,8 @@ describe('formatJobNotice', () => {
     expect(formatJobNotice(snapshot({ status: 'killed' }))).toBe('Background job bash-1 stopped · pnpm test')
     expect(formatJobNotice(snapshot({ status: 'failed', label: '  ', detail: '  ' })))
       .toBe('Background job bash-1 failed')
+    expect(formatJobNotice(snapshot({ label: 'pnpm test --watch', description: 'Run unit tests', detail: 'exit code: 0' })))
+      .toBe('Background job bash-1 completed · Run unit tests · exit code: 0')
   })
 })
 
@@ -41,8 +43,9 @@ describe('jobNoticeFor', () => {
     expect(jobNoticeFor(snapshot(), owner, owner)).toContain('Background job bash-1 completed')
   })
 
-  it('stays silent for subagent jobs and other owners', () => {
+  it('stays silent for subagent jobs, attached foreground jobs, and other owners', () => {
     expect(jobNoticeFor(snapshot({ kind: 'subagent' }), owner, owner)).toBeUndefined()
+    expect(jobNoticeFor(snapshot({ attached: true }), owner, owner)).toBeUndefined()
     expect(jobNoticeFor(snapshot(), other, owner)).toBeUndefined()
     expect(jobNoticeFor(snapshot(), undefined, owner)).toBeUndefined()
     expect(jobNoticeFor(snapshot(), owner, undefined)).toBeUndefined()

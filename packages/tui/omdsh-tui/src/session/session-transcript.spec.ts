@@ -109,7 +109,24 @@ async function fixture(tty = false, durableRoot?: string, commands = false) {
     await options.setup?.(agentCtx, agent)
     return { agent, dispose: async () => undefined } as unknown as AgentHandle
   }
-  ctx.provide('agents', { create, resume: create, get: (id: string) => agents.get(id) })
+  async function createFromData(
+    data: { readonly header: { readonly id: SessionId; readonly cwd?: string; readonly parentSession?: SessionId; readonly isSeeded?: boolean; readonly agentPreset?: string }; readonly inheritedEventCount: SessionLogOffset; snapshotEvents(): readonly SessionEvent[] },
+    options?: { setup?: (context: Context, agent: Agent) => Promise<void> },
+  ) {
+    return create({
+      sessionId: data.header.id,
+      seed: data.snapshotEvents(),
+      inheritedEventCount: data.inheritedEventCount,
+      meta: {
+        ...(data.header.cwd === undefined ? {} : { cwd: data.header.cwd }),
+        ...(data.header.parentSession === undefined ? {} : { parentSession: data.header.parentSession }),
+        isSeeded: data.header.isSeeded === true,
+        ...(data.header.agentPreset === undefined ? {} : { agentPreset: data.header.agentPreset }),
+      },
+      ...(options?.setup === undefined ? {} : { setup: options.setup }),
+    })
+  }
+  ctx.provide('agents', { create, createFromData, resume: create, get: (id: string) => agents.get(id) })
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }),
   })

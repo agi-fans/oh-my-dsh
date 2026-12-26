@@ -39,7 +39,7 @@ When the agent is already working through a multi-step turn, you do not have to 
 Pending messages appear above the input box labeled as follow-up (`next turn`) or steering (`next step`):
 
 - Press **`Alt+↑`** to pull the most recent queued message back into the input box for editing (any existing draft is preserved and restored if you cancel).
-- Run **`/queue`** to inspect, edit, reorder, or delete pending messages.
+- Run **`/queue`** (or press `Alt+Q`) to inspect, edit, reorder, delete, or resume pending messages. If queued messages paused after you stopped a turn, press **`Alt+Enter`** inside `/queue` or run **`/queue resume`** to continue them.
 
 ## 3. Track multi-turn work with Todos and `/goal`
 
@@ -64,7 +64,7 @@ When a task spans many turns (for example, migrating dozens of endpoints and mak
 
 When a build, server, or long test keeps running in the background, open `/jobs`:
 
-- View every running or finished job and its elapsed time.
+- View every running or finished job (using its human-readable description when provided, with the full command in previews) and its elapsed time.
 - Select a job to tail its stdout/stderr live—**reading output in `/jobs` does not interfere with the agent’s own output reading**.
 - Stop a stuck or unwanted job cleanly with confirmation.
 

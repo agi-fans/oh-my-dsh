@@ -431,14 +431,14 @@ describe('LocalTui (tty)', () => {
         tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
         void tui.readline()
         press(term, '/settings\r\t')
-        press(term, '\x1b[B\x1b[B')
+        press(term, '\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B')
         const screen = emulatedScreenRows(term.captured).map(stripAnsi).join('\n')
-        expect(screen).toMatch(new RegExp(`Ralph loop\\s+${initial}`, 'u'))
+        expect(screen).toMatch(new RegExp(`Timeline task tree \\(experimental\\)\\s+${initial}`, 'u'))
         press(term, '\r')
         const patch = readFileSync(featurePatch, 'utf8')
         expect(patch).toContain(handwritten.trim())
-        if (initial === 'off') expect(patch).toContain('- id: tool-ralph\n  disabled: false')
-        else expect(patch).not.toContain('tool-ralph')
+        if (initial === 'off') expect(patch).toContain('- id: timeline\n  disabled: false')
+        else expect(patch).not.toContain('timeline')
         tui.dispose()
         tui = undefined
       }

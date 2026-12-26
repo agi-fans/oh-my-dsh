@@ -408,10 +408,10 @@ describe('Features section', () => {
     const lines = renderSettings(open, theme, 80, 40).lines.join('\n')
     expect(lines).toContain('Record file changes')
     expect(lines).toContain('Session history tools')
-    expect(lines).toContain('Ralph loop')
+    expect(lines).toContain('Timeline task tree (experimental)')
     expect(lines).toContain('Repeat-tool reminder')
-    // ralph ships off; the rest ship on.
-    expect(lines).toMatch(/Ralph loop\s+off/u)
+    // timeline ships off; workspace-changes, tool-session-query, and repeat-tool-reminder ship on.
+    expect(lines).toMatch(/Timeline task tree \(experimental\)\s+off/u)
   })
 
   it('states that live application depends on the profile host', () => {
@@ -443,9 +443,9 @@ describe('Features section', () => {
   it('turns a shipped-off feature on without touching the others', () => {
     const items = tuiSettingItems(prefs, undefined, features)
     const start = createSettings(prefs, undefined, undefined, features)
-    const at = items.findIndex(item => item.id === 'feature:tool-ralph')
+    const at = items.findIndex(item => item.id === 'feature:timeline')
     const command = applySettingsEvent({ ...start, selected: at }, key('right'))
-    expect(command.kind === 'apply' && command.state.features?.['tool-ralph']).toBe(true)
+    expect(command.kind === 'apply' && command.state.features?.['timeline']).toBe(true)
     expect(command.kind === 'apply' && command.state.features?.['workspace-changes']).toBe(true)
   })
 })

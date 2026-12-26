@@ -229,18 +229,18 @@ describe('ToolPresentationBridge', () => {
     const localCall = { type: 'tool/call', seq: 5, data: { callId: 'c2', name: 'owned', arguments: '{}' } } as unknown as SessionEvent
     const events = [switchRemote, remoteCall, remoteResult, switchLocal, localCall]
     const agent = { session: { header: { cwd: '/local' }, snapshotEvents: () => events } } as unknown as Agent
-    let selection: { host: string; cwd: string } | undefined = { host: 'ssh-build', cwd: '/srv/app' }
+    let selection: { kind: 'local' } | { kind: 'exec-host'; id: string; cwd: string } = { kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' }
     const bridge = createToolPresentationBridge({
       tools: { get: () => ({ presentCall: () => ({ card: 'generic' as const, title: 'Read', locations: [{ path: 'a.ts' }] }) }) },
-      get: (key: string) => key === 'toolExecHosts'
-        ? { selectionOf: () => selection }
+      get: (key: string) => key === 'execHostPolicy'
+        ? { currentHost: () => selection }
         : key === 'workingDirectory'
           ? { get: () => '/local', defaultDirectory: '/local', host: () => undefined }
           : undefined,
     } as unknown as Context)
 
     expect(bridge.event(agent, remoteCall)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
-    selection = undefined
+    selection = { kind: 'local' }
     expect(bridge.event(agent, remoteResult)).toMatchObject({ cwd: '/srv/app', remoteHost: 'ssh-build' })
     expect(bridge.event(agent, localCall)).toEqual({ cwd: '/local', call: { card: 'generic', title: 'Read', locations: [{ path: 'a.ts' }] } })
 

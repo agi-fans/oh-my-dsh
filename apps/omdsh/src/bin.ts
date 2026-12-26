@@ -58,5 +58,16 @@ if (invocation.exec !== undefined) {
   }
 } else {
   const { runOmdsh } = await import('./boot.ts')
-  await runOmdsh(invocation.prompt, invocation.resume)
+  try {
+    await runOmdsh(invocation.prompt, invocation.resume)
+  } catch (error) {
+    const { credentialsDocumentFailureOf, formatCredentialsFailureGuidance } = await import('./credentials-diagnostic.ts')
+    const failure = credentialsDocumentFailureOf(error)
+    if (failure !== undefined) {
+      process.stderr.write(formatCredentialsFailureGuidance(failure) + '\n')
+      process.exitCode = 1
+    } else {
+      throw error
+    }
+  }
 }

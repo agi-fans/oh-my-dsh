@@ -7,10 +7,15 @@ import type { TuiDocumentPosition, TuiDocumentSource, TuiPrompt } from '../defin
 import { confirmPrompt, readPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
 import { formatDuration } from '../chrome/status-line.ts'
-import { JOB_STATUS_WORD } from '../session/job-notice.ts'
+import { JOB_STATUS_WORD, jobDisplayTitle } from '../session/job-notice.ts'
 
 const live = (job: JobView) => job.status === 'running' || job.status === 'stopping'
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+const distinctCommand = (job: JobView): string | undefined => {
+  const description = job.description?.trim()
+  const label = job.label.trim()
+  return description !== undefined && description !== '' && label !== '' && label !== description ? label : undefined
+}
 
 export async function browseJobs(ctx: Context, invocation: CommandInvocation, initialId?: string, stop = false): Promise<void> {
   const lifetime = new AbortController()
@@ -33,7 +38,8 @@ export async function browseJobs(ctx: Context, invocation: CommandInvocation, in
     refresh(true)
     const job = current(id)
     if (failed || !job || job.status !== 'running' || signal.aborted) return
-    if (!await confirmPrompt(prompt, { title: t('Stop job'), question: t('Stop this background job?'), detail: `${job.label || job.kind}\n${job.id}`,
+    if (!await confirmPrompt(prompt, { title: t('Stop job'), question: t('Stop this background job?'),
+      detail: [jobDisplayTitle(job), distinctCommand(job), job.id].filter(Boolean).join('\n'),
       acceptLabel: t('Stop job'), cancelLabel: t('Keep running'), signal }) || signal.aborted) return
     refresh(true)
     const latest = current(id)
@@ -58,7 +64,8 @@ export async function browseJobs(ctx: Context, invocation: CommandInvocation, in
         // The host owns retention. The reader bounds its own snapshot and reports clipping.
         const tail = text.slice(-262_144).split('\n').slice(-10_000).join('\n')
         const clipped = tail.length !== text.length
-        source = { text: [status(state), retained.lossy ? t('Earlier output is no longer retained.') : '',
+        const command = distinctCommand(state)
+        source = { text: [status(state), command ?? '', retained.lossy ? t('Earlier output is no longer retained.') : '',
           clipped ? t('Showing the latest output; earlier text is omitted from this view.') : '',
           tail || t('No retained output for this job.')].filter(Boolean).join('\n\n') }
       } catch (error) {
@@ -74,7 +81,7 @@ export async function browseJobs(ctx: Context, invocation: CommandInvocation, in
     ]
     try {
       while (!signal.aborted) {
-        const action = await prompt({ ...readPrompt({ title: t('Job output'), question: job.label || job.kind, source: read(position?.following !== false),
+        const action = await prompt({ ...readPrompt({ title: t('Job output'), question: jobDisplayTitle(job), source: read(position?.following !== false),
           tail: true, ...(position === undefined ? {} : { position }), onPosition: value => { position = value }, signal }),
           options: options(), refreshOptions: options, refreshDocumentSource: read })
         if (signal.aborted || action === null || action === 'back') return
@@ -94,8 +101,11 @@ export async function browseJobs(ctx: Context, invocation: CommandInvocation, in
     let selected: string | undefined, key = '', cached: NonNullable<TuiPrompt['options']> = []
     const options = (): NonNullable<TuiPrompt['options']> => {
       refresh()
-      const next = [...rows.filter(live), ...rows.filter(job => !live(job))].map(job => ({ label: job.label || job.kind, value: job.id as string,
-        description: status(job), preview: `${job.id}\n${job.kind}`, disabled: failed }))
+      const next = [...rows.filter(live), ...rows.filter(job => !live(job))].map(job => {
+        const command = distinctCommand(job)
+        return { label: jobDisplayTitle(job), value: job.id as string,
+          description: status(job), preview: [job.id, job.kind, command].filter(Boolean).join('\n'), disabled: failed }
+      })
       next.push({ label: t('Refresh'), value: '__refresh__', description: '', preview: '', disabled: false })
       const nextKey = JSON.stringify(next)
       if (key !== nextKey) { cached = next; key = nextKey }

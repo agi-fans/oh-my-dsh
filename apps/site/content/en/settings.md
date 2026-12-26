@@ -46,10 +46,11 @@ The sections below follow the exact tab order in `/settings`.
 | Entry | Purpose |
 |---|---|
 | **Model and reasoning** | Opens `/model` to change the saved default or press `Ctrl+D` for this session only. |
+| **Auxiliary models** | Configure the shared auxiliary model (with live `Automatic` resolution preview), shared reasoning effort, and per-task overrides for active background tasks such as session titles, Timeline reports, and Auto review; press `Ctrl+R` to restore inherited defaults. |
 | **DeepSeek account** | Sign in/out of the shared DeepSeek account, view profile, top-up/grant balances, and account notices, or pick a `deepseek-account` model. |
 | **Sign in / Add API key** | Activate a built-in provider and store its API key, or add a custom API provider. |
 | **Sign out / Remove key** | Sign out of the shared account or remove locally stored API keys (leaves environment variables untouched). |
-| **Endpoints and model lists** | Edit base URL, API protocol (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), model definitions (ID, context window, max output, text/image inputs, reasoning levels), `pi-ai` **`Compatibility overrides`** (`compat` booleans, enums, integers, and JSON objects at provider or per-model level), or run **`Fetch available models`**. |
+| **Endpoints and model lists** | Edit base URL, API protocol (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), model definitions (ID, context window, max output, text/image inputs—defaulting newly added DeepSeek entries to `text, image`—and reasoning levels including editable `off` API wire values), `pi-ai` **`Compatibility overrides`** (`compat` booleans, enums, integers, and JSON objects at provider or per-model level), clean up stale `modelOverrides` for models removed from an installed `pi-ai` catalog, or run **`Fetch available models`**. |
 
 > Secret inputs are masked and never echoed; leaving an API key blank preserves the existing credential. Native DeepSeek routes require a Messages-compatible endpoint (`baseURL` only—`protocol` is fixed).
 
@@ -65,7 +66,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 - **Tool parallelism:** Maximum safe parallel tool calls in a single step (separate from subagent concurrency); edits save immediately.
 - **File recovery snapshots:** Off by default. Captures per-turn snapshots so you can restore files via `Alt+R` in the Session Tree. See [Sessions and recovery](sessions.md#3-recovering-turn-files-file-recovery-snapshots).
 - **Tmux location context:** On by default inside real POSIX `tmux` panes (`$TMUX_PANE`), injecting session/window/pane layout context on layout changes (configurable minimum refresh interval; zero overhead outside tmux).
-- **Computer use:** Available on macOS and Windows (off by default, even though upstream defaults it on). Enables built-in desktop automation (`cua` inside `run_code` under `PTC`, `cua_run_code` under other presets) live without restarting, automatically guides through missing macOS Accessibility/Screen Recording permissions or Windows desktop issues on activation (on macOS, choose **Quit & Reopen** or toggle Computer use off and back on after granting Screen Recording), controls whether the model may send system-wide mouse and keyboard input, and lets you clear saved per-application approvals or denials. On first application access it shows a one-time notice, and application/system-input approvals default to a 30-second Host timeout; the TUI shows a countdown and Ctrl+T (or starting an answer) pauses it. The upstream `computer-use` skill is registered while enabled.
+- **Computer use:** Available on macOS and Windows (off by default, even though upstream defaults it on). Enables built-in desktop automation (`cua` inside `run_code` under `PTC`, `cua_run_code` under other presets) live without restarting, automatically guides through missing macOS Accessibility/Screen Recording permissions or Windows desktop issues on activation (on macOS, choose **Quit & Reopen** or toggle Computer use off and back on after granting Screen Recording), controls whether the model may send system-wide mouse and keyboard input (allowed by default once enabled; block it to keep automation window-only), and lets you clear saved per-application approvals or denials. On first application access it shows a one-time notice, and application/system-input approvals default to a 30-second Host timeout; the TUI shows a countdown and Ctrl+T (or starting an answer) pauses it. The upstream `computer-use` skill is registered while enabled.
 - **Retain worktree on archive:** Shown when Git Worktrees is enabled; defaults to `true` so archiving a session in `/resume` keeps its worktree until you turn this off.
 
 ### Agents / Subagents
@@ -87,7 +88,6 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 |---|---|---|
 | **Record file changes** | On | Stops per-turn changed-file tracking and Git snapshots |
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
-| **Ralph loop** | Off | Keeps the loop tool disabled until explicitly enabled here |
 | **Repeat tool reminder** | On | Stops injecting reminders when the model repeats the same tool call |
 | **Remote SSH environments (experimental)** | Off | Discovers SSH hosts from `~/.ssh/config` and enables `/env` remote tool execution (`Off` leaves SSH configs and tool schemas untouched) |
 | **Forge PR/MR integration (experimental)** | Off | Enables `/pr` and `/mr` to inspect bound change requests, checks, and review threads; requires the `gh` or `glab` CLI |

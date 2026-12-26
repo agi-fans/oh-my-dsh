@@ -57,10 +57,14 @@ describe('model catalog drafts', () => {
     expect(h.result).toEqual([{ id: 'one', maxTokens: 2000, input: ['text', 'image'] }])
   })
 
-  it('preserves unknown reasoning keys and off values, and edits only thinking API values', async () => {
-    const h = await edit(['model:0', 'reasoning', request => { expect(request.options?.find(row => row.value === 'level:off')?.disabled).toBe(true); return '@levels' },
-      'off, high, future', 'level:high', 'custom-high', '@done', 'keep', '@keep'], [{ id: 'one', reasoningEfforts: { off: 'disabled', high: 'old-high', unknown: 'keep' } }], { reasoningLevels: levels })
-    expect(h.result).toEqual([{ id: 'one', reasoningEfforts: { off: 'disabled', high: 'custom-high', future: 'future', unknown: 'keep' } }])
+  it('preserves unknown reasoning keys and edits off and thinking API values', async () => {
+    const h = await edit(['model:0', 'reasoning', request => {
+      const offRow = request.options?.find(row => row.value === 'level:off')
+      expect(offRow?.disabled).not.toBe(true)
+      expect(offRow?.preview).toBe('disabled')
+      return '@levels'
+    }, 'off, high, future', 'level:off', 'none', 'level:high', 'custom-high', '@done', 'keep', '@keep'], [{ id: 'one', reasoningEfforts: { off: 'disabled', high: 'old-high', unknown: 'keep' } }], { reasoningLevels: levels })
+    expect(h.result).toEqual([{ id: 'one', reasoningEfforts: { off: 'none', high: 'custom-high', future: 'future', unknown: 'keep' } }])
   })
 
   it('requires a thinking level and defaults blank API values to their level', async () => {

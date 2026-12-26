@@ -162,6 +162,21 @@ describe('jobsText', () => {
     const text = jobsText([snapshot({ label: 'grep a|b' })], 1_000)
     expect(text).toContain('grep a\\|b')
   })
+
+  it('prefers job description over raw command label in table and replay header', async () => {
+    const described = snapshot({
+      label: 'pnpm --filter @agi-fans/dsh-tui test',
+      description: 'Run TUI test suite',
+    })
+    expect(jobsText([described], 1_000)).toContain('| `bash-1` | running · 0s | Run TUI test suite |')
+    const { ctx, agent, readAt } = await jobsHarness([described])
+    readAt.mockReturnValueOnce({ chunks: [{ at: 0, text: 'running\n', channel: 'log' }], next: 8, lossy: false } as never)
+    const result = await run(ctx, agent, '/jobs bash-1')
+    const output = result?.kind === 'success' ? result.text : ''
+    expect(output).toContain('Run TUI test suite · running')
+    expect(output).toContain('`pnpm --filter @agi-fans/dsh-tui test`')
+    await ctx.fiber.dispose()
+  })
 })
 
 

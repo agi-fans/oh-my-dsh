@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
 import { JobId, type JobOutputRead, type JobView } from '@deepseek-ai/dsh-jobs'
 import { formatDuration } from '../chrome/status-line.ts'
-import { JOB_STATUS_WORD } from '../session/job-notice.ts'
+import { JOB_STATUS_WORD, jobDisplayTitle } from '../session/job-notice.ts'
 import { browseJobs } from './jobs-browser.ts'
 import type {} from '../runtime/session-runtime.ts'
 import { registerCommands } from './registration.ts'
@@ -36,7 +36,7 @@ export function jobsText(jobs: readonly JobView[], now: number): string {
     '',
     '| Job | Status | Description |',
     '|---|---|---|',
-    ...jobs.map(job => `| \`${job.id}\` | ${statusCell(job, now)} | ${(job.label || '—').replace(/\|/gu, '\\|')} |`),
+    ...jobs.map(job => `| \`${job.id}\` | ${statusCell(job, now)} | ${(jobDisplayTitle(job) || '—').replace(/\|/gu, '\\|')} |`),
     '',
     '`/jobs <id>` replays a run\'s narration. `/jobs kill <id>` stops a running job.',
   ].join('\n')
@@ -67,14 +67,18 @@ function killJob(ctx: Context, invocation: CommandInvocation): CommandResult {
  */
 export function runText(snapshot: JobView, read: JobOutputRead, now: number): string {
   const narration = read.chunks.filter(chunk => chunk.channel === 'log')
-  const header = `${snapshot.label || snapshot.kind} · ${statusCell(snapshot, now)}`
+  const title = jobDisplayTitle(snapshot)
+  const header = `${title} · ${statusCell(snapshot, now)}`
+  const rawLabel = snapshot.label.trim()
+  const commandLine = snapshot.description?.trim() && rawLabel !== '' && rawLabel !== title ? `\`${rawLabel}\`` : undefined
   if (narration.length === 0) {
-    return [header, '', read.chunks.length === 0
+    return [header, ...(commandLine === undefined ? [] : [commandLine]), '', read.chunks.length === 0
       ? 'This run has not narrated anything yet.'
       : 'This run only wrote model-facing output, which stays with the model.'].join('\n')
   }
   return [
     header,
+    ...(commandLine === undefined ? [] : [commandLine]),
     '',
     ...(read.lossy ? ['Earlier narration is no longer retained.', ''] : []),
     ...narration.map(chunk => (chunk.gapBefore === true ? '…\n' : '') + chunk.text.replace(/\n$/u, '')),

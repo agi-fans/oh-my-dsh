@@ -9,17 +9,52 @@ import type {
   ExecHostRegistry,
   ExecHostRunner,
 } from '@deepseek-ai/dsh-exec-host'
-import type { ToolExecHost, ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
+import type { AllowedHost, ExecHostPolicyService } from '@deepseek-ai/dsh-exec-host-policy'
 import { z } from 'zod'
 import { askPrompt, choosePrompt, confirmPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
-import { currentWorkingDirectory } from '../session/working-directory.ts'
+import { currentWorkingDirectory, workspaceDirectories } from '../session/working-directory.ts'
 import { registerCommands } from './registration.ts'
 
 export const name = 'omdsh-command-env'
 export const inject = ['commands', 'tui', 'omdshSession']
 
 type TranslateFn = (source: string, values?: Record<string, string | number>) => string
+
+interface EnvHost {
+  readonly handle: string
+  readonly displayName: string
+  readonly local: boolean
+}
+
+function availableHosts(ctx: Context): readonly EnvHost[] {
+  const remote = (ctx.get('execHosts')?.list() ?? []).map(host => ({
+    handle: String(host.handle),
+    displayName: host.displayName,
+    local: false,
+  }))
+  return [{ handle: 'local', displayName: 'Local machine', local: true }, ...remote]
+}
+
+async function commitHostSelection(
+  policy: ExecHostPolicyService,
+  agent: Agent,
+  target: AllowedHost,
+  signal?: AbortSignal,
+): Promise<void> {
+  const previous = policy.allowedHosts(agent.session)
+  policy.setAllowedHosts(agent.session, [target])
+  try {
+    await policy.setCurrentHost(agent, target, signal)
+  } catch (error) {
+    try {
+      policy.setAllowedHosts(agent.session, previous)
+    } catch {
+      // Preserve the original failure when restoring the previous list fails.
+    }
+    throw error
+  }
+}
 
 interface ProbeRequest {
   readonly base: string | null
@@ -124,10 +159,10 @@ async function confirmHostKey(
 }
 
 function resolveRequestedHost(
-  hosts: readonly ToolExecHost[],
+  hosts: readonly EnvHost[],
   token: string,
   t: TranslateFn,
-): ToolExecHost {
+): EnvHost {
   const byHandle = hosts.find(host => host.handle === token)
   if (byHandle !== undefined) return byHandle
   if (token.toLowerCase() === 'local') {
@@ -148,19 +183,22 @@ function resolveRequestedHost(
 
 function formatStatusMarkdown(
   ctx: Context,
-  toolEnvs: ToolExecHostService,
+  policy: ExecHostPolicyService,
   agent: Agent,
 ): string {
-  const selected = toolEnvs.selectionOf(agent.session)
+  const current = policy.currentHost(agent.session)
+  const selected = current.kind === 'exec-host' ? current : undefined
   const localCwd = currentWorkingDirectory(ctx, agent.session)
-  const hosts = toolEnvs.hosts()
-  const activeHost = selected === undefined ? undefined : hosts.find(host => host.handle === selected.host)
+  const dirs = workspaceDirectories(ctx, agent.session)
+  const hosts = availableHosts(ctx)
+  const activeHost = selected === undefined ? undefined : hosts.find(host => host.handle === selected.id)
   const lines = [
     '## Execution environment',
     '',
-    `- **Active host:** ${selected === undefined ? 'local (Local machine)' : `\`${activeHost?.displayName ?? selected.host}\` (\`${selected.host}\`)`}`,
+    `- **Active host:** ${selected === undefined ? 'local (Local machine)' : `\`${activeHost?.displayName ?? selected.id}\` (\`${selected.id}\`)`}`,
     `- **Tool directory:** \`${selected === undefined ? localCwd : selected.cwd}\``,
     `- **Local workspace:** \`${localCwd}\``,
+    ...(dirs.length > 1 ? [`- **Workspace directories:** ${dirs.map(dir => `\`${dir}\``).join(', ')}`] : []),
     '',
     '| Handle | Name | Location |',
     '|---|---|---|',
@@ -171,19 +209,20 @@ function formatStatusMarkdown(
 
 async function applyLocalEnvironment(
   ctx: Context,
-  toolEnvs: ToolExecHostService,
+  policy: ExecHostPolicyService,
   agent: Agent,
+  signal: AbortSignal,
   t: TranslateFn,
 ): Promise<string> {
-  await toolEnvs.set(agent.session, undefined)
+  await commitHostSelection(policy, agent, { kind: 'local' }, signal)
   return t('Tool calls now run on the local machine ({cwd}).', { cwd: currentWorkingDirectory(ctx, agent.session) })
 }
 
 async function applyRemoteEnvironment(
   ctx: Context,
-  toolEnvs: ToolExecHostService,
+  policy: ExecHostPolicyService,
   agent: Agent,
-  host: ToolExecHost,
+  host: EnvHost,
   requestedPath: string | undefined,
   signal: AbortSignal,
   t: TranslateFn,
@@ -191,11 +230,11 @@ async function applyRemoteEnvironment(
   let targetPath = requestedPath
   const environments = ctx.get('execHosts')
   if (environments !== undefined) {
-    const current = toolEnvs.selectionOf(agent.session)
+    const current = policy.currentHost(agent.session)
     const runner = directoryProbeRunner(environments)
     const probed = await runner(
       environments.handle(host.handle),
-      { base: current?.host === host.handle ? current.cwd : null, path: requestedPath ?? null },
+      { base: current.kind === 'exec-host' && current.id === host.handle ? current.cwd : null, path: requestedPath ?? null },
       { signal, confirm: question => confirmHostKey(ctx, question, signal) },
     )
     if (probed.kind !== 'directory') {
@@ -206,20 +245,19 @@ async function applyRemoteEnvironment(
   if (targetPath === undefined) {
     throw new Error(t('Usage: /env [host [path]|local|status]'))
   }
-  const committed = await toolEnvs.set(agent.session, { host: host.handle, cwd: targetPath })
-  const cwd = committed?.cwd ?? targetPath
+  await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: targetPath }, signal)
   return t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
     host: host.displayName,
-    cwd,
+    cwd: targetPath,
   })
 }
 
 async function browseRemoteDirectory(
   ctx: Context,
-  toolEnvs: ToolExecHostService,
+  policy: ExecHostPolicyService,
   environments: ExecHostRegistry,
   agent: Agent,
-  host: ToolExecHost,
+  host: EnvHost,
   initialBase: string | null,
   signal: AbortSignal,
   t: TranslateFn,
@@ -274,10 +312,10 @@ async function browseRemoteDirectory(
     if (answer === '@back') return { ok: false, back: true }
     if (answer === '@use') {
       try {
-        const committed = await toolEnvs.set(agent.session, { host: host.handle, cwd: probed.path })
+        await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: probed.path }, signal)
         const message = t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
           host: host.displayName,
-          cwd: committed?.cwd ?? probed.path,
+          cwd: probed.path,
         })
         return { ok: true, message }
       } catch (error) {
@@ -317,7 +355,7 @@ async function browseRemoteDirectory(
 
 async function interactiveSwitch(
   ctx: Context,
-  toolEnvs: ToolExecHostService,
+  policy: ExecHostPolicyService,
   invocation: CommandInvocation,
   t: TranslateFn,
 ): Promise<CommandResult> {
@@ -325,14 +363,15 @@ async function interactiveSwitch(
   const agent = invocation.agent
   let diagnostic = ''
   while (!signal.aborted) {
-    const hosts = toolEnvs.hosts()
-    const current = toolEnvs.selectionOf(agent.session)
+    const hosts = availableHosts(ctx)
+    const active = policy.currentHost(agent.session)
+    const current = active.kind === 'exec-host' ? active : undefined
     const localCwd = currentWorkingDirectory(ctx, agent.session)
     const hasRemote = hosts.some(host => !host.local)
     const hint = hasRemote
       ? t('Remote tools use the chosen machine; @ file mentions, /diff, ! commands and file recovery stay on your local workspace.')
       : t('No remote SSH hosts discovered in ~/.ssh/config. Add a concrete Host entry or stay on Local machine.')
-    const selectedValue = current === undefined ? '@local' : `host:${current.host}`
+    const selectedValue = current === undefined ? '@local' : `host:${current.id}`
     const choice = await ctx.tui.prompt(choosePrompt({
       localize: ['actions'],
       title: t('Execution environment'),
@@ -341,15 +380,15 @@ async function interactiveSwitch(
       initialValue: selectedValue,
       options: [
         ...hosts.map(host => {
-          const active = host.local ? current === undefined : current?.host === host.handle
+          const isActive = host.local ? current === undefined : current?.id === host.handle
           const description = host.local
             ? localCwd
-            : [host.handle !== host.displayName ? host.handle : '', current?.host === host.handle ? current.cwd : ''].filter(Boolean).join(' · ')
+            : [host.handle !== host.displayName ? host.handle : '', current?.id === host.handle ? current.cwd : ''].filter(Boolean).join(' · ')
           return {
             label: host.local ? t('Local machine') : host.displayName,
             value: host.local ? '@local' : `host:${host.handle}`,
             ...(description === '' ? {} : { description }),
-            ...(active ? { badge: { label: 'current', tone: 'muted' as const } } : {}),
+            ...(isActive ? { badge: { label: 'current', tone: 'muted' as const } } : {}),
           }
         }),
         { label: t('Cancel'), value: '@cancel' },
@@ -359,7 +398,7 @@ async function interactiveSwitch(
     if (signal.aborted || choice === null || choice === '@cancel') return { kind: 'success' }
     if (choice === '@local') {
       try {
-        const message = await applyLocalEnvironment(ctx, toolEnvs, agent, t)
+        const message = await applyLocalEnvironment(ctx, policy, agent, signal, t)
         ctx.tui.notice(message)
         return { kind: 'success' }
       } catch (error) {
@@ -378,16 +417,17 @@ async function interactiveSwitch(
         title: host.displayName,
         question: t('Enter a directory path on {host}', { host: host.displayName }),
         detail: t('Directory path on remote host'),
-        initialInput: current?.host === host.handle ? current.cwd : '/',
+        initialInput: current?.id === host.handle ? current.cwd : '/',
         signal,
       }))
       if (signal.aborted) return { kind: 'success' }
       if (typed === null || typed.trim() === '') continue
       try {
-        const committed = await toolEnvs.set(agent.session, { host: host.handle, cwd: typed.trim() })
+        const target = typed.trim()
+        await commitHostSelection(policy, agent, { kind: 'exec-host', id: host.handle, cwd: target }, signal)
         ctx.tui.notice(t('Tool calls now run on {host} in {cwd}. (@ completions, /diff and ! commands remain local.)', {
           host: host.displayName,
-          cwd: committed?.cwd ?? typed.trim(),
+          cwd: target,
         }))
         return { kind: 'success' }
       } catch (error) {
@@ -397,11 +437,11 @@ async function interactiveSwitch(
     }
     const outcome = await browseRemoteDirectory(
       ctx,
-      toolEnvs,
+      policy,
       environments,
       agent,
       host,
-      current?.host === host.handle ? current.cwd : null,
+      current?.id === host.handle ? current.cwd : null,
       signal,
       t,
     )
@@ -417,8 +457,8 @@ async function interactiveSwitch(
 
 export async function handleEnvCommand(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
   const t = translator(ctx)
-  const toolEnvs = ctx.get('toolExecHosts')
-  if (toolEnvs === undefined) {
+  const policy = ctx.get('execHostPolicy')
+  if (policy === undefined) {
     return {
       kind: 'error',
       text: t('Remote SSH environments are not enabled. Turn on "Remote SSH environments (experimental)" under /settings → Plugins → Optional features and restart or reload.'),
@@ -426,24 +466,24 @@ export async function handleEnvCommand(ctx: Context, invocation: CommandInvocati
   }
   const raw = invocation.rawInput.trim()
   if (raw.toLowerCase() === 'status' || (raw === '' && ctx.tui.interactive !== true)) {
-    return { kind: 'success', text: formatStatusMarkdown(ctx, toolEnvs, invocation.agent) }
+    return { kind: 'success', text: formatStatusMarkdown(ctx, policy, invocation.agent) }
   }
   if (invocation.agent.status === 'running') {
     return { kind: 'error', text: t('Finish or interrupt the active turn before switching execution environments.') }
   }
-  if (raw === '') return interactiveSwitch(ctx, toolEnvs, invocation, t)
+  if (raw === '') return interactiveSwitch(ctx, policy, invocation, t)
   const space = raw.search(/\s/u)
   const hostToken = space < 0 ? raw : raw.slice(0, space)
   const pathArg = space < 0 ? undefined : raw.slice(space).trim()
   try {
-    const matched = resolveRequestedHost(toolEnvs.hosts(), hostToken, t)
+    const matched = resolveRequestedHost(availableHosts(ctx), hostToken, t)
     if (matched.local) {
       if (pathArg !== undefined && pathArg !== '') {
         return { kind: 'error', text: t('Usage: /env [host [path]|local|status]') }
       }
-      return { kind: 'success', text: await applyLocalEnvironment(ctx, toolEnvs, invocation.agent, t) }
+      return { kind: 'success', text: await applyLocalEnvironment(ctx, policy, invocation.agent, invocation.signal, t) }
     }
-    const message = await applyRemoteEnvironment(ctx, toolEnvs, invocation.agent, matched, pathArg, invocation.signal, t)
+    const message = await applyRemoteEnvironment(ctx, policy, invocation.agent, matched, pathArg, invocation.signal, t)
     return { kind: 'success', text: message }
   } catch (error) {
     if (invocation.signal.aborted) return { kind: 'success' }

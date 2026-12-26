@@ -732,14 +732,9 @@ describe('upstream capability adaptation rows', () => {
     const registry = code.find(entry => entry.id === 'tool-registry-ptc')
     expect(registry?.name).toBe('@deepseek-ai/dsh-tool-registry-ptc')
     expect(registry?.disabled).toBeFalsy()
-    // The workflow surface is a preset decision now: the native presets register
-    // it, the PTC preset does not, so no deny list has to name an Agent-scoped tool.
-    expect(pluginTree(presetPlugins('code')).map(entry => entry.name)).not.toContain('@deepseek-ai/dsh-tool-workflow')
-    for (const preset of ['standard', 'cordis']) {
-      const workflow = pluginTree(presetPlugins(preset)).find(entry => entry.id === 'tool-workflow')
-      expect(workflow?.name, preset).toBe('@deepseek-ai/dsh-tool-workflow')
-      // Existing sessions and preset tool policies retain this execution name.
-      expect(workflow?.config, preset).toEqual({ toolName: 'workflow_run' })
+    for (const preset of ['standard', 'code', 'cordis']) {
+      const names = pluginTree(presetPlugins(preset)).map(entry => entry.name)
+      expect(names, preset).toContain('@deepseek-ai/dsh-progress-updates')
     }
     for (const preset of ['standard', 'minimal', 'cordis']) {
       const names = pluginTree(presetPlugins(preset)).map(entry => entry.name)
@@ -774,16 +769,26 @@ describe('upstream capability adaptation rows', () => {
     const index = (id: string) => rows.findIndex(entry => entry.id === id)
     expect(row('exec-host')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host', disabled: true })
     expect(row('exec-host-ssh-config')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host-ssh-config', disabled: true })
-    expect(row('tool-exec-host')).toMatchObject({
-      name: '@deepseek-ai/dsh-tool-exec-host',
+    expect(row('exec-host-policy')).toMatchObject({
+      name: '@deepseek-ai/dsh-exec-host-policy',
       disabled: true,
-      config: { style: 'switch', allowHostSwitch: false },
+      config: { style: 'switch' },
     })
     expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
     expect(index('working-directory')).toBeLessThan(index('exec-host'))
     expect(index('subprocess')).toBeLessThan(index('exec-host'))
     expect(index('exec-host')).toBeLessThan(index('exec-host-ssh-config'))
-    expect(index('exec-host')).toBeLessThan(index('tool-exec-host'))
+    expect(index('exec-host')).toBeLessThan(index('exec-host-policy'))
+  })
+
+  it('mounts auxiliary-model slots and session-environment aligned with upstream base', () => {
+    const rows = productRows()
+    const row = (id: string) => rows.find(entry => entry.id === id)
+    expect(row('auxiliary-model')?.name).toBe('@deepseek-ai/dsh-auxiliary-model')
+    for (const slot of ['auxiliary-model-session-title', 'auxiliary-model-timeline-report', 'auxiliary-model-translation', 'auxiliary-model-auto-review']) {
+      expect(row(slot)?.name, slot).toBe('@deepseek-ai/dsh-auxiliary-model/slot')
+    }
+    expect(row('session-environment')?.name).toBe('@deepseek-ai/dsh-session-environment')
   })
 
   it('mounts opt-in Computer Use rows gated by platform and cuaEnabled', () => {

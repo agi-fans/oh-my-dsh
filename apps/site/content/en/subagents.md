@@ -58,10 +58,8 @@ Configure under `/settings` → **`Plugins` → `Agents` → `Subagents`**:
 - **Concurrency cap:** Caps active local and external children across the session tree (excluding the root); lowering it affects new spawns without killing running children.
 - **Allowed models:** Off by default; when enabled, restricts new subagent sessions to the chosen allowlist (`subagent_fork` keeps the parent route).
 
-### Orchestration tools and optional toggles
+### Optional overrides
 
-- **`workflow_run`:** Available under `Standard` for multi-step workflows (intentionally hidden under `PTC` so `run_code` remains the sole orchestration surface).
-- **Enable `ralph` loop:** Turn on `/settings` → **`Plugins` → `Optional features` → `Ralph loop`**.
 - **Enable `interrupt_agent`:** Disabled by default; to re-enable, add this entry to `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` and restart `omdsh`:
 
 ```yaml

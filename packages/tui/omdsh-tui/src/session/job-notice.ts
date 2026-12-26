@@ -52,17 +52,32 @@ export const JOB_STATUS_WORD: Record<JobStatus, string> = {
   failed: 'failed',
 }
 
+/** Preferred human-facing heading for a job: explicit description, then label, then kind. */
+export function jobDisplayTitle(snapshot: {
+  readonly description?: string
+  readonly label: string
+  readonly kind?: string
+}): string {
+  const description = snapshot.description?.trim()
+  if (description !== undefined && description !== '') return description
+  const label = snapshot.label.trim()
+  if (label !== '') return label
+  return snapshot.kind?.trim() ?? ''
+}
+
 /** One human-facing completion line for a background job. */
 export function formatJobNotice(snapshot: {
   readonly id: string
   readonly label: string
+  readonly description?: string
   readonly status: JobStatus
   readonly detail?: string
 }): string {
   const head = `Background job ${snapshot.id} ${JOB_STATUS_WORD[snapshot.status]}`
   const detail = truncateToWidth(snapshot.detail?.trim().split('\n')[0] ?? '', 28)
   const room = Math.max(0, 76 - visibleWidth(head) - (detail === '' ? 0 : visibleWidth(detail) + 3) - 3)
-  const label = room < 8 ? '' : truncateToWidth(snapshot.label.trim().split('\n')[0] ?? '', room)
+  const title = jobDisplayTitle({ ...(snapshot.description === undefined ? {} : { description: snapshot.description }), label: snapshot.label })
+  const label = room < 8 ? '' : truncateToWidth(title.split('\n')[0] ?? '', room)
   return head
     + (label === '' ? '' : ` · ${label}`)
     + (detail === '' ? '' : ` · ${detail}`)
@@ -74,11 +89,12 @@ export function formatJobNotice(snapshot: {
  * owned by another session is not this terminal's business.
  */
 export function jobNoticeFor(
-  snapshot: { readonly kind: JobView['kind']; readonly id: string; readonly label: string; readonly status: JobStatus; readonly detail?: string },
+  snapshot: { readonly kind: JobView['kind']; readonly id: string; readonly label: string; readonly description?: string; readonly status: JobStatus; readonly detail?: string; readonly attached?: boolean },
   owner: Agent | undefined,
   active: Agent | undefined,
 ): string | undefined {
   if (snapshot.kind === 'subagent') return undefined
+  if (snapshot.attached === true) return undefined
   if (owner === undefined || owner !== active) return undefined
   return formatJobNotice(snapshot)
 }

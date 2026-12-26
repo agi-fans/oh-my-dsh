@@ -38,8 +38,8 @@ describe('feature registry', () => {
     }
   })
 
-  it('gives ralph, forge, and timeline the off-by-default state the composition ships', () => {
-    expect(defaultFeatureStates()['tool-ralph']).toBe(false)
+  it('gives exec-host-policy, forge, and timeline the off-by-default state the composition ships', () => {
+    expect(defaultFeatureStates()['exec-host-policy']).toBe(false)
     expect(defaultFeatureStates()['forge']).toBe(false)
     expect(defaultFeatureStates()['timeline']).toBe(false)
     expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'forge')!)).toEqual(['forge', 'forge-github', 'forge-gitlab', 'forge-session'])
@@ -69,13 +69,13 @@ describe('feature registry', () => {
 })
 
 describe('feature block round trip', () => {
-  it('persists enabling Ralph and removes the override when it is disabled again', () => {
-    const enabled = { ...defaultFeatureStates(), 'tool-ralph': true }
+  it('persists enabling Timeline and removes the override when it is disabled again', () => {
+    const enabled = { ...defaultFeatureStates(), timeline: true }
     const first = replaceFeatureBlock(HAND_WRITTEN, renderFeatureBlock(enabled))
-    expect(first).toContain('- id: tool-ralph\n  disabled: false')
+    expect(first).toContain('- id: timeline\n  disabled: false')
     expect(featureStatesFromPatch(first)).toEqual(enabled)
     const second = replaceFeatureBlock(first, renderFeatureBlock(defaultFeatureStates()))
-    expect(second).not.toContain('tool-ralph')
+    expect(second).not.toContain('timeline')
     expect(featureStatesFromPatch(second)).toEqual(defaultFeatureStates())
     expect(second).toContain(HAND_WRITTEN.trim())
   })
@@ -88,8 +88,8 @@ describe('feature block round trip', () => {
   })
 
   it('reads explicit enable and disable rows only inside the managed block', () => {
-    const text = `${FEATURE_BLOCK_BEGIN}\n- id: tool-ralph\n  disabled: false\n- id: workspace-changes\n  disabled: true\n- id: unknown\n  disabled: false\n${FEATURE_BLOCK_END}\n- id: tool-ralph\n  disabled: true\n`
-    expect(featureStatesFromPatch(text)).toEqual({ ...defaultFeatureStates(), 'tool-ralph': true, 'workspace-changes': false })
+    const text = `${FEATURE_BLOCK_BEGIN}\n- id: timeline\n  disabled: false\n- id: workspace-changes\n  disabled: true\n- id: unknown\n  disabled: false\n${FEATURE_BLOCK_END}\n- id: timeline\n  disabled: true\n`
+    expect(featureStatesFromPatch(text)).toEqual({ ...defaultFeatureStates(), timeline: true, 'workspace-changes': false })
   })
 
   it('writes the off features and reads them back', () => {
@@ -137,16 +137,16 @@ describe('feature block round trip', () => {
     expect(featureStatesFromPatch(text)['workspace-changes']).toBe(false)
   })
 
-  it('toggles every composition row owned by tool-exec-host together and requires all rows to be enabled', () => {
-    const enabled = { ...defaultFeatureStates(), 'tool-exec-host': true }
+  it('toggles every composition row owned by exec-host-policy together and requires all rows to be enabled', () => {
+    const enabled = { ...defaultFeatureStates(), 'exec-host-policy': true }
     const patch = replaceFeatureBlock(HAND_WRITTEN, renderFeatureBlock(enabled))
-    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'tool-exec-host')!)
-    expect(rows).toEqual(['exec-host', 'exec-host-ssh-config', 'tool-exec-host'])
+    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'exec-host-policy')!)
+    expect(rows).toEqual(['exec-host', 'exec-host-ssh-config', 'exec-host-policy'])
     for (const id of rows) expect(patch).toContain(`- id: ${id}\n  disabled: false`)
     expect(featureStatesFromPatch(patch)).toEqual(enabled)
 
-    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: tool-exec-host\n  disabled: false\n${FEATURE_BLOCK_END}\n`
-    expect(featureStatesFromPatch(partial)['tool-exec-host']).toBe(false)
+    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: exec-host-policy\n  disabled: false\n${FEATURE_BLOCK_END}\n`
+    expect(featureStatesFromPatch(partial)['exec-host-policy']).toBe(false)
 
     const restored = replaceFeatureBlock(patch, renderFeatureBlock(defaultFeatureStates()))
     for (const id of rows) expect(restored).not.toContain(id)

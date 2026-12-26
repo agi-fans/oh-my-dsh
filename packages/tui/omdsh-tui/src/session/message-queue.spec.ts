@@ -43,12 +43,13 @@ function fixture(nextTurn: UserMessage[] = [], nextStep: UserMessage[] = [], loc
     },
   }
   const steer = vi.fn((message: UserMessage) => { inbox.splice('next-step', nextStep.length, 0, [message]) })
-  const agent = { inbox, get status() { return state.status }, steer, session: { snapshotEvents: () => events } } as unknown as Agent
+  const wake = vi.fn()
+  const agent = { inbox, get status() { return state.status }, steer, wake, session: { snapshotEvents: () => events } } as unknown as Agent
   const tui = { pendingInputs: pending, prompt: vi.fn<(prompt: TuiPrompt) => Promise<string | null>>(), notice: vi.fn(), restoreInput: vi.fn() }
   const assertActive = vi.fn()
   const restore = vi.fn(async (item: UserMessage): Promise<TuiSubmission> => ({ text: item.content.filter(block => block.type === 'text').map(block => block.text).join('\n'), images: [] }))
   const open = (signal = new AbortController().signal): Promise<void> => openMessageQueue({ agent, tui, assertActive, restore, signal })
-  return { agent, inbox, tui, pending, assertActive, restore, open, state, steer, events }
+  return { agent, inbox, tui, pending, assertActive, restore, open, state, steer, wake, events }
 }
 
 describe('pending message mutations', () => {
@@ -445,5 +446,23 @@ describe('recovered queue release deduplication', () => {
     expect(rows).toHaveLength(2)
     expect(tui.notice).toHaveBeenNthCalledWith(1, 'That message is already queued in this session.')
     expect(tui.notice).toHaveBeenNthCalledWith(2, 'That message was already sent in this session.')
+  })
+
+  it('offers Alt+Enter resume via agent.wake() only when stopped with pending inbox messages', async () => {
+    const running = fixture([message('queued while running')])
+    running.tui.prompt.mockResolvedValueOnce(null)
+    await running.open()
+    expect(running.tui.prompt.mock.calls[0]?.[0].actions?.some(action => action.valuePrefix === 'resume:')).toBe(false)
+
+    const paused = fixture([message('queued after stop')])
+    paused.state.status = 'idle'
+    paused.tui.prompt.mockImplementationOnce(async request => {
+      expect(request.actions?.some(action => action.key === 'Alt+Enter' && action.valuePrefix === 'resume:' && action.scope === 'list')).toBe(true)
+      expect(request.question).toContain('Paused after stop')
+      return 'resume:'
+    })
+    await paused.open()
+    expect(paused.wake).toHaveBeenCalledOnce()
+    expect(paused.tui.notice).toHaveBeenCalledWith('Resumed queued messages.', { transient: true })
   })
 })

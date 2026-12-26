@@ -19,12 +19,8 @@
               prefix: >-
                 You are a coding agent powered by the {{model}} model. Prefer programmatic tool calling for multi-step operations when the generated tools SDK is available.
 
-          # PTC presents the tool registry as a generated SDK over `run_code`, so a
-          # general-purpose `workflow_run` would be a second model-authored
-          # orchestration surface beside it. Nothing has to be denied here: the
-          # workflow tool is mounted by the native presets, and an Agent sees only
-          # the tools its own preset registers. `ralph` needs no entry either — the
-          # deployment ships it disabled.
+          - id: progress-updates
+            name: '@deepseek-ai/dsh-progress-updates'
 
           # PTC for this preset alone; `standard`, `minimal`, and `cordis` inherit the
           # deployment's native root registry. The row fails the mount when no PTC

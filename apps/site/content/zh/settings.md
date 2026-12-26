@@ -46,10 +46,11 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 | 入口 | 用途 |
 |---|---|
 | **模型与推理强度** | 等同 `/model`：切换全局默认或按 `Ctrl+D` 仅用于当前会话。 |
+| **辅助模型** | 配置后台任务的共用辅助模型（带实时 `Automatic` 解析预览）、共用推理强度，以及会话标题、Timeline 报告、自动审查等分任务覆盖；按 `Ctrl+R` 可恢复继承默认值。 |
 | **DeepSeek 账户** | 登录/退出共享的 DeepSeek 账户，查看账户资料、充值与赠送钱包余额及平台通知，或一键选用 `deepseek-account` 下的模型。 |
 | **登录 / 添加 API Key** | 激活内置模型服务商并加密保存 API Key（或添加自定义服务商）。 |
 | **退出登录 / 移除密钥** | 退出共享账户，或删除本地保存的服务商密钥（不影响环境变量）。 |
-| **服务地址与模型列表** | 编辑服务商的 Base URL、协议（`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages`）、模型列表（ID、上下文容量、最大输出、文本/图片输入类型与推理等级）、`pi-ai` 服务商与单模型级的 **`兼容性覆盖`**（`compat` 布尔项、枚举项、整数项与 JSON 对象），或点击 **`获取可用模型`** 自动拉取。 |
+| **服务地址与模型列表** | 编辑服务商的 Base URL、协议（`OpenAI Chat Completions` / `OpenAI Responses` / `Anthropic Messages`）、模型列表（ID、上下文容量、最大输出、文本/图片输入类型——新增 DeepSeek 模型默认勾选 `text, image`——以及含可编辑 `off` API wire 值的推理等级）、`pi-ai` 服务商与单模型级的 **`兼容性覆盖`**（`compat` 布尔项、枚举项、整数项与 JSON 对象），一键清理已从当前 `pi-ai` 目录移除的过期 `modelOverrides`，或点击 **`获取可用模型`** 自动拉取。 |
 
 > 密钥输入全程遮蔽，不会回显或写入普通日志；编辑服务商时密钥留空表示保留原凭据。注意 DeepSeek 原生端点仅兼容 Messages 协议，自建网关只需填写兼容的 `baseURL` 即可。
 
@@ -65,7 +66,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 - **工具并行度（`Tool parallelism`）**：限制单步内允许并行执行的只读/安全工具数（不影响子智能体并发上限）；修改后立即保存。
 - **文件恢复快照（`File recovery snapshots`）**：默认关闭。开启后为新回合捕获文件快照，改乱代码时可在会话树按 `Alt+R` 逐文件比对恢复，详见[会话与恢复](sessions.md#三按回合恢复文件文件恢复快照)。
 - **Tmux 位置上下文（`Tmux location context`）**：默认开启。仅在真实 POSIX `tmux` 窗格（`$TMUX_PANE`）内自动生效，向模型同步 session/window/pane 与布局变化（可调最短刷新间隔，默认 `0`）；非 tmux 环境零开销。
-- **电脑操作（`Computer use`）**：仅在 macOS 与 Windows 显示，默认关闭（上游已改为默认开启，omdsh 显式保持关闭）。免重启实时开关内置桌面自动化能力（`PTC` 预设下在 `run_code` 中直接提供 `cua`，其他预设提供 `cua_run_code`）；开启时自动检查并引导补齐缺失的 macOS 辅助功能/屏幕录制权限或 Windows 桌面状态（macOS 开启屏幕录制后需点**退出并重新打开**或在此关开一次重启助手），支持控制全局系统键鼠输入策略，并可清除已保存的应用允许/拒绝记录。首次访问应用时会显示一次性说明；应用与系统键鼠审批默认有 30 秒 Host 超时，TUI 会显示倒计时，按 Ctrl+T 或开始输入答案可暂停倒计时；启用期间会注册上游的 `computer-use` skill。
+- **电脑操作（`Computer use`）**：仅在 macOS 与 Windows 显示，默认关闭（上游已改为默认开启，omdsh 显式保持关闭）。免重启实时开关内置桌面自动化能力（`PTC` 预设下在 `run_code` 中直接提供 `cua`，其他预设提供 `cua_run_code`）；开启时自动检查并引导补齐缺失的 macOS 辅助功能/屏幕录制权限或 Windows 桌面状态（macOS 开启屏幕录制后需点**退出并重新打开**或在此关开一次重启助手），支持控制全局系统键鼠输入策略（启用后默认允许，可手动禁止以仅限窗口级自动化），并可清除已保存的应用允许/拒绝记录。首次访问应用时会显示一次性说明；应用与系统键鼠审批默认有 30 秒 Host 超时，TUI 会显示倒计时，按 Ctrl+T 或开始输入答案可暂停倒计时；启用期间会注册上游的 `computer-use` skill。
 - **归档时保留 worktree**：当内置 Git Worktrees 扩展启用时显示，默认开启（`true`），在 `/resume` 归档会话时保留该会话创建的 Git worktree；关闭后归档时会一并清理。
 
 ### 子代理（`Agents` / `Subagents`）
@@ -87,7 +88,6 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 |---|---|---|
 | **记录文件变更** | 开 | 不再逐回合记录改动文件，也不做回合起止 Git 快照 |
 | **会话历史工具** | 开 | 模型不再拥有历史会话检索/追踪工具（`session_search` 等） |
-| **Ralph 循环** | 关 | 保持关闭，需要时再在此开启 |
 | **重复工具提醒** | 开 | 不再在模型重复相同工具调用时插入防死循环提醒 |
 | **远端 SSH 执行环境（实验性）** | 关 | 从 `~/.ssh/config` 发现 SSH 主机，开启后可用 `/env` 切至远端运行模型工具（默认关闭，不读取 SSH 配置也不改动工具 schema） |
 | **Forge PR/MR 集成（实验性）** | 关 | 启用 `/pr` 与 `/mr` 查看绑定的变更请求、检查项与评审讨论；需要 `gh` 或 `glab` CLI |

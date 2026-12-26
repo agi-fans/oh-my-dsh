@@ -34,7 +34,7 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-user-questions` | 问题卡片；`/questions` 补答 |
 | `ui-plan` | `/plan` 与 plan review 卡片 |
 | `ui-goal` | `/goal`、区分 activation 的目标条、`Alt+G` 与 General → Current goal 管理页 |
-| `ui-jobs` | `/jobs` 实时选择器、非消费式输出阅读器与停止确认；行模式保留运行叙述 |
+| `ui-jobs` | `/jobs` 实时选择器（优先展示 `job.description` 并在预览/输出头保留命令）、非消费式输出阅读器与停止确认；行模式保留运行叙述 |
 | `ui-workflow-run` | 名册中的 Workflow 树、成员导航与 `/jobs <id>` 的输出观察 |
 | `ui-subagent` | 转录里的子 Agent 行与检查 |
 | `ui-model-selection` | `/model`（列表与参数补全） |
@@ -56,7 +56,7 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-open-in-app` `dsh-native-command` | 阅读器、图片预览、`/attach` 与 `/export` 的 Open（`openNativePath`）及 Editor |
 | `ui-settings` | `/settings` |
 | `ui-settings-general` | `/settings → General` |
-| `ui-settings-models` | `/login` 与 `/settings → Models` |
+| `ui-settings-models` `dsh-auxiliary-model` | `/login`、`/settings → Models`（含 `off` 推理 wire 值编辑与过期 `modelOverrides` 清理）及 `Models → Auxiliary models` 共用/分任务辅助模型配置 |
 | `ui-settings-account` | `/login` 与 `/settings → Models → DeepSeek account`（含账户通知阅读、动作与忽略上报） |
 | `ui-settings-mcp` `dsh-mcp-manager` | `/mcp` 与 `/settings → Plugins → Integrations → MCP servers`（实时增删、启停、`probe` 探测、`restart` 重连，与静态 `mcp.json` 并存） |
 | `dsh-agent-team` `dsh-tool-agent-team` | `/team [on\|off\|status]` 与 `team_task_*` 工具卡（按会话开启的 CAS 共享任务面板） |

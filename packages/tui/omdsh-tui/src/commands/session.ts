@@ -17,6 +17,8 @@ import { formatPermission } from '../chrome/status-line.ts'
 import { formatAgentPreset } from '../session/session-configuration.ts'
 import { readSessionLibrary, sortSessionRows, togglePinnedSession, updateSessionLibrary } from '../session/session-library.ts'
 import { contextOverviewDetails, type ContextOverview } from '../session/context-diagnostics.ts'
+import { workspaceDirectories } from '../session/working-directory.ts'
+import { canResumeQueue } from '../session/message-queue.ts'
 import { readReference } from '../runtime/reference-reader.ts'
 import { currentWorkingDirectory } from '../session/working-directory.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
@@ -341,6 +343,7 @@ function contextSnapshot(ctx: Context, invocation: CommandInvocation): ContextOv
   const workflow = controls.plan?.pending === true
     ? controls.plan.active ? 'Plan → Default (pending)' : 'Plan (pending)'
     : controls.plan?.active === true ? 'Plan' : 'Default'
+  const dirs = workspaceDirectories(ctx, invocation.agent.session)
   return {
     ...ctx.omdshSession.contextDiagnostics(invocation.agent),
     sessionId: invocation.agent.id, model: `${selection.provider}/${selection.model}`,
@@ -348,6 +351,7 @@ function contextSnapshot(ctx: Context, invocation: CommandInvocation): ContextOv
     agent: formatAgentPreset(controls.agentPreset ?? 'standard'), workflow,
     ...(controls.permission === undefined ? {} : { access: formatPermission(controls.permission) }),
     ...(controls.environment === undefined ? {} : { environment: `${controls.environment.displayName ?? controls.environment.host} · ${controls.environment.cwd}` }),
+    ...(dirs.length > 1 ? { workspaceDirectories: dirs } : {}),
     turns: stats.turns, steps: stats.steps, inputTokens: stats.inputTokens, outputTokens: stats.outputTokens,
     followUp: invocation.agent.inbox.nextTurn.length, steering: invocation.agent.inbox.nextStep.length,
   }
@@ -390,10 +394,19 @@ async function showContext(ctx: Context, invocation: CommandInvocation): Promise
 
 export function apply(ctx: Context): void {
   registerCommands(ctx, [
-    { name: 'queue', description: 'Review, edit, delete, and reorder pending messages', handler: async invocation => {
-      if (invocation.rawInput.trim() !== '') return { kind: 'error', text: 'Usage: /queue' }
-      await ctx.omdshSession.openQueue(invocation.signal, invocation.agent)
-      return { kind: 'success' }
+    { name: 'queue', description: 'Review, edit, delete, reorder, or resume pending messages', input: { hint: '[resume]' }, handler: async invocation => {
+      const arg = invocation.rawInput.trim()
+      if (arg === '') {
+        await ctx.omdshSession.openQueue(invocation.signal, invocation.agent)
+        return { kind: 'success' }
+      }
+      if (arg.toLowerCase() === 'resume') {
+        if (invocation.agent.status === 'running') return { kind: 'error', text: 'A turn is already running.' }
+        if (!canResumeQueue(invocation.agent)) return { kind: 'error', text: 'No queued messages to resume.' }
+        invocation.agent.wake()
+        return { kind: 'success', text: 'Resumed queued messages.' }
+      }
+      return { kind: 'error', text: 'Usage: /queue [resume]' }
     } },
 
     { name: 'context', description: 'Inspect context usage and session details', handler: invocation => showContext(ctx, invocation) },

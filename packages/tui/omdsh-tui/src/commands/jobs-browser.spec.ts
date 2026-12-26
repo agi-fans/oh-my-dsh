@@ -140,3 +140,22 @@ it('keeps the job filter when returning from output', async () => {
     expect(h.listeners.size).toBe(0)
   } finally { await h.ctx.fiber.dispose() }
 })
+
+it('shows job description as row and output heading while keeping the command in preview and output header', async () => {
+  const h = fixture()
+  h.update({ description: 'Run unit tests', label: 'pnpm --filter @agi-fans/dsh-tui test' })
+  try {
+    h.prompt.mockImplementationOnce(async request => {
+      expect(request.options?.[0]).toMatchObject({
+        label: 'Run unit tests',
+        preview: expect.stringContaining('pnpm --filter @agi-fans/dsh-tui test'),
+      })
+      return 'bash-1'
+    }).mockImplementationOnce(async request => {
+      expect(request.question).toBe('Run unit tests')
+      expect(request.documentSource?.text).toContain('pnpm --filter @agi-fans/dsh-tui test')
+      return null
+    }).mockResolvedValueOnce(null)
+    await h.run()
+  } finally { await h.ctx.fiber.dispose() }
+})

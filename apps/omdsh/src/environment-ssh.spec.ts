@@ -16,7 +16,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as ToolExecHost from '@deepseek-ai/dsh-tool-exec-host'
+import * as ExecHostPolicy from '@deepseek-ai/dsh-exec-host-policy'
 import * as ToolRegistryNative from '@deepseek-ai/dsh-tool-registry-native'
 import ToolsService from '@deepseek-ai/dsh-tools'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
@@ -162,7 +162,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
         },
       },
     } as never)
-    await ctx.plugin(ToolExecHost, { style: 'switch', allowHostSwitch: false })
+    await ctx.plugin(ExecHostPolicy, { style: 'switch' })
     await ctx.plugin(toolPresentation)
 
     const prompts: TuiPrompt[] = []
@@ -179,14 +179,14 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     await ctx.plugin(commandEnv)
 
     try {
-      expect(ctx.toolExecHosts.hosts()).toContainEqual({ handle: 'ssh-build', displayName: 'build', local: false })
+      expect(ctx.execHosts.list()).toContainEqual({ handle: 'ssh-build', displayName: 'build' })
 
       const id = SessionId('env-ssh-e2e')
       const header = buildSessionHeader(id, { cwd: localWorkspace, isSeeded: false })
       const session = ctx.sessions.prepare(new ArraySessionData(checkSessionLog(id, header, [], undefined, 'snapshot'), ctx.sessionData), { mode: 'create' })
       ctx.effect(() => ctx.sessions.enter(session))
       ctx.sessions.announce(session)
-      const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
+      const agent = { ctx, id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
 
       const switched = await ctx.commands.execute(agent, `/env build ${remoteDir}`, [], new AbortController().signal)
       expect(switched?.result).toMatchObject({ kind: 'success', text: expect.stringContaining(realpathSync(remoteDir)) })
@@ -195,7 +195,8 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       expect(existsSync(knownHostsFile)).toBe(true)
       expect(readFileSync(knownHostsFile, 'utf8')).toContain('build.internal')
       expect(ctx.workingDirectory.get(session)).toBe(localWorkspace)
-      expect(ctx.toolExecHosts.selectionOf(session)).toEqual({ host: 'ssh-build', cwd: realpathSync(remoteDir) })
+      expect(ctx.execHostPolicy.currentHost(session)).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: realpathSync(remoteDir) })
+      expect(ctx.execHostPolicy.canSwitchHosts(session)).toBe(false)
 
       const remoteCallEvent = {
         type: 'tool/call',
@@ -225,7 +226,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
       } as Block)).toBeUndefined()
 
       await ctx.commands.execute(agent, '/env local', [], new AbortController().signal)
-      expect(ctx.toolExecHosts.selectionOf(session)).toBeUndefined()
+      expect(ctx.execHostPolicy.currentHost(session)).toEqual({ kind: 'local' })
       expect(ctx.workingDirectory.get(session)).toBe(localWorkspace)
     } finally {
       await ctx.fiber.dispose()
@@ -299,7 +300,7 @@ describe.skipIf(process.platform === 'win32')('opt-in SSH environment compositio
     }
   })
 
-  it('persists a local workspace-root/change once on turn execution when toolExecHosts is unmounted', async () => {
+  it('persists a local workspace-root/change once on turn execution when execHostPolicy is unmounted', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const session = createStoredSession(ctx, SessionId('env-local-fallback'))

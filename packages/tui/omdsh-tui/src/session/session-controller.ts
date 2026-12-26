@@ -57,7 +57,9 @@ import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host'
+import type {} from '@deepseek-ai/dsh-exec-host-policy'
+import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { SubagentDescendantListEntry, SubagentPromptRequestId } from '@deepseek-ai/dsh-subagent'
 import type { StreamDelta } from '../views/event-views.ts'
@@ -189,12 +191,12 @@ export function sessionControls(projection?: TuiStatsProjection, livePlan?: { ac
 
 /** Active non-local execution environment selected for the session, if any. */
 export function sessionEnvironment(ctx: Context, session: Session): TuiSessionControls['environment'] {
-  const environments = ctx.get('toolExecHosts')
-  if (environments === undefined) return undefined
-  const selected = environments.selectionOf(session)
-  if (selected === undefined) return undefined
-  const displayName = environments.hosts().find(host => host.handle === selected.host)?.displayName
-  return { host: selected.host, ...(displayName === undefined ? {} : { displayName }), cwd: selected.cwd }
+  const policy = ctx.get('execHostPolicy')
+  if (policy === undefined) return undefined
+  const current = policy.currentHost(session)
+  if (current.kind !== 'exec-host') return undefined
+  const displayName = ctx.get('execHosts')?.list().find(host => String(host.handle) === current.id)?.displayName
+  return { host: current.id, ...(displayName === undefined ? {} : { displayName }), cwd: current.cwd }
 }
 
 /** A completed goal renders nothing, mirroring the projection's own visibility rule. */
@@ -1614,16 +1616,25 @@ export class SessionRuntime {
     const selection = this.selection(agent)
     const active = this.#requiredActive()
     let configured: ConfiguredAgentContext | undefined
-    const handle = await this.#ctx.agents.create({
-      sessionId: SessionId('session-' + randomUUID()),
-      seed: events.slice(0, selected.branchIndex),
-      meta: {
+    const sessionData = this.#ctx.get('sessionData')
+    if (sessionData === undefined) {
+      throw new Error('Session data service is required to fork a conversation branch.')
+    }
+    const data = await sessionData.create(
+      SessionId('session-' + randomUUID()),
+      {
         ...(agent.session.header.cwd === undefined ? {} : { cwd: agent.session.header.cwd }),
         parentSession: SessionId(source.id),
         isSeeded: true,
         agentPreset: source.agentPreset ?? active.agentPreset,
       },
-      inheritedEventCount: SessionLogOffset(selected.branchIndex),
+      {
+        seed: events.slice(0, selected.branchIndex),
+        inheritedEventCount: SessionLogOffset(selected.branchIndex),
+        signal,
+      },
+    )
+    const handle = await this.#ctx.agents.createFromData(data, {
       agentOptions: { provider: selection.provider, model: selection.model },
       signal,
       setup: async (agentCtx, agent) => {

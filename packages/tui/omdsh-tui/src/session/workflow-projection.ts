@@ -1,7 +1,6 @@
 /** Incremental presentation of published durable workflow records. */
 
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type {} from '@deepseek-ai/dsh-tool-workflow/types'
 import type { TuiSubagentRoster, TuiWorkflowRun } from '../definition.ts'
 
 export class WorkflowProjection {

@@ -68,8 +68,8 @@ export class ApprovalRules extends Service {
     this.directory = config.stateDir
     // Both hook asks before dispatch and capability-owned asks inside the body
     // carry the registry's immutable execution, including native and PTC calls.
-    ctx.on('tools/pre-execute', (exec, next) => this.observe(exec, next), true)
-    ctx.on('tools/execute', (exec, next) => this.observe(exec, next), true)
+    ctx.on('tools/pre-execute', (exec, next) => this.observe(exec, next), { prepend: true })
+    ctx.on('tools/execute', (exec, next) => this.observe(exec, next), { prepend: true })
     ctx.on('approval/request', async (request, next) => {
       if (request.signal?.aborted) return 'cancelled'
       try {
@@ -85,7 +85,7 @@ export class ApprovalRules extends Service {
         appendPluginRecord(request.agent.session, 'plugin:omdsh/approval-rule-error', { message: 'Approval rule storage is invalid or unavailable. The request was rejected; inspect /permission → Approval rules.' })
         return 'rejected'
       }
-    }, true)
+    }, { prepend: true })
     ctx.effect(() => () => { this.pending.clear() })
   }
 

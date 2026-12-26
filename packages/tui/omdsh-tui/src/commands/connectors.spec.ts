@@ -71,8 +71,8 @@ describe('/plugins connectors', () => {
       expect(h.requests[1]?.options).toEqual(expect.arrayContaining([
         expect.objectContaining({ label: 'Feishu', value: '@deepseek-ai/dsh-feishu', badge: expect.objectContaining({ label: expect.stringContaining('Not installed'), tone: 'muted' }) }),
       ]))
-      expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.4', undefined, expect.any(AbortSignal))
-      expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.3.0-rc.4', expect.objectContaining({ saveExact: true }))
+      expect(h.manager.inspect).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.4.0-alpha.1', undefined, expect.any(AbortSignal))
+      expect(h.manager.installBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-feishu@0.4.0-alpha.1', expect.objectContaining({ saveExact: true }))
     } finally { await h.ctx.fiber.dispose() }
   })
 

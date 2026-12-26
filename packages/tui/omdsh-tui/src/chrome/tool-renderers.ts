@@ -688,6 +688,8 @@ function cuaFallback(name: string, rawArgs: string): PartialToolPresentation | u
   } else if (method === 'typeText') {
     const typed = params === undefined ? '' : stringField(params, 'text')
     summary = typed === '' ? 'Type text' : `Type · ${singleLineQuoted(typed)}`
+  } else if (method === 'mouseMove' && params?.moveBy === true) {
+    summary = 'Move pointer (relative)'
   } else if (method === 'pressKey' || method === 'sendKeyEvent') {
     const key = params === undefined ? '' : stringField(params, 'key').trim()
     const base = method === 'pressKey' ? 'Press key' : 'Key event'

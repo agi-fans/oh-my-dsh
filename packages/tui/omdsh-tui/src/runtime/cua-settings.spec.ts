@@ -14,7 +14,7 @@ import { editSettingsEntry, pluginSettingsEntries } from './plugin-settings.ts'
 
 const cuaSchema = z.object({
   enabled: z.boolean().default(false),
-  blockSystemInput: z.boolean().default(true),
+  blockSystemInput: z.boolean().default(false),
   blockPreview: z.boolean().default(false),
   blockAnimations: z.boolean().default(false),
 })
@@ -33,7 +33,7 @@ function makeHarness(options: HarnessOptions = {}) {
   let revision = 1
   const state = {
     enabled: options.enabled ?? false,
-    blockSystemInput: options.blockSystemInput ?? true,
+    ...(options.blockSystemInput === undefined ? {} : { blockSystemInput: options.blockSystemInput }),
     blockPreview: false,
     blockAnimations: false,
   }
@@ -47,7 +47,7 @@ function makeHarness(options: HarnessOptions = {}) {
     revision,
     schema: cuaSchema.toJSON() as unknown as SettingsDescriptor['schema'],
     value: { ...state },
-    base: { enabled: false, blockSystemInput: true, blockPreview: false, blockAnimations: false },
+    base: { enabled: false, blockSystemInput: false, blockPreview: false, blockAnimations: false },
     user: {},
   })
 
@@ -100,6 +100,13 @@ describe('Computer use settings', () => {
 
     const allowed = makeHarness({ enabled: true, blockSystemInput: false })
     expect(cuaSettingsEntry(allowed.ctx)[0]?.summary).toBe('Enabled · system input allowed')
+
+    // Upstream 0.4.0-alpha.1 defaults blockSystemInput to false when omitted.
+    const defaultAllowed = makeHarness({ enabled: true })
+    expect(cuaSettingsEntry(defaultAllowed.ctx)[0]?.summary).toBe('Enabled · system input allowed')
+
+    const explicitlyBlocked = makeHarness({ enabled: true, blockSystemInput: true })
+    expect(cuaSettingsEntry(explicitlyBlocked.ctx)[0]?.summary).toBe('Enabled')
   })
 
   it('toggles ui-cua.enabled live and routes through editSettingsEntry', async () => {

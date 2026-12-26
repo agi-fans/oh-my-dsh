@@ -14,6 +14,12 @@ export interface QueuedMessage {
   value: UserMessage | TuiSubmission
 }
 
+export function canResumeQueue(agent: Agent): boolean {
+  return agent.status !== 'running'
+    && typeof agent.wake === 'function'
+    && ((agent.inbox?.nextStep?.length ?? 0) > 0 || (agent.inbox?.nextTurn?.length ?? 0) > 0)
+}
+
 export function queuedMessages(agent: Agent, pending: TuiPendingInputs): QueuedMessage[] {
   return [
     ...(['next-step', 'next-turn'] as const).flatMap(target =>
@@ -100,15 +106,37 @@ export async function openMessageQueue(options: {
     }
     const initialOptions = refresh()
     const recovered = rows.some(row => row.recovered)
+    const resumable = canResumeQueue(agent)
+    const question = resumable
+      ? (recovered
+          ? 'Paused after stop · Alt+Enter resumes queued messages · Alt+R sends recovered.'
+          : 'Paused after stop · Alt+Enter resumes queued messages · Enter edits.')
+      : (recovered
+          ? 'Steer: next step · Queue: next turn · Recovered: Alt+R sends the selected input.'
+          : 'Steer: next step · Queue: next turn · Sending: not yet accepted.')
     const answer = await tui.prompt({ title: 'Message Queue',
       ...(options.ownerLabel === undefined ? {} : { detail: options.ownerLabel }),
-      question: recovered ? 'Steer: next step · Queue: next turn · Recovered: Alt+R sends the selected input.' : 'Steer: next step · Queue: next turn · Sending: not yet accepted.',
+      question,
       localize: ['title', 'question', 'actions'],
       notify: false, onSuperseded: () => { superseded = true }, options: initialOptions, refreshOptions: refresh, presentation: 'card', filterable: true, allowCustom: false,
       ...(selected === undefined ? {} : { initialValue: selected }), emptyText: 'No pending messages.', submitLabel: 'edit', signal,
-      actions: [...(recovered ? [{ key: 'Alt+R', label: 'send recovered', valuePrefix: 'release:' }] : []), { key: 'Alt+S', label: 'steer next step', valuePrefix: 'steer:' }, { key: 'Alt+D', label: 'withdraw', valuePrefix: 'delete:' }, { key: 'Alt+Up', label: 'move earlier', valuePrefix: 'up:' }, { key: 'Alt+Down', label: 'move later', valuePrefix: 'down:' }] })
+      actions: [
+        ...(resumable ? [{ key: 'Alt+Enter', label: 'resume queue', valuePrefix: 'resume:', scope: 'list' as const }] : []),
+        ...(recovered ? [{ key: 'Alt+R', label: 'send recovered', valuePrefix: 'release:' }] : []),
+        { key: 'Alt+S', label: 'steer next step', valuePrefix: 'steer:' },
+        { key: 'Alt+D', label: 'withdraw', valuePrefix: 'delete:' },
+        { key: 'Alt+Up', label: 'move earlier', valuePrefix: 'up:' },
+        { key: 'Alt+Down', label: 'move later', valuePrefix: 'down:' },
+      ] })
     if (answer === null) return
     check()
+    if (answer === 'resume:' || answer.startsWith('resume:')) {
+      if (agent.status === 'running') { tui.notice('A turn is already running.'); continue }
+      if (!canResumeQueue(agent)) { tui.notice('No queued messages to resume.'); continue }
+      agent.wake()
+      tui.notice('Resumed queued messages.', { transient: true })
+      return
+    }
     const action = /^(release|steer|delete|up|down):/u.exec(answer)?.[1]
     const key = action === undefined ? answer : answer.slice(action.length + 1)
     const row = queuedMessages(agent, tui.pendingInputs).find(item => item.key === key)

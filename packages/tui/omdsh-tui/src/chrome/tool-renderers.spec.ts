@@ -560,5 +560,13 @@ describe('Agent Teams task-board fallback presentation', () => {
       status: 'ok',
       expanded: false,
     })).toMatchObject({ title: 'Computer use', summary: 'Type · "hello world"', input: [] })
+
+    expect(renderTool({
+      name: 'cua',
+      arguments: JSON.stringify({ method: 'mouseMove', params: { x: 10, y: -5, moveBy: true } }),
+      output: '{"dispatched":true}',
+      status: 'ok',
+      expanded: false,
+    })).toMatchObject({ title: 'Computer use', summary: 'Move pointer (relative)', input: [] })
   })
 })

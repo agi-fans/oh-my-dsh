@@ -10,6 +10,11 @@ import {
   type Profile, type ProfileLayer,
 } from '@deepseek-ai/dsh-app-boot'
 import { CREDENTIALS_FILENAME, parseCredentialsDocument } from '@deepseek-ai/dsh-credentials-local'
+import {
+  credentialsDocumentFailureOf,
+  formatCredentialsDoctorRemedy,
+  formatCredentialsIssue,
+} from './credentials-diagnostic.ts'
 import { imageProtocol } from '@agi-fans/dsh-tui'
 import { prepareLaunchEnvironment } from './composition.ts'
 import { omdshHome } from './config-paths.ts'
@@ -263,13 +268,24 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
   }
   function checkCredentialStore(store: string, id: string, label: string): void {
     try {
-      if (!existsSync(store)) add(id, 'not-configured', `${label} is absent.`)
-      else {
-        if (platform !== 'win32' && (statSync(store).mode & 0o077) !== 0) throw new Error('permissions')
-        const document = parseCredentialsDocument(readFileSync(store, 'utf8'), store)
-        add(id, 'ok', `${label} is valid (${document.refs.size} references, ${document.records.size} records). Values are never reported.`)
+      if (!existsSync(store)) {
+        add(id, 'not-configured', `${label} is absent.`)
+        return
       }
-    } catch { add(id, 'failed', `${label} is unreadable, invalid or has unsafe permissions.`, 'Repair the credentials document; on POSIX restrict it to the owner (chmod 600).') }
+      if (platform !== 'win32' && (statSync(store).mode & 0o077) !== 0) {
+        add(id, 'failed', `${label} at ${store} has unsafe permissions.`, `Restrict permissions to the owner (chmod 600 "${store}").`)
+        return
+      }
+      const document = parseCredentialsDocument(readFileSync(store, 'utf8'), store)
+      add(id, 'ok', `${label} is valid (${document.refs.size} references, ${document.records.size} records). Values are never reported.`)
+    } catch (error) {
+      const failure = credentialsDocumentFailureOf(error)
+      if (failure !== undefined) {
+        add(id, 'failed', `${label} at ${failure.path} is invalid (${formatCredentialsIssue(failure.issue)}).`, formatCredentialsDoctorRemedy(failure.path))
+        return
+      }
+      add(id, 'failed', `${label} at ${store} could not be read.`, formatCredentialsDoctorRemedy(store))
+    }
   }
   add('deepseek-env', environment.DEEPSEEK_API_KEY?.trim() ? 'ok' : 'not-configured', environment.DEEPSEEK_API_KEY?.trim()
     ? 'DEEPSEEK_API_KEY is present in the launch environment. It was not authenticated.'

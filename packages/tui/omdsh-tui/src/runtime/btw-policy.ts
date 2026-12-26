@@ -20,5 +20,5 @@ export function apply(ctx: Context): void {
   ctx.on('agent/pre-step', async ({ messages }, next) => {
     const decision = await next()
     return decision.kind === 'reject' ? decision : { ...decision, messages: messages.filter(message => message.source.kind === 'user') }
-  }, true)
+  }, { prepend: true })
 }

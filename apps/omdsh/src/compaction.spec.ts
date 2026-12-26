@@ -12,7 +12,7 @@ const repo = fileURLToPath(new URL('../../../', import.meta.url))
 it.each(['success', 'failure', 'cancel'] as const)('preserves compaction %s behavior and cold replay', async outcome => {
   const root = mkdtempSync(join(tmpdir(), 'omdsh-compact-')), cwd = join(root, 'workspace'), profile = join(root, 'profiles/omdsh')
   mkdirSync(cwd); mkdirSync(profile, { recursive: true })
-  writeFileSync(join(profile, 'cordis.patch.yml'), '- id: session-title-llm\n  disabled: true\n- id: llm-retry\n  disabled: true\n- id: compaction\n  config:\n    auto: false\n    retainTokens: 1\n    headroomTokens: 0\n    maxTokens: 256\n')
+  writeFileSync(join(profile, 'cordis.patch.yml'), '- id: session-title-llm\n  disabled: true\n- id: llm-retry\n  disabled: true\n- id: compaction\n  config:\n    auto: false\n    quoteTokens: 0\n    headroomTokens: 0\n    maxTokens: 256\n')
   const server = await startMockLlmServer({ port: 0, sequence: ['success', outcome === 'failure' ? 'server_error' : 'slow_success', 'success'],
     successText: 'SUMMARY_PROBE 中文', chunkSize: 1, chunkDelayMs: 20 })
   const run = async (id?: string) => {

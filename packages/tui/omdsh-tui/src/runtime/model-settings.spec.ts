@@ -379,7 +379,7 @@ describe('Models provider management', () => {
     h.replace({ ns: 'llm-deepseek' as SettingsDescriptor['ns'], value: { models: [{ id: 'deepseek-flash', contextWindow: 1000000, inputModalities: ['text','image'] }] }, user: {}, base: {} })
     try {
       await openModelSettings(h.ctx, h.signal)
-      expect(h.mutate).toHaveBeenCalledWith('llm-deepseek', [{ op: 'set', path: ['models'], value: [{ id: 'deepseek-flash', contextWindow: 1000000, inputModalities: ['text','image'] }, { id: 'new-model' }] }], 7)
+      expect(h.mutate).toHaveBeenCalledWith('llm-deepseek', [{ op: 'set', path: ['models'], value: [{ id: 'deepseek-flash', contextWindow: 1000000, inputModalities: ['text','image'] }, { id: 'new-model', inputModalities: ['text', 'image'] }] }], 7)
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -624,5 +624,93 @@ describe('pi-ai compatibility overrides', () => {
       await openModelSettings(switchedApi.ctx, switchedApi.signal)
       expect(switchedApi.mutate).not.toHaveBeenCalled()
     } finally { await switchedApi.ctx.fiber.dispose() }
+  })
+
+  it('allows editing the off reasoning effort API value and clearing it back to null', async () => {
+    const reasoningSchema = z.object({
+      providers: z.dict(z.object({
+        api: z.union(['openai-completions', 'anthropic-messages', 'future-protocol']),
+        baseURL: z.string(),
+        models: z.array(z.object({
+          id: z.string(),
+          reasoningEfforts: z.union([
+            z.const(false),
+            z.dict(z.union([z.string(), z.const(null)]), z.union(['off', 'low', 'medium', 'high'])),
+          ]),
+        })),
+      })),
+    }).toJSON()
+    const h = harness([
+      'relay', 'models', 'model:0', 'reasoning',
+      '@levels', 'off,low',
+      request => {
+        const offRow = request.options?.find(option => option.value === 'level:off')
+        expect(offRow).toBeDefined()
+        expect(offRow?.disabled).not.toBe(true)
+        return 'level:off'
+      },
+      'none',
+      request => {
+        expect(request.options?.find(option => option.value === 'level:off')?.preview).toBe('none')
+        return '@done'
+      },
+      'keep', '@keep', 'apply',
+      'relay', 'models', 'model:0', 'reasoning',
+      'level:off', '',
+      request => {
+        expect(request.options?.find(option => option.value === 'level:off')?.preview).toContain('Protocol default')
+        return '@done'
+      },
+      'keep', '@keep', 'apply', null,
+    ])
+    h.replace({ schema: reasoningSchema })
+    try {
+      await openModelSettings(h.ctx, h.signal)
+      expect(h.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'models'], value: [{ id: 'one', name: 'Original', contextWindow: 120000, reasoningEfforts: { off: 'none', low: 'low' } }, { id: 'two', maxTokens: 8000 }] },
+      ])
+      expect(h.mutate.mock.calls[1]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'relay', 'models'], value: [{ id: 'one', name: 'Original', contextWindow: 120000, reasoningEfforts: { off: null, low: 'low' } }, { id: 'two', maxTokens: 8000 }] },
+      ])
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('surfaces and cleans stale modelOverrides absent from the installed catalog', async () => {
+    const anthropicEntry: LlmConfigurableProvider = {
+      provider: 'anthropic',
+      displayName: 'Anthropic',
+      settingsNs: 'llm-pi-ai',
+      settingsPath: ['providers', 'anthropic'],
+      declared: false,
+    }
+    const h = harness([
+      'anthropic',
+      request => {
+        expect(request.detail).toContain('retired-model')
+        const cleanOption = request.options?.find(option => option.value === 'clean-stale')
+        expect(cleanOption).toBeDefined()
+        expect(cleanOption?.badge?.label).toBe('1 removed model')
+        return 'clean-stale'
+      },
+      request => {
+        expect(request.options?.some(option => option.value === 'clean-stale')).toBe(false)
+        return 'apply'
+      },
+      null,
+    ], {
+      entries: [anthropicEntry],
+      base: { providers: {} },
+      user: { providers: { anthropic: { modelOverrides: { one: { name: 'Kept' }, 'retired-model': { name: 'Gone' } } } } },
+    })
+    h.replace({
+      value: { providers: { anthropic: { modelOverrides: { one: { name: 'Kept' }, 'retired-model': { name: 'Gone' } } } } },
+      user: { providers: { anthropic: { modelOverrides: { one: { name: 'Kept' }, 'retired-model': { name: 'Gone' } } } } },
+    })
+    try {
+      await openModelSettings(h.ctx, h.signal)
+      expect(h.mutate.mock.calls[0]?.[1]).toEqual([
+        { op: 'set', path: ['providers', 'anthropic', 'modelOverrides'], value: { one: { name: 'Kept' } } },
+      ])
+    } finally { await h.ctx.fiber.dispose() }
   })
 })

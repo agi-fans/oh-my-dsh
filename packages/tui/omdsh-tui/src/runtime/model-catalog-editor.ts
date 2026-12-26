@@ -223,10 +223,10 @@ async function field(
   signal: AbortSignal,
   hint = 'Leave empty to restore inheritance.',
 ): Promise<{ value: unknown } | null> {
-  let draft = initial === undefined ? '' : String(initial), error = ''
+  let draft = initial === undefined || initial === null ? '' : String(initial), error = ''
   while (!signal.aborted) {
     const raw = await ctx.tui.prompt(askPrompt({ localize: ['question', 'actions'], title, question: label,
-      detail: text(ctx, error || (label === 'Model ID' ? 'Enter one unique model ID.' : label === 'API value' ? 'Leave empty to use the level name.' : hint)), initialInput: draft, signal }))
+      detail: text(ctx, error || (label === 'Model ID' ? 'Enter one unique model ID.' : hint)), initialInput: draft, signal }))
     if (raw === null) return null
     draft = raw
     try { return { value: parse(raw.trim()) } }
@@ -265,7 +265,13 @@ export async function editModelCatalog(ctx: Context, options: CatalogOptions, si
     if (choice === '@keep') return changed ? rows : undefined
     if (choice === '@add') {
       const id = await field(ctx, text(ctx, 'Add model'), 'Model ID', '', raw => modelId(raw, rows), signal)
-      if (id !== null) { rows.push({ id: id.value }); changed = true; selected = `model:${rows.length - 1}` }
+      if (id !== null) {
+        rows.push(options.inputField === 'inputModalities'
+          ? { id: id.value, inputModalities: ['text', 'image'] }
+          : { id: id.value })
+        changed = true
+        selected = `model:${rows.length - 1}`
+      }
       continue
     }
     const match = /^(?:(up|down):)?model:(\d+)$/u.exec(choice)
@@ -355,7 +361,12 @@ async function editReasoning(ctx: Context, initial: unknown, levels: readonly st
     const choice = await ctx.tui.prompt({ ...list, title: 'Reasoning levels', question: 'Configure levels and API values', detail: text(ctx, error),
       options: [
         { label: text(ctx, 'Choose levels'), value: '@levels', group: text(ctx, 'Levels') },
-        ...Object.entries(entries).map(([level, wire]) => ({ label: level, value: `level:${level}`, group: text(ctx, 'Levels'), preview: level === 'off' ? text(ctx, 'Disables reasoning') : String(wire), disabled: level === 'off' })),
+        ...Object.entries(entries).map(([level, wire]) => ({
+          label: level,
+          value: `level:${level}`,
+          group: text(ctx, 'Levels'),
+          preview: level === 'off' && wire === null ? text(ctx, 'Protocol default (omit value)') : String(wire),
+        })),
         { label: text(ctx, 'Disable reasoning'), value: '@disable', group: text(ctx, 'Actions') },
         { label: text(ctx, 'Restore inheritance'), value: '@inherit', group: text(ctx, 'Actions') },
         { label: text(ctx, 'Done'), value: '@done', group: text(ctx, 'Actions'), submitLabel: text(ctx, 'Done') },
@@ -382,8 +393,11 @@ async function editReasoning(ctx: Context, initial: unknown, levels: readonly st
     }
     if (choice.startsWith('level:')) {
       const level = choice.slice(6)
-      if (level === 'off' || !Object.hasOwn(entries, level)) continue
-      const result = await field(ctx, level, 'API value', entries[level], raw => raw || level, signal)
+      if (!Object.hasOwn(entries, level)) continue
+      const hint = level === 'off'
+        ? 'Leave empty to use the protocol default (disable without a wire value).'
+        : 'Leave empty to use the level name.'
+      const result = await field(ctx, level, 'API value', entries[level], raw => level === 'off' ? (raw === '' ? null : raw) : (raw || level), signal, hint)
       if (result !== null) { value = { ...entries, [level]: result.value }; error = '' }
     }
   }

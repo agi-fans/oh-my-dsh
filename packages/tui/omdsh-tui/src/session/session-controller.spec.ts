@@ -1952,12 +1952,14 @@ describe('SessionRuntime background session coordination', () => {
       }),
     } as never)
 
-    let created = 0
     ctx.provide('agents', {
       create: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
-        const chosen = ++created === 1 ? rootAgent : forkAgent
-        await opts.setup?.(agentCtx, chosen)
-        return { agent: chosen, dispose: async () => {} } as unknown as AgentHandle
+        await opts.setup?.(agentCtx, rootAgent)
+        return { agent: rootAgent, dispose: async () => {} } as unknown as AgentHandle
+      },
+      createFromData: async (_data: unknown, opts?: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await opts?.setup?.(agentCtx, forkAgent)
+        return { agent: forkAgent, dispose: async () => {} } as unknown as AgentHandle
       },
       resume: async (opts: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
         await opts.setup?.(agentCtx, resumedAgent)
@@ -2120,7 +2122,7 @@ describe('SessionRuntime background session coordination', () => {
 })
 
 describe('sessionEnvironment', () => {
-  it('returns undefined when toolExecHosts is unmounted despite historical remote projections', async () => {
+  it('returns undefined when execHostPolicy is unmounted despite historical remote projections', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     ctx.on('session/flush', () => {})
@@ -2133,9 +2135,11 @@ describe('sessionEnvironment', () => {
     } as never)
     try {
       expect(sessionEnvironment(ctx, session)).toBeUndefined()
-      ctx.provide('toolExecHosts', {
-        hosts: () => [{ handle: 'ssh-build', displayName: 'build', local: false }],
-        selectionOf: () => ({ host: 'ssh-build', cwd: '/srv/app' }),
+      ctx.provide('execHosts', {
+        list: () => [{ handle: 'ssh-build', displayName: 'build' }],
+      } as never)
+      ctx.provide('execHostPolicy', {
+        currentHost: () => ({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' }),
       } as never)
       expect(sessionEnvironment(ctx, session)).toEqual({ host: 'ssh-build', displayName: 'build', cwd: '/srv/app' })
     } finally { await ctx.fiber.dispose() }

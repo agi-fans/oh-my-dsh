@@ -1,16 +1,16 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.34.2`，直接 DSH 依赖为 `0.3.0-rc.4`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.34.2`，直接 DSH 依赖为 `0.4.0-alpha.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
 | omdsh 根、CLI、TUI | `0.34.2`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.3.0-rc.4`，锁文件中 216 个 DSH 包统一使用该版本 |
-| Cordis / Loader / Timer / Schemastery | `4.2.1` / `1.2.1`（Loader / Group / Include）/ `1.3.1` / `3.20.1`，Cosmokit 为 `1.10.1`，`node-addon-require-builtin` 为 `^0.1.10` |
+| 直接 DSH 运行时依赖 | npm `0.4.0-alpha.1`，锁文件中 215 个 DSH 包统一使用该版本 |
+| Cordis / Loader / Timer / Schemastery | `4.2.2-alpha.3` / `1.2.2-alpha.3`（Loader / Group / Include）/ `1.3.2-alpha.3` / `3.20.2-alpha.3`，Cosmokit 为 `1.10.2-alpha.3`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
-| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.10.0`（Pi runtime 同步使用 `@earendil-works/pi-coding-agent@1.10.0`） |
+| pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.11.0`（Pi runtime 同步使用 `@earendil-works/pi-coding-agent@1.11.0`） |
 
 事实来源是[CLI manifest](../../apps/omdsh/package.json)、[TUI manifest](../../packages/tui/omdsh-tui/package.json)、[lockfile](../../pnpm-lock.yaml)和[产品组合](../../apps/omdsh/config/cordis.yml)。`refs/` 仅用于研究，不参与解析、编译、测试或运行；`examples/hello` 是独立插件示例，不是 workspace 成员。
 
@@ -39,6 +39,8 @@
 2026-12-17 外部子代理切换为 OAR 后，将 Cordis 稳定线对齐到 `4.2.1`、`cordis-plugin-loader/include/group` 到 `1.2.1`，避免新发布的 `4.2.1` / `1.2.1` 与旧精确依赖在首次 npm 安装时产生 peer 冲突；DSH 包仍统一为 `0.3.0-rc.2`，Timer 保持 `1.3.0`、Schemastery 保持 `3.20.0`、`pi-ai` 保持 `1.9.1`。
 
 2026-12-18 升级至 [`0.3.0-rc.4`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)，锁文件中 216 个 DSH 包统一对齐该版本，Timer 与 Schemastery 同步到 `1.3.1` / `3.20.1`，`@earendil-works/pi-ai` / `@earendil-works/pi-coding-agent` 解析到 `1.10.0`，Cordis `4.2.1` 与 Loader / Group / Include `1.2.1` 保持不变。上游 `0.3.0-rc.3` 将 Computer Use 默认改为开启，并新增首次使用说明、`approvalTimeoutMs` 默认 30 秒与 `offerSkill: true`；omdsh 在 `cordis.yml` 中显式保留 `ui-cua.enabled: false`，TUI 的 Harness User Questions 适配新增 `timeoutMs` / `watchTimeout` / `holdTimeout` 支持，审批与首次使用提示显示 `Times out in Ns · Ctrl+T take time` 并可在用户操作时暂停倒计时。`0.3.0-rc.4` 让 Bash 工具执行层可省略 `description`（模型 schema 仍要求该字段），现有 Bash 调用卡按空描述回退；`working-directory-context` 新增可选 `required` 配置（默认 `true`）及 `tool-registry-native` 新增 `allow` 过滤不改变当前组合行为。本地 `refs/deepseek-harness` 保持原有只读快照，不随 npm 依赖升级。
+
+2026-12-25 升级至 [`0.4.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.1)，锁文件中 215 个 DSH 包统一对齐该版本，同步升级 Cordis 预发布线（`4.2.2-alpha.3` / Loader·Group·Include `1.2.2-alpha.3` / Timer `1.3.2-alpha.3` / Schemastery `3.20.2-alpha.3` / Cosmokit `1.10.2-alpha.3`）与 `@earendil-works/pi-ai` / `@earendil-works/pi-coding-agent` `1.11.0`，并将只读参考子模块 `refs/deepseek-harness`（`e018ed8b99`）与 `refs/pi`（`f925ebc1f8`）推进至上游最新提交。产品组合随之移除上游已删除的 `@deepseek-ai/dsh-workflow`、`@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow` 与 `@deepseek-ai/dsh-tool-ralph`（同时依托 `@deepseek-ai/dsh-session` 内置的退役事件声明保留历史日志 `tool-workflow/*` 回放）；将实验性 SSH 执行环境包 `@deepseek-ai/dsh-tool-exec-host` 迁移到 `@deepseek-ai/dsh-exec-host-policy`（服务 `ctx.execHostPolicy`、行 id `exec-host-policy`、单主机 `setAllowedHosts` + `setCurrentHost` 切换并在失败时回滚，移除已退役的 `allowHostSwitch`）；新增挂载 `@deepseek-ai/dsh-auxiliary-model` 及其四个任务槽位（标题、Timeline、翻译、Auto review）、`@deepseek-ai/dsh-session-environment`（配合 v3 多目录工作区环境）以及 Standard / PTC / Creator 预设中的 `@deepseek-ai/dsh-progress-updates`；将全部 `ctx.on(..., true)` 监听器迁移为 `{ prepend: true }`；将 `/btw` 与 Session Tree 编辑分支的 seeded 创建迁移至 `ctx.sessionData.create()` + `ctx.agents.createFromData()`；并在后台任务完成通知中忽略 `attached: true` 的前台 shell 任务，避免同步命令误报后台完成通知。随后补齐 `0.4.0-alpha.1` 的核心终端体验适配：修正 CUA `blockSystemInput` 默认值反转（改为默认允许）并支持 `mouseMove` 相对移动标签；在 `/queue`（`Alt+Enter`）与 `/queue resume` 中接入 `agent.wake()` 恢复停止后暂停的排队消息；在 `/settings → Models → Auxiliary models` 提供共用与分任务辅助模型配置（含 `previewAutomatic` 预览与推理强度）；在 `/jobs` 列表、输出阅读器与完成通知中优先展示 `job.description`；接入 `@deepseek-ai/dsh-credentials-local/document-recovery` 在 `omdsh doctor`、交互启动与 `omdsh exec` 中输出分类 `.credentials.yaml` 故障路径与修复指引；在模型目录编辑器中开放 `off` 推理 wire 值编辑、为新增 DeepSeek 模型默认设置 `['text', 'image']` 并支持一键清理 `pi-ai 1.11.0` 已移除模型的过期 `modelOverrides`；在 `/context` 详情与 `/env status` 中展示 Workspace v3 多目录列表。
 
 ## 工作目录
 
@@ -70,9 +72,8 @@ Cordis 加载 `dsh-agent-preset` 发布产物中的 Skills 和权限门控管理
 - **LSP/MCP**：`apps/omdsh` 拥有配置到组合的适配。LSP 仅在配置服务器时挂载，不内置服务器或自动探测；MCP 同时支持 `dsh-mcp-manager` 实时 Profile 托管服务器（`/mcp` 与 `/settings → Plugins → Integrations → MCP servers`）和基于 `mcp.json` 的静态条目，提供工具与资源能力。配置方式见[语言服务器](../../apps/site/content/zh/language-servers.md)和 [Skills 与 MCP](../../apps/site/content/zh/skills-and-mcp.md)。
 - **Web Search 与反馈**：均已提供，实际开关及配置见[工具](../../apps/site/content/zh/tools.md)和[设置](../../apps/site/content/zh/settings.md)，不再重复维护为待挂载计划。逐条 Assistant 回复的评分曾由 `dsh-message-feedback` 与 TUI `/rate` 提供，因缺少读取或外发消费方而移除。上游 session 级 `/feedback` 因只有写入、没有读取或外发路径而未挂载。网页搜索与抓取默认走官方 DeepSeek Search/Fetch API（`deepseek-search-api`/`deepseek-fetch-api`），使用上游 `DEEPSEEK_API_KEY`；在 `deepseek-account` 会话中改由共享账户 token 鉴权。Messages 搜索与本地 HTTP 抓取保留为可切换 fallback。DeepSeek 账户路由（`deepseek-account` + `llm-deepseek-account`）既复用 DSH Web/Desktop 已建立的授权，也能从 `/login` 发起浏览器登录：主机挂载 `dsh-host-webserver`，仅监听 `127.0.0.1` 的随机端口并在尝试期间注册 `/oauth/callback`。
 - **Spill 与压缩**：单次工具 spill 会改变写入日志的结果，当前显式 `maxInlineTokens: 50000`；压缩前 pruner 则只裁剪模型上下文，完整结果仍在日志。组合顺序固定为 token meter → tool-result pruner → compaction，不能混淆两者对工具展开的影响。
-- **Workflow**：仅挂 `dsh-workflow-ptc` provider，`dsh-workflow` 保留为依赖；同时挂两个 seam provider 会重复注册 `workflowEngine`。工具保持 `workflow_run` 命名，以兼容已有会话与工具策略；Plan 状态通过上游 `/plan` 命令管理。
+- **Workflow 与 Ralph**：上游 `0.4.0-alpha.1` 已移除 workflow 引擎、`workflow_run` 与 `ralph` 工具；omdsh 组合与可选开关同步移除这些行，仅保留历史会话日志中 `tool-workflow/*` 事件的只读回放与呈现；Plan 状态通过上游 `/plan` 命令管理。
 - **提醒**：`dsh-schedule` 挂在 storage-domain 之后，`dsh-tool-schedule` 作为全局工具行，minimal 的 allow 列表自然隐藏，子代理由工具自身拒绝。TUI 提供 `sessionController.resolveAgent`：活会话直接返回，冷会话按记录的 preset 与当前默认模型恢复并常驻，交付只追加 `followup` 并 flush，不激活或替换当前界面。`/schedule` 负责列表、分页交付记录、暂停、恢复、立即运行、改名/改指令与删除，定时修改仍由模型工具完成。真实定时器回归覆盖活会话投递与重启后的冷会话恢复投递。
-- **Ralph**：工具行保留但默认禁用，用户显式启用才进入自动循环；不能因升级上游默认组合而自动打开。
 
 ## 隔离子任务
 

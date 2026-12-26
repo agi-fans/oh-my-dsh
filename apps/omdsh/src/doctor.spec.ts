@@ -110,6 +110,37 @@ describe('doctor', () => {
     expect(report.checks.filter(check => check.status === 'failed')).toEqual([])
   })
 
+  it('classifies invalid credentials documents and unsafe POSIX permissions with exact file path and remedy', async () => {
+    const { home, options } = fixture()
+    const store = join(home, '.credentials.yaml')
+    writeFileSync(store, 'version: 99\nrefs: {}\n', { mode: 0o600 })
+    const invalidVersion = await runDoctor(options)
+    expect(invalidVersion.checks.find(check => check.id === 'default-credentials')).toMatchObject({
+      status: 'failed',
+      summary: expect.stringContaining('unsupported document version'),
+      remedy: expect.stringContaining(store),
+    })
+    expect(invalidVersion.checks.find(check => check.id === 'default-credentials')?.summary).toContain(store)
+
+    writeFileSync(store, 'version: 1\nrefs: [broken\n', { mode: 0o600 })
+    const syntax = await runDoctor(options)
+    expect(syntax.checks.find(check => check.id === 'default-credentials')).toMatchObject({
+      status: 'failed',
+      summary: expect.stringContaining('invalid YAML syntax'),
+    })
+
+    if (process.platform !== 'win32') {
+      writeFileSync(store, 'version: 1\nrefs: {}\n')
+      chmodSync(store, 0o644)
+      const perms = await runDoctor(options)
+      expect(perms.checks.find(check => check.id === 'default-credentials')).toMatchObject({
+        status: 'failed',
+        summary: expect.stringContaining('unsafe permissions'),
+        remedy: expect.stringContaining('chmod 600'),
+      })
+    }
+  })
+
   it.each([
     '22.19.0',
     '24.18.0',

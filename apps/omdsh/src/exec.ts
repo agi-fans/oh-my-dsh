@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { OmdshInvocation } from './args.ts'
 import { ExecOutput, reserveExecStdout, type ExecResult } from './exec-output.ts'
 import { mountOmdsh } from './boot.ts'
+import { credentialsDocumentFailureOf, formatCredentialsFailureGuidance } from './credentials-diagnostic.ts'
 import { execConsumer } from './exec-runtime.ts'
 import { PROCESS_SHUTDOWN_TIMEOUT_MS } from './process-shutdown.ts'
 
@@ -103,9 +104,18 @@ export async function runExec(
     await Promise.race([ctx.plugin(consumer.plugin), deadlineReached.promise])
     result = await Promise.race([consumer.result, deadlineReached.promise])
   } catch (error) {
+    const credentialsFailure = credentialsDocumentFailureOf(error)
     result = { outcome: signalExit === undefined ? 'failed' : 'cancelled', exitCode: signalExit ?? (error instanceof ExecInputError ? 2 : 1), text: '',
-      error: { code: signalExit === undefined ? error instanceof ExecInputError ? 'INVALID_INPUT' : executionStarted ? 'RUN_FAILED' : 'BOOT_FAILED' : 'CANCELLED',
-        message: error instanceof Error ? error.message : String(error) } }
+      error: {
+        code: signalExit === undefined
+          ? error instanceof ExecInputError ? 'INVALID_INPUT'
+            : credentialsFailure !== undefined ? 'CREDENTIALS_DOCUMENT_INVALID'
+              : executionStarted ? 'RUN_FAILED' : 'BOOT_FAILED'
+          : 'CANCELLED',
+        message: credentialsFailure !== undefined
+          ? formatCredentialsFailureGuidance(credentialsFailure)
+          : error instanceof Error ? error.message : String(error),
+      } }
   } finally {
     offBootAbort()
     armShutdownDeadline()

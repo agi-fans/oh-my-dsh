@@ -58,10 +58,8 @@ omdsh 通过 OAR（`@deepseek-ai/dsh-experimental-subagent-oar` 与 `@deepseek-a
 - **最大并发数**：限制同一会话树内同时运行的本地与外部子代理总数（不含主代理）；调小上限只限制新派生的任务，不会强杀正在运行的子代理。
 - **允许的子代理模型**：默认关闭；开启后可勾选白名单模型，仅作用于新会话（`subagent_fork` 仍继承父会话模型）。
 
-### 2. 编排工具与可选高级开关
+### 2. 可选高级开关
 
-- **`workflow_run`**：在 `Standard` 预设下可用，用于执行多步确定性工作流（`PTC` 预设刻意隐藏它以避免与 `run_code` 编排冲突）。
-- **开启默认关闭的 `ralph` 循环**：直接在 `/settings` → **`插件` → `可选功能` → `Ralph 循环`** 打开即可。
 - **开启默认关闭的 `interrupt_agent` 工具**：如确需允许模型主动中断子代理，可在 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` 中取消禁用：
 
 ```yaml

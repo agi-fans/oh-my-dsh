@@ -223,6 +223,17 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
         })
       : []
     const hasCompat = compatFields.length > 0 || Object.keys(cleanCompat(value('compat'))).length > 0
+    const explicitModels = models(value('models'))
+    const storedOverrides = object(value('modelOverrides'))
+    let staleOverrides: string[] = []
+    if (!creating && !custom(entry) && entry.settingsNs === 'llm-pi-ai' && explicitModels.length === 0 && Object.keys(storedOverrides).length > 0) {
+      try {
+        const listedIds = new Set((await llm(ctx).listModels(entry.provider)).map(row => row.id))
+        if (listedIds.size > 0) {
+          staleOverrides = Object.keys(storedOverrides).filter(id => !listedIds.has(id))
+        }
+      } catch { /* catalog lookup errors are already surfaced by provider diagnostics */ }
+    }
     const auth = text(ctx, await authentication(ctx, entry, saved).catch(errorText))
     if (signal.aborted) return
     const draftCount = changes.size + (key ? 1 : 0) + (creating ? 1 : 0)
@@ -233,14 +244,17 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
     const connectionGroup = text(ctx, 'Connection')
     const modelsGroup = text(ctx, 'Models')
     const draftGroup = text(ctx, 'Draft')
+    const staleDetail = staleOverrides.length === 0 ? ''
+      : text(ctx, 'Stale model overrides not in the installed catalog: {ids}.', { ids: staleOverrides.join(', ') })
     const choice = await ctx.tui.prompt({ ...list, localize: ['title', 'question', 'actions'], title: 'Provider settings', question: 'Edit the draft, then Apply to save', summary,
-      detail: [settingsDraftSummary(ctx, draftCount), entry.displayName !== entry.provider ? entry.displayName : '', text(ctx, diagnostic)].filter(Boolean).join('\n'),
+      detail: [settingsDraftSummary(ctx, draftCount), entry.displayName !== entry.provider ? entry.displayName : '', staleDetail, text(ctx, diagnostic)].filter(Boolean).join('\n'),
       options: [
         { label: 'API key', value: 'key', group: connectionGroup, badge: { label: key === '' ? text(ctx, auth) : text(ctx, 'New key ready to save'), tone: key !== '' || auth === 'Key not configured' ? 'warning' as const : 'success' as const }, preview: text(ctx, 'Leave empty to keep the saved credential. Stored keys are never displayed.'), disabled: !canWrite },
         { label: 'Base URL', value: 'baseURL', group: connectionGroup, badge: { label: string(value('baseURL')) || entry.defaultBaseURL || text(ctx, 'Inherited'), tone: 'muted' as const }, preview: text(ctx, 'Override the provider endpoint URL.'), disabled: !canWrite },
         ...(custom(entry) ? [{ label: 'Display name', value: 'displayName', group: connectionGroup, badge: { label: string(value('displayName')) || entry.provider, tone: 'muted' as const }, disabled: !canWrite },
           { label: 'API protocol', value: 'api', group: connectionGroup, badge: { label: string(value('api')) || text(ctx, 'Choose'), tone: 'muted' as const }, disabled: !canWrite }] : []),
         { label: 'Model list', value: 'models', group: modelsGroup, badge: { label: models(value('models')).map(model => string(model.id)).join(', ') || text(ctx, 'Inherited'), tone: 'muted' as const }, preview: text(ctx, 'Edit model IDs, names, capacities, input types, and reasoning levels.'), disabled: !canWrite },
+        ...(staleOverrides.length > 0 ? [{ label: 'Remove stale model overrides', value: 'clean-stale', group: modelsGroup, badge: { label: text(ctx, staleOverrides.length === 1 ? '1 removed model' : '{count} removed models', { count: staleOverrides.length }), tone: 'warning' as const }, preview: text(ctx, 'Drop overrides for models removed from the installed catalog: {ids}.', { ids: staleOverrides.join(', ') }), disabled: !canWrite }] : []),
         ...(hasCompat ? [{ label: 'Compatibility overrides', value: 'compat', group: modelsGroup, badge: { label: compatSummary(ctx, value('compat')), tone: 'muted' as const }, preview: text(ctx, 'Override request compatibility fields for this provider.'), disabled: !canWrite }] : []),
         { label: 'Fetch available models', value: 'fetch', group: modelsGroup, preview: text(ctx, 'Discover models from the provider endpoint and pick them for the draft.'), disabled: !canWrite },
         ...(!custom(entry) ? [{ label: 'Restore default models', value: 'reset', group: modelsGroup, preview: text(ctx, 'Restore the inherited model list.'), disabled: !canWrite }] : []),
@@ -325,6 +339,19 @@ async function editProvider(ctx: Context, entry: LlmConfigurableProvider, signal
       if (choice === 'reset') {
         changes.set('models', undefined)
         if (Object.keys(object(value('modelOverrides'))).length > 0) changes.set('modelOverrides', undefined)
+        diagnostic = ''
+        continue
+      }
+      if (choice === 'clean-stale' && staleOverrides.length > 0) {
+        assertCatalogWritable(section, [...entry.settingsPath, 'modelOverrides'])
+        const staleSet = new Set(staleOverrides)
+        const nextOverrides: Record<string, Record<string, unknown>> = {}
+        for (const [id, existing] of Object.entries(storedOverrides)) {
+          if (staleSet.has(id)) continue
+          const sanitized = cleanModelOverride(existing)
+          if (Object.keys(sanitized).length > 0) nextOverrides[id] = sanitized
+        }
+        changes.set('modelOverrides', Object.keys(nextOverrides).length > 0 ? nextOverrides : (baseHasModelOverrides() ? {} : undefined))
         diagnostic = ''
         continue
       }
