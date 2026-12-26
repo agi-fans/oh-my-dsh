@@ -158,8 +158,10 @@ export function applyHistorySearchEvent(
     case 'ctrl+e':
       return { kind: 'update', state: moveQuery(state, state.query.length) }
     case 'backspace':
+    case 'shift+backspace':
       return { kind: 'update', state: deleteRange(state, moveGraphemeLeft(state.query, state.cursor), state.cursor, history) }
     case 'delete':
+    case 'shift+delete':
     case 'ctrl+d':
       if (state.query === '') return { kind: 'cancel' }
       return { kind: 'update', state: deleteRange(state, state.cursor, moveGraphemeRight(state.query, state.cursor), history) }

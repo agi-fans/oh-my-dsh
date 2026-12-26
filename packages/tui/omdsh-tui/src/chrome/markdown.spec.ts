@@ -627,4 +627,23 @@ describe('streaming markdown prefix reuse', () => {
     expect(cjk).toContain('\x1b[1m重点\x1b[22m')
     expect(stripAnsi(cjk)).toBe('看 https://example.com/a，重点。还有（https://example.com/c）和 https://zh.wikipedia.org/wiki/人工智能，好')
   })
+
+  it('resolves local file links to file:// URLs via resolveLink and degrades unopenable or unsafe links to plain text', () => {
+    const resolveLink = (href: string): string | undefined =>
+      href === 'src/app.ts#L12' ? 'file:///repo/src/app.ts#L12' : undefined
+
+    const existing = renderInline('[app](src/app.ts#L12)', color, { resolveLink, linkScope: '/repo' })
+    expect(existing).toContain('\x1b]8;;file:///repo/src/app.ts#L12\x07')
+    expect(stripAnsi(existing)).toBe('app (src/app.ts#L12)')
+
+    const missing = renderInline('[missing](src/missing.ts)', color, { resolveLink, linkScope: '/repo' })
+    expect(missing).not.toContain('\x1b]8;;')
+    expect(missing).not.toContain('\x1b[4m')
+    expect(stripAnsi(missing)).toBe('missing (src/missing.ts)')
+
+    const unsafe = renderInline('[click](javascript:alert(1))', color)
+    expect(unsafe).not.toContain('\x1b]8;;')
+    expect(unsafe).not.toContain('\x1b[4m')
+    expect(stripAnsi(unsafe)).toBe('click (javascript:alert(1))')
+  })
 })

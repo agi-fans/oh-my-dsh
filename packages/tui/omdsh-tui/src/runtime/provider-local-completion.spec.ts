@@ -104,3 +104,26 @@ it('keeps the highlighted option in a filterable prompt when moving the search c
     expect(await chosen).toBe('deepseek-reasoner')
   } finally { tui.dispose() }
 })
+
+it('dismisses stale autocomplete without overwriting unrelated text when the cursor moved out of the token', async () => {
+  const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() {} })
+  const tui = new LocalTui({ input, output: { isTTY: true, write() {} }, width: () => 90, height: () => 24 }, 'model', false, undefined, undefined, {
+    cwd: '/proj',
+    projectRoot: '/proj',
+    listDir: () => [],
+    searchFiles: async (_root, query) => [
+      { path: 'src/alpha.ts', directory: false },
+    ].filter(entry => entry.path.includes(query)),
+    autocompleteDebounceMs: 25,
+  })
+  try {
+    const submitted = tui.readline()
+    input.write('see @al')
+    await new Promise(resolve => setTimeout(resolve, 40))
+    // Type an extra character before the debounced search settles, then accept via Enter:
+    // the stale `@al` menu must not overwrite `@alz` with `@src/alpha.ts`.
+    input.write('z')
+    input.write('\r')
+    expect(await submitted).toBe('see @alz')
+  } finally { tui.dispose() }
+})

@@ -204,9 +204,10 @@ import { flushPending, normalizeKeyId, parseKeys, type KeyEvent } from '../input
 import { sanitizeDisplayLine, type Frame, type FoldMark, type TranscriptDisclosure, type RenderSink } from '../chrome/renderer.ts'
 import { blockFileAction, type FileAction } from '../views/file-actions.ts'
 import { fileDocument, previewFileLink, resolveExistingFileLink, reviewFiles, type DocumentCommand } from './file-review.ts'
-import { parseLocalFileLink, parseLocalFileLinkCandidates } from '../views/local-file-link.ts'
+import { createLocalFileLinkResolver, parseLocalFileLink, parseLocalFileLinkCandidates } from '../views/local-file-link.ts'
 import { cursorOnWrapped, hyperlinkAt, indexOnWrapped, stripAnsi } from '../chrome/width.ts'
 import { MainScreenRenderer } from '../chrome/main-screen-renderer.ts'
+import { AdaptiveFramePacer } from '../chrome/frame-pacer.ts'
 import { supportsHyperlinks } from './terminal-probe.ts'
 import { colorDisabledByEnv, createTheme, detectColorDepth, type ColorDepth, type ThemeName } from '../chrome/theme.ts'
 import { formatToolsText, type ToolInfo } from '../chrome/tools-list.ts'
@@ -453,6 +454,7 @@ export class LocalTui implements TuiService {
   #resizeTimer: ReturnType<typeof setTimeout> | null = null
   readonly #streamRenderMs: number
   #streamRenderTimer: ReturnType<typeof setTimeout> | null = null
+  readonly #framePacer = new AdaptiveFramePacer()
   readonly #term: TerminalLike
   #model: string
   /** Optimistic until the credential seams answer; false points at /login. */
@@ -581,10 +583,11 @@ export class LocalTui implements TuiService {
   #offSuspend: (() => void) | undefined
   #offResize: (() => void) | null = null
   #pwd: string
+  #linkResolver: { scope: string; resolve: (href: string) => string | undefined } | undefined
   #branch: string | undefined
   #spinner = 0
   #tick: ReturnType<typeof setInterval> | null = null
-  #revealTick: ReturnType<typeof setInterval> | null = null
+  #revealTick: ReturnType<typeof setTimeout> | null = null
   #reveal: { key: string; revealed: number } | undefined
   #scrollStart = 0
   #maxStart = 0
@@ -2508,33 +2511,28 @@ export class LocalTui implements TuiService {
 
   #startRevealTick(): void {
     if (!this.#tty || this.#disposed || this.#revealTick !== null) return
-    this.#revealTick = setInterval(() => {
-      if (this.#disposed) {
-        this.#stopRevealTick()
-        return
-      }
+    const delay = this.#framePacer.nextDelayMs(STREAMING_REVEAL_MS, 100)
+    this.#revealTick = setTimeout(() => {
+      this.#revealTick = null
+      if (this.#disposed) return
       const reveal = this.#reveal
       if (reveal === undefined || streamingAssistantKey(this.#state) !== reveal.key) {
-        this.#stopRevealTick()
         this.#reveal = undefined
         return
       }
       const total = streamingAssistantUnits(this.#state)
       const backlog = Math.max(0, total - reveal.revealed)
-      if (backlog === 0) {
-        this.#stopRevealTick()
-        return
-      }
+      if (backlog === 0) return
       reveal.revealed = Math.min(total, reveal.revealed + nextRevealStep(backlog))
-      this.#render()
-      if (reveal.revealed >= total) this.#stopRevealTick()
-    }, STREAMING_REVEAL_MS)
+      this.#renderContentFrame()
+      if (reveal.revealed < total) this.#startRevealTick()
+    }, delay)
     this.#revealTick.unref?.()
   }
 
   #stopRevealTick(): void {
     if (this.#revealTick === null) return
-    clearInterval(this.#revealTick)
+    clearTimeout(this.#revealTick)
     this.#revealTick = null
   }
 
@@ -2688,6 +2686,7 @@ export class LocalTui implements TuiService {
         ...(this.#directInputIds.size === 0 ? {} : { hiddenQueuedMessageIds: this.#directInputIds }),
         colors: this.#colors,
         pwd: this.#pwd,
+        ...this.#markdownLinkOptions(),
         ...(this.#branch !== undefined ? { branch: this.#branch } : {}),
         ...(this.#sessionTitle === undefined ? {} : { sessionTitle: this.#sessionTitle }),
         version: APP_VERSION,
@@ -2775,12 +2774,31 @@ export class LocalTui implements TuiService {
     this.#renderer.render(frame, rows => this.#selection.paint(rows))
   }
 
+  #markdownLinkOptions(): { resolveLink: (href: string) => string | undefined; linkScope: string } {
+    const repoRoot = resolveProjectContext(this.#cwd).root
+    const scope = `${this.#cwd}\0${this.#projectRoot ?? ''}\0${repoRoot ?? ''}`
+    if (this.#linkResolver === undefined || this.#linkResolver.scope !== scope) {
+      this.#linkResolver = {
+        scope,
+        resolve: createLocalFileLinkResolver([this.#cwd, this.#projectRoot, repoRoot], { keepMissingLocal: true }),
+      }
+    }
+    return { resolveLink: this.#linkResolver.resolve, linkScope: scope }
+  }
+
+  #renderContentFrame(): void {
+    const started = performance.now()
+    this.#render()
+    this.#framePacer.record(performance.now() - started)
+  }
+
   #scheduleStreamRender(): void {
     if (this.#disposed || this.#streamRenderTimer !== null) return
+    const delay = this.#framePacer.nextDelayMs(this.#streamRenderMs, 100)
     this.#streamRenderTimer = setTimeout(() => {
       this.#streamRenderTimer = null
-      if (!this.#disposed) this.#render()
-    }, this.#streamRenderMs)
+      if (!this.#disposed) this.#renderContentFrame()
+    }, delay)
   }
 
   #syncScroll(scroll: { start: number; maxStart: number; budget: number; blockStarts?: readonly number[]; bodyRow?: number } | undefined): void {
@@ -3957,8 +3975,8 @@ export class LocalTui implements TuiService {
     // here — after the overlays and the autocomplete have had their turn — and
     // not with the other actions above.
     if (event.type === 'key' && this.#boundAction(event.id) === 'interrupt' && this.#runInterrupt()) return
-    if (event.type === 'key' && (event.id === 'backspace' || event.id === 'delete')
-      && this.#images.removeAtCursor(event.id)) {
+    if (event.type === 'key' && (event.id === 'backspace' || event.id === 'shift+backspace' || event.id === 'delete' || event.id === 'shift+delete')
+      && this.#images.removeAtCursor(event.id === 'delete' || event.id === 'shift+delete' ? 'delete' : 'backspace')) {
       this.#refreshAutocomplete()
       this.#render()
       return
@@ -4105,7 +4123,7 @@ export class LocalTui implements TuiService {
     }
     const takeTime = event.type === 'key' && event.id === 'ctrl+t'
     const editing = event.type === 'text' || (event.type === 'key'
-      && ['backspace', 'delete', 'up', 'down', 'tab', 'shift+tab'].includes(event.id))
+      && ['backspace', 'shift+backspace', 'delete', 'shift+delete', 'up', 'down', 'tab', 'shift+tab'].includes(event.id))
     if (prompt.request.wait !== undefined && prompt.waitHeld !== true && (takeTime || editing)) {
       prompt.request.wait.hold()
       prompt.offTick?.()
@@ -5063,11 +5081,28 @@ export class LocalTui implements TuiService {
     if (item === undefined || item.kind === 'heading') return
     if (this.#ac?.query !== undefined) {
       const { line, col } = editorLineAt(this.#editor.text, this.#editor.cursor)
-      if (activeAtToken(line, col)?.query.replaceAll('\\', '/') !== this.#ac.query) return
+      const live = activeAtToken(line, col)
+      if (live === undefined || live.query.replaceAll('\\', '/') !== this.#ac.query) {
+        this.#ac = null
+        return
+      }
+    } else if (item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin') {
+      const { line, col } = editorLineAt(this.#editor.text, this.#editor.cursor)
+      if (activeAtToken(line, col) === undefined && findPathToken(this.#editor.text, this.#editor.cursor, true) === null) {
+        this.#ac = null
+        return
+      }
+    } else if (slashSuggestions(this.#editor.text, this.#editor.cursor, this.#commands(), resolveUiLanguage(this.#uiLanguage)) === null) {
+      this.#ac = null
+      return
     }
     const next = item.kind === 'path' || item.kind === 'session' || item.kind === 'plugin'
       ? applyPathCompletion(this.#editor.text, this.#editor.cursor, item)
       : applySlashCompletion(this.#editor.text, this.#editor.cursor, item)
+    if (next.text === this.#editor.text && next.cursor === this.#editor.cursor) {
+      this.#ac = null
+      return
+    }
     this.#editor.replaceText(next.text, next.cursor)
     this.#refreshAutocomplete()
   }

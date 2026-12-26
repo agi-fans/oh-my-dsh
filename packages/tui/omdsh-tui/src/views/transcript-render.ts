@@ -121,6 +121,10 @@ export interface ViewOptions {
   colors: boolean
   /** Working directory shown in the footer. */
   pwd?: string
+  /** Optional Markdown link resolver for local file paths. */
+  resolveLink?: (href: string) => string | undefined
+  /** Stable cache key for `resolveLink`. */
+  linkScope?: string
   /** Git branch shown in the footer. */
   branch?: string
   /** Product version painted on the welcome title. */
@@ -907,7 +911,7 @@ function groupMemberLines(
   const thinkingOpen = options.hideThinking === false
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
   const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
-  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, thoughtOnly, full, raw, options.toolDetailsKey, block.kind === 'tool' && block.status === 'running' ? context.spinnerFrame : 0, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
+  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, block.kind === 'tool' && block.status === 'running' ? context.spinnerFrame : 0, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
   const cached = groupMemberCache.get(block)
   let lines: readonly string[]
   if (cached?.signature === signature) lines = cached.lines
@@ -918,6 +922,8 @@ function groupMemberLines(
         : blockLines(block, theme, width, {
           mathMode: options.mathMode ?? 'auto',
           mermaidMode: options.mermaidMode ?? 'auto',
+          ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink }),
+          ...(options.linkScope === undefined ? {} : { linkScope: options.linkScope }),
           hideThinking: options.hideThinking !== false,
           thinkingOpen,
           processDisclosure: true,
@@ -1072,6 +1078,7 @@ export function blockLines(
   theme: Theme,
   width: number,
   { toolsExpanded = false, omitReasoning = false, toolDetailsKey = 'Alt+O', mathMode = 'auto', mermaidMode = 'auto',
+    resolveLink, linkScope,
     hideThinking = false, thinkingOpen = false, processDisclosure = false, rawTool = false, expandedOutput = false, outputExpandKey = 'Ctrl+O' }: {
     expandedOutput?: boolean
     /** Key that opens a folded command result; it is not the per-call detail key. */
@@ -1081,6 +1088,8 @@ export function blockLines(
     toolDetailsKey?: string
     mathMode?: import('../chrome/math.ts').MathMode
     mermaidMode?: import('../chrome/mermaid.ts').MermaidMode
+    resolveLink?: (href: string) => string | undefined
+    linkScope?: string
     hideThinking?: boolean
     thinkingOpen?: boolean
     processDisclosure?: boolean
@@ -1101,7 +1110,13 @@ export function blockLines(
       const paddingX = width > ASSISTANT_PADDING_X * 2 ? ASSISTANT_PADDING_X : 0
       appendAll(lines, assistantContentLines([theme.fg('dim', '…')], width, paddingX))
     } else if (block.text !== '') {
-      appendAll(lines, assistantMarkdown(block.text, theme, width, { ...(hasExplicitTextColor(theme) ? { color: 'text' as const } : {}), mathMode, mermaidMode }, block.streaming))
+      appendAll(lines, assistantMarkdown(block.text, theme, width, {
+        ...(hasExplicitTextColor(theme) ? { color: 'text' as const } : {}),
+        mathMode,
+        mermaidMode,
+        ...(resolveLink === undefined ? {} : { resolveLink }),
+        ...(linkScope === undefined ? {} : { linkScope }),
+      }, block.streaming))
     }
     if (block.interrupted === true) {
       const paddingX = width > ASSISTANT_PADDING_X * 2 ? ASSISTANT_PADDING_X : 0
@@ -1447,6 +1462,7 @@ export function createTranscriptRenderCache(onEvent?: (event: TranscriptRenderCa
 interface BlockLinesCache {
   mathMode: import('../chrome/math.ts').MathMode | undefined
   mermaidMode: import('../chrome/mermaid.ts').MermaidMode | undefined
+  linkScope: string | undefined
   toolDetailsKey: string | undefined
   turnDetailsKey: string | undefined
   toolDetails: boolean
@@ -1492,6 +1508,7 @@ function cachedBlockLines(
     && cached.thinkingOpen === (block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true)
     && cached.mathMode === options.mathMode
     && cached.mermaidMode === options.mermaidMode
+    && cached.linkScope === options.linkScope
     && cached.toolDetailsKey === options.toolDetailsKey
     && cached.turnDetailsKey === options.turnDetailsKey
     && cached.rawTool === rawTool
@@ -1509,6 +1526,8 @@ function cachedBlockLines(
         toolDetailsKey: options.toolDetailsKey ?? 'Alt+O',
         mathMode: options.mathMode ?? 'auto',
         mermaidMode: options.mermaidMode ?? 'auto',
+        ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink }),
+        ...(options.linkScope === undefined ? {} : { linkScope: options.linkScope }),
         hideThinking: options.hideThinking !== false,
         thinkingOpen: block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true,
         expandedOutput: options.expandedOutputs?.has(block) === true || (block.kind === 'notice' && expanded),
@@ -1518,6 +1537,7 @@ function cachedBlockLines(
   blockLinesCache.set(block, {
     mathMode: options.mathMode,
     mermaidMode: options.mermaidMode,
+    linkScope: options.linkScope,
     toolDetailsKey: options.toolDetailsKey,
     turnDetailsKey: options.turnDetailsKey,
     toolDetails,

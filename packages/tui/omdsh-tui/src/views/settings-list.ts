@@ -682,7 +682,7 @@ export function applySettingsEvent(state: SettingsState, event: KeyEvent): Setti
         const index = tuiSettingItems(state.prefs, state.agent, state.features, state.plugins, state.editors, state.actions).findIndex(item => item.id === searchOrigin)
         return { kind: 'update', state: { ...browse, selected: index < 0 ? state.selected : index } }
       }
-      if (event.id === 'backspace' || event.id === 'ctrl+u') return { kind: 'update', state: searchSettings(state,
+      if (event.id === 'backspace' || event.id === 'shift+backspace' || event.id === 'ctrl+u') return { kind: 'update', state: searchSettings(state,
         event.id === 'ctrl+u' ? '' : state.search.slice(0, moveGraphemeLeft(state.search, state.search.length))) }
       if (event.id === 'home' || event.id === 'end') {
         const rows = settingsMatches(state)

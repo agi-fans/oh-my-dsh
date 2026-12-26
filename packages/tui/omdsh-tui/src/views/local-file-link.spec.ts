@@ -1,7 +1,7 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { parseLocalFileLink, parseLocalFileLinkCandidates } from './local-file-link.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { createLocalFileLinkResolver, parseLocalFileLink, parseLocalFileLinkCandidates } from './local-file-link.ts'
 
 describe('parseLocalFileLink', () => {
   const base = resolve('/workspace/project')
@@ -88,5 +88,16 @@ describe('parseLocalFileLink', () => {
       { path: resolve(base, 'packages/a.ts'), label: 'packages/a.ts', line: 5 },
     ])
     expect(parseLocalFileLinkCandidates(resolve(base, 'packages/a.ts'), [sub, base], home)).toHaveLength(1)
+  })
+
+  it('resolves existing local file links to file:// URLs with line fragments and memoizes lookups', () => {
+    const existing = resolve(base, 'src/app.ts')
+    const exists = vi.fn((filePath: string) => filePath === existing)
+    const resolver = createLocalFileLinkResolver([base], { exists, home })
+    expect(resolver('src/app.ts#L42')).toBe(`${pathToFileURL(existing).href}#L42`)
+    expect(resolver('src/app.ts#L42')).toBe(`${pathToFileURL(existing).href}#L42`)
+    expect(exists).toHaveBeenCalledTimes(1)
+    expect(resolver('src/missing.ts')).toBeUndefined()
+    expect(resolver('https://example.com')).toBeUndefined()
   })
 })

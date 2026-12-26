@@ -6,6 +6,31 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Added `/settings → Models → Auxiliary models` (`@deepseek-ai/dsh-auxiliary-model`) to configure the shared auxiliary model (with live `Automatic` resolution preview), shared reasoning effort, and per-task overrides for active background tasks such as session titles, Timeline reports, and Auto review.
+- Added stopped-queue resume support via `agent.wake()`: press `Alt+Enter` inside `/queue` (`Alt+Q`) or run `/queue resume` when queued messages remain paused after an interrupt.
+- Added classified `.credentials.yaml` failure diagnostics and recovery guidance (`CREDENTIALS_DOCUMENT_INVALID`) in `omdsh doctor`, interactive boot, and `omdsh exec`, reporting exact file paths and issues (syntax, version, entry, content, or unsafe POSIX permissions) without echoing secrets.
+- Surfaced Workspace v3 multi-directory environment folders (`ctx.workspaceRegistry.environments`) in `/context` details and `/env status` when a workspace includes multiple directories.
+
+### Changed
+
+- Upgraded the pinned DeepSeek Harness cohort to `0.4.0-alpha.1` (215 resolved DSH packages; Cordis `4.2.2-alpha.3`, Loader/Group/Include `1.2.2-alpha.3`, Timer `1.3.2-alpha.3`, Schemastery `3.20.2-alpha.3`, Cosmokit `1.10.2-alpha.3`, `@earendil-works/pi-ai` and `@earendil-works/pi-coding-agent` `1.11.0`) and advanced the read-only `refs/deepseek-harness` and `refs/pi` submodules to upstream heads.
+- Mounted `@deepseek-ai/dsh-auxiliary-model` (with session-title, Timeline, translation, and Auto review task slots), `@deepseek-ai/dsh-session-environment` for multi-directory workspaces, and `@deepseek-ai/dsh-progress-updates` in the Standard, PTC, and Creator presets.
+- Migrated opt-in SSH execution environments from `@deepseek-ai/dsh-tool-exec-host` (`tool-exec-host`) to `@deepseek-ai/dsh-exec-host-policy` (`exec-host-policy` / `ctx.execHostPolicy`), using per-session single-machine `setAllowedHosts` + `setCurrentHost` transitions with rollback on failure.
+- Migrated Cordis listener options to `{ prepend: true }`, moved `/btw` and Session Tree turn-edit forks to `ctx.sessionData.create()` + `ctx.agents.createFromData()`, and suppressed background-job completion notices for foreground (`attached`) shell commands that never detached.
+- Preferred `job.description` over raw command strings across `/jobs` lists, interactive output headings, and completion notices while preserving the full command in previews and headers.
+- Aligned `/settings → Models` with `0.4.0-alpha.1` and `pi-ai 1.11.0`: `off` reasoning effort wire values are editable (empty restores `null` protocol default), newly added DeepSeek catalog entries default `inputModalities` to `['text', 'image']`, and stale `modelOverrides` for models removed from the installed `pi-ai` catalog can be inspected and removed in one action.
+- Updated Computer Use (`ui-cua`) settings to match upstream `0.4.0-alpha.1`'s `blockSystemInput: false` default and labeled relative `cua` `mouseMove` (`moveBy: true`) calls in tool cards.
+- Improved selector fuzzy search to match compound model-and-version queries (such as `opus55`, `55opus`, `deepseek4`, and `snnt55`) without collecting scattered letters across unrelated prose.
+- Resolved existing local Markdown file links in the live transcript to `file://` OSC 8 hyperlinks (with Git repository root fallback and `#L` line fragments) so terminal native clicks work in scrollback, while degrading unopenable or unsafe link schemes to plain text.
+- Paced streaming transcript repaints adaptively from the rolling median of the last five content-frame render costs (capped at 100 ms) while keeping interactive scrolling and typing immediate, and cached `wrapIndexed` output per logical line so editing or moving the cursor inside long multiline drafts avoids re-wrapping unchanged lines.
+- Accepted `Shift+Backspace` and `Shift+Delete` across the composer and inline search inputs, and dismissed stale autocomplete menus cleanly without overwriting unrelated text when the cursor moves out of the active token.
+
+### Removed
+
+- Removed the upstream-retired workflow and Ralph tool rows (`@deepseek-ai/dsh-workflow`, `@deepseek-ai/dsh-workflow-ptc`, `@deepseek-ai/dsh-tool-workflow`, and `@deepseek-ai/dsh-tool-ralph`) and the **Ralph loop** optional feature toggle; historical `tool-workflow/*` records in earlier session logs still replay read-only.
+
 ## [0.34.2] - 2026-12-18
 
 ### Added

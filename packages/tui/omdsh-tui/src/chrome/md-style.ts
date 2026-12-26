@@ -22,6 +22,10 @@ export interface MarkdownStyle {
   /** Source mode preserves formula delimiters and commands. */
   mathMode?: import('./math.ts').MathMode
   mermaidMode?: import('./mermaid.ts').MermaidMode
+  /** Resolve non-web Markdown links (e.g. relative file paths) to terminal-openable URLs. Returning `undefined` degrades the link to plain text. */
+  resolveLink?: (href: string) => string | undefined
+  /** Stable cache key discriminator when `resolveLink` varies by working directory. */
+  linkScope?: string
 }
 
 /** Reopen the surrounding style after a nested span closes its color or emphasis. */

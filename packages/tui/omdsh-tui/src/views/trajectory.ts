@@ -1043,7 +1043,7 @@ export function applyTrajectoryEvent(
       return { state: { ...state, query: state.query + event.value, searchFocus: null, following: false } }
     }
     if (event.type !== 'key') return { state }
-    if (event.id === 'backspace') {
+    if (event.id === 'backspace' || event.id === 'shift+backspace') {
       const start = moveGraphemeLeft(state.query, state.query.length)
       return { state: { ...state, query: state.query.slice(0, start), searchFocus: null } }
     }

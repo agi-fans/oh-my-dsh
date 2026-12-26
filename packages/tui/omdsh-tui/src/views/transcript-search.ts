@@ -178,7 +178,7 @@ export function applyTranscriptSearchEvent(
     const match = matches[focus]
     return match === undefined ? { kind: 'update', state: next } : { kind: 'focus', state: next, match }
   }
-  if (event.type === 'key' && event.id === 'backspace') {
+  if (event.type === 'key' && (event.id === 'backspace' || event.id === 'shift+backspace')) {
     const cursor = moveGraphemeLeft(state.query, state.query.length)
     return { kind: 'update', state: { query: state.query.slice(0, cursor), editing: true, focus: -1 } }
   }

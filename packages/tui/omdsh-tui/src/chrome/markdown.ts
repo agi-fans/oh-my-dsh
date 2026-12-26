@@ -255,6 +255,8 @@ function safeHref(href: string): string {
 }
 
 const MAX_HYPERLINK_BYTES = 8192
+const OPENABLE_URL_RE = /^(?:https?:\/\/|mailto:|file:\/\/)/iu
+const UNSAFE_SCHEME_RE = /^(?:javascript|data|vbscript):/iu
 
 function hyperlink(label: string, href: string, theme: Theme): string {
   const target = safeHref(href)
@@ -262,21 +264,37 @@ function hyperlink(label: string, href: string, theme: Theme): string {
   return `\x1b]8;;${target}\x07${label}\x1b]8;;\x07`
 }
 
-function paintLink(label: string, href: string, theme: Theme, style?: MarkdownStyle): string {
-  const target = href.startsWith('www.') ? 'https://' + href : href
+function resolveLinkTarget(href: string, style?: MarkdownStyle): string | undefined {
+  if (UNSAFE_SCHEME_RE.test(href.trim())) return undefined
+  const normalized = href.startsWith('www.') ? 'https://' + href : href
+  if (OPENABLE_URL_RE.test(normalized)) return normalized
+  if (style?.resolveLink !== undefined) {
+    const candidate = style.resolveLink(href)
+    return candidate !== undefined && candidate !== '' && !UNSAFE_SCHEME_RE.test(candidate.trim()) ? candidate : undefined
+  }
+  return normalized
+}
+
+function paintLink(label: string, href: string, theme: Theme, style?: MarkdownStyle, resolved = resolveLinkTarget(href, style)): string {
+  const normalized = href.startsWith('www.') ? 'https://' + href : href
+  if (resolved === undefined) {
+    const plainLabel = paintBase(theme, label, style)
+    if (stripAnsi(label) === href) return plainLabel
+    return plainLabel + ' ' + paintBase(theme, '(' + href + ')', { ...style, color: ink(style, 'mdLinkUrl') })
+  }
   const styled = paintBase(theme, label, { ...style, color: ink(style, 'mdLink'), underline: true })
-  const clickable = hyperlink(styled, target, theme)
-  if (stripAnsi(label) === href || stripAnsi(label) === target) return clickable
+  const clickable = hyperlink(styled, resolved, theme)
+  if (stripAnsi(label) === href || stripAnsi(label) === normalized) return clickable
   let address = href
   if (theme.compactLinks && href.length > 48) {
     try {
-      const parsed = new URL(target)
+      const parsed = new URL(resolved)
       if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
         address = parsed.host + (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '' ? '/…' : '')
       }
     } catch { /* Relative and non-URL targets keep their full address. */ }
   }
-  const url = hyperlink(paintBase(theme, '(' + address + ')', { ...style, color: ink(style, 'mdLinkUrl') }), target, theme)
+  const url = hyperlink(paintBase(theme, '(' + address + ')', { ...style, color: ink(style, 'mdLinkUrl') }), resolved, theme)
   return clickable + ' ' + url
 }
 
@@ -344,12 +362,18 @@ function renderInlineTokens(
         // around it, not by losing its identity.
         out += paintFg(theme, ink(style, 'mdCode'), token.text, style)
         break
-      case 'link':
-        out += paintLink(renderInlineTokens(token.tokens, theme, { ...style, color: ink(style, 'mdLink'), underline: true }, depth + 1) || token.text, token.href, theme, style) + openBase(theme, style)
+      case 'link': {
+        const resolved = resolveLinkTarget(token.href, style)
+        const labelStyle = resolved === undefined ? style : { ...style, color: ink(style, 'mdLink'), underline: true }
+        out += paintLink(renderInlineTokens(token.tokens, theme, labelStyle, depth + 1) || token.text, token.href, theme, style, resolved) + openBase(theme, style)
         break
-      case 'image':
-        out += paintLink(renderInlineTokens(token.tokens, theme, { ...style, color: ink(style, 'mdLink'), underline: true }, depth + 1) || token.text || 'image', token.href, theme, style) + openBase(theme, style)
+      }
+      case 'image': {
+        const resolved = resolveLinkTarget(token.href, style)
+        const labelStyle = resolved === undefined ? style : { ...style, color: ink(style, 'mdLink'), underline: true }
+        out += paintLink(renderInlineTokens(token.tokens, theme, labelStyle, depth + 1) || token.text || 'image', token.href, theme, style, resolved) + openBase(theme, style)
         break
+      }
       case 'br':
         out += '\n'
         break

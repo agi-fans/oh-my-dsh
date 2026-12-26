@@ -8,9 +8,10 @@
  * characters, and directory paths.
  */
 
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, relative, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export interface LocalFileLink {
   readonly path: string
@@ -192,4 +193,43 @@ export function parseLocalFileLinkCandidates(
     out.push(parsed)
   }
   return out
+}
+
+const MAX_LINK_CACHE = 256
+
+/**
+ * Create a memoized Markdown link resolver that maps existing local file links
+ * (relative, absolute, or `~/...`) to `file://` URLs while preserving line
+ * fragments (`#L12`) for in-TUI jump navigation. Returns `undefined` for
+ * missing files or non-local targets so terminals do not paint dead links.
+ */
+export function createLocalFileLinkResolver(
+  baseDirs: readonly (string | undefined)[],
+  options?: { exists?: (path: string) => boolean; home?: string; keepMissingLocal?: boolean },
+): (href: string) => string | undefined {
+  const exists = options?.exists ?? existsSync
+  const home = options?.home ?? homedir()
+  const keepMissingLocal = options?.keepMissingLocal === true
+  const cache = new Map<string, string | undefined>()
+  return (href: string): string | undefined => {
+    if (cache.has(href)) return cache.get(href)
+    const candidates = parseLocalFileLinkCandidates(href, baseDirs, home)
+    let resolved: string | undefined
+    for (const candidate of candidates) {
+      try {
+        if (!exists(candidate.path)) continue
+        const url = pathToFileURL(candidate.path).href
+        resolved = candidate.line === undefined ? url : `${url}#L${candidate.line}`
+        break
+      } catch {
+        // Unreadable or non-URL-representable path stays unresolved.
+      }
+    }
+    if (resolved === undefined && keepMissingLocal && candidates.length > 0) {
+      resolved = href
+    }
+    if (cache.size >= MAX_LINK_CACHE) cache.delete(cache.keys().next().value!)
+    cache.set(href, resolved)
+    return resolved
+  }
 }

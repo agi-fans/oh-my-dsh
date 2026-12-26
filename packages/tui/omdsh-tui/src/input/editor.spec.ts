@@ -29,6 +29,12 @@ describe('word and line geometry', () => {
     expect(editor.text).toBe('a')
     editor.handle(text(whale))
     expect(editor.text).toBe('a' + whale)
+    // Shift+Backspace and Shift+Delete behave like Backspace and Delete (Kitty / modifyOtherKeys).
+    expect(editor.handle(key('shift+backspace'))).toEqual({ kind: 'changed', edited: true })
+    expect(editor.text).toBe('a')
+    editor.handle(key('home'))
+    expect(editor.handle(key('shift+delete'))).toEqual({ kind: 'changed', edited: true })
+    expect(editor.text).toBe('')
   })
 })
 

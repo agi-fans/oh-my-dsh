@@ -283,6 +283,28 @@ it('wraps large drafts in wrapIndexed without quadratic slowdown', () => {
   expect(rows.at(-1)?.end).toBe(text.length)
 })
 
+it('preserves exact source offsets across multiline edits with per-line wrap caching', () => {
+  const lines = Array.from({ length: 400 }, (_, i) => `line ${i}: 中文 🐳\tvalue-${i}`)
+  const before = lines.join('\n') + '\n'
+  const first = wrapIndexed(before, 24, 8)
+  expect(first.at(-1)).toEqual({ text: '', start: before.length, end: before.length })
+  for (const row of first) {
+    expect(before.slice(row.start, row.end)).toBe(row.text)
+  }
+
+  lines[200] = 'line 200: edited longer content that wraps cleanly across cells'
+  const after = lines.join('\n') + '\n'
+  const second = wrapIndexed(after, 24, 8)
+  expect(second.at(-1)).toEqual({ text: '', start: after.length, end: after.length })
+  for (const row of second) {
+    expect(after.slice(row.start, row.end)).toBe(row.text)
+  }
+  // Cursor on the edited line maps back accurately.
+  const targetOffset = after.indexOf('edited') + 3
+  const caret = cursorOnWrapped(second, targetOffset, after)
+  expect(indexOnWrapped(second[caret.row]!, caret.column, after)).toBe(targetOffset)
+})
+
 it('wraps a massive unbroken word without overflowing the call stack', () => {
   const rows = wrapText('a'.repeat(1_200_000), 8)
   expect(rows).toHaveLength(150_000)

@@ -686,39 +686,36 @@ export function indexAtCell(text: string, cell: number): number {
   return text.length
 }
 
-/**
- * Wrap plain `text` (no ANSI) to `width`, carrying source offsets so a cursor
- * index can be mapped to (row, column).
- *
- * With tab stops enabled, tabs stay in the source spans and are expanded only
- * when painting each row.
- */
-export function wrapIndexed(text: string, width: number, tabWidth = 0): IndexedLine[] {
-  if (width <= 0) return [{ text: '', start: 0, end: 0 }]
+const MAX_WRAP_LINE_CACHE = 4_096
+const MAX_WRAP_LINE_CHARS = 512 * 1024
+const wrappedLineCache = new Map<string, { readonly lines: readonly IndexedLine[]; readonly chars: number }>()
+let wrappedLineCacheChars = 0
+let lastWrapDoc: { text: string; width: number; tabWidth: number; lines: readonly IndexedLine[] } | undefined
+
+function wrapSingleIndexedLine(line: string, width: number, tabWidth: number): readonly IndexedLine[] {
+  if (line === '') return [{ text: '', start: 0, end: 0 }]
+  const cacheKey = `${width}:${tabWidth}\0${line}`
+  const hit = wrappedLineCache.get(cacheKey)
+  if (hit !== undefined) {
+    wrappedLineCache.delete(cacheKey)
+    wrappedLineCache.set(cacheKey, hit)
+    return hit.lines
+  }
   const lines: IndexedLine[] = []
-  const spans = clusterSpans(text)
+  const spans = clusterSpans(line)
   let start = 0
   let startSpan = 0
   let used = 0
   let breakAt = -1
   let breakSpan = -1
   const flush = (end: number): void => {
-    const row = text.slice(start, end)
+    const row = line.slice(start, end)
     lines.push({ text: row, start, end, ...(tabWidth > 0 && row.includes('\t') ? { tabWidth } : {}) })
   }
   for (let idx = 0; idx < spans.length; idx += 1) {
     const span = spans[idx]!
     const i = span.index
     const cluster = span.cluster
-    if (cluster === '\n') {
-      flush(i)
-      start = i + 1
-      startSpan = idx + 1
-      used = 0
-      breakAt = -1
-      breakSpan = -1
-      continue
-    }
     let cw = indexedClusterWidth(cluster, used, tabWidth)
     if (used + cw > width && i > start) {
       const hasBreak = breakAt >= start
@@ -748,8 +745,62 @@ export function wrapIndexed(text: string, width: number, tabWidth = 0): IndexedL
     if (cluster === ' ') { breakAt = i; breakSpan = idx }
     used += cw
   }
-  flush(text.length)
-  return lines.length > 0 ? lines : [{ text: '', start: 0, end: 0 }]
+  flush(line.length)
+  const chars = line.length * 2
+  if (chars <= MAX_WRAP_LINE_CHARS) {
+    while (wrappedLineCache.size >= MAX_WRAP_LINE_CACHE || wrappedLineCacheChars + chars > MAX_WRAP_LINE_CHARS) {
+      const oldest = wrappedLineCache.keys().next().value!
+      wrappedLineCacheChars -= wrappedLineCache.get(oldest)!.chars
+      wrappedLineCache.delete(oldest)
+    }
+    wrappedLineCache.set(cacheKey, { lines, chars })
+    wrappedLineCacheChars += chars
+  }
+  return lines
+}
+
+/**
+ * Wrap plain `text` (no ANSI) to `width`, carrying source offsets so a cursor
+ * index can be mapped to (row, column).
+ *
+ * Logical lines are cached independently by `(width, tabWidth, lineText)` so
+ * editing one line of a large multiline draft only re-wraps that line, and
+ * cursor motion over unchanged text reuses the previous layout in O(1).
+ *
+ * With tab stops enabled, tabs stay in the source spans and are expanded only
+ * when painting each row.
+ */
+export function wrapIndexed(text: string, width: number, tabWidth = 0): IndexedLine[] {
+  if (width <= 0) return [{ text: '', start: 0, end: 0 }]
+  if (lastWrapDoc !== undefined && lastWrapDoc.text === text && lastWrapDoc.width === width && lastWrapDoc.tabWidth === tabWidth) {
+    return lastWrapDoc.lines.slice()
+  }
+  const lines: IndexedLine[] = []
+  let lineOffset = 0
+  while (lineOffset <= text.length) {
+    const nl = text.indexOf('\n', lineOffset)
+    const lineEnd = nl === -1 ? text.length : nl
+    const rawLine = text.slice(lineOffset, lineEnd)
+    const wrapped = wrapSingleIndexedLine(rawLine, width, tabWidth)
+    if (lineOffset === 0) {
+      for (let i = 0; i < wrapped.length; i += 1) lines.push(wrapped[i]!)
+    } else {
+      for (let i = 0; i < wrapped.length; i += 1) {
+        const seg = wrapped[i]!
+        lines.push({
+          text: seg.text,
+          start: lineOffset + seg.start,
+          end: lineOffset + seg.end,
+          ...(seg.tabWidth === undefined ? {} : { tabWidth: seg.tabWidth }),
+        })
+      }
+    }
+    if (nl === -1) break
+    lineOffset = nl + 1
+  }
+  const result = lines.length > 0 ? lines : [{ text: '', start: 0, end: 0 }]
+  lastWrapDoc = { text, width, tabWidth, lines: result }
+  return result.slice()
 }
 
 function indexedClusterWidth(cluster: string, column: number, tabWidth: number): number {

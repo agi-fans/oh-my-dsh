@@ -404,9 +404,11 @@ export class InputEditor {
       case 'alt+f':
         return this.#moveTo(moveWordRight(this.#text, this.#cursor))
       case 'backspace':
+      case 'shift+backspace':
         this.#deleteBackward()
         return { kind: 'changed', edited: true }
       case 'delete':
+      case 'shift+delete':
         this.#deleteForward()
         return { kind: 'changed', edited: true }
       case 'ctrl+w':
