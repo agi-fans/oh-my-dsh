@@ -3,7 +3,7 @@
 import { createPromptBrowser } from '../runtime/prompt-browser.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { TuiRecentSession, TuiService } from '../definition.ts'
 import type { SessionSearchHit, SessionSearchCursor } from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-session-persistence'
@@ -392,6 +392,192 @@ async function showContext(ctx: Context, invocation: CommandInvocation): Promise
 
 
 
+/** One plan submitted through `exit_plan_mode` in the session log. */
+export interface SessionPlanRecord {
+  readonly index: number
+  readonly callId: string
+  readonly title: string
+  readonly plan: string
+  readonly turn?: number
+  readonly time: number
+  readonly status: 'approved' | 'revised' | 'dismissed' | 'pending'
+}
+
+function firstMarkdownHeading(markdown: string): string | undefined {
+  for (const line of markdown.split('\n')) {
+    const match = /^#{1,6}\s+(.+?)\s*$/u.exec(line)
+    if (match !== null) return match[1]
+  }
+  return undefined
+}
+
+function planTextFromArgs(raw: unknown): string | undefined {
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (typeof parsed === 'object' && parsed !== null && typeof (parsed as { plan?: unknown }).plan === 'string') {
+        const text = (parsed as { plan: string }).plan.trim()
+        return text === '' ? undefined : text
+      }
+    } catch { return undefined }
+    return undefined
+  }
+  if (typeof raw === 'object' && raw !== null && typeof (raw as { plan?: unknown }).plan === 'string') {
+    const text = (raw as { plan: string }).plan.trim()
+    return text === '' ? undefined : text
+  }
+  return undefined
+}
+
+function planStatusFromResult(isError: boolean | undefined, content: readonly unknown[] | undefined): SessionPlanRecord['status'] {
+  if (isError === true) return 'revised'
+  const text = (content ?? [])
+    .map(part => (typeof part === 'object' && part !== null && 'text' in part && typeof (part as { text?: unknown }).text === 'string' ? (part as { text: string }).text : ''))
+    .join('\n')
+  if (/dismissed/iu.test(text) || /"approved"\s*:\s*false/u.test(text)) return 'dismissed'
+  return 'approved'
+}
+
+/** Extract all plans submitted via `exit_plan_mode` (direct calls and PTC dispatches) in chronological order. */
+export function extractSessionPlans(events: readonly SessionEvent[]): SessionPlanRecord[] {
+  const results = new Map<string, SessionPlanRecord['status']>()
+  for (const event of events) {
+    if (event.type !== 'tool/result') continue
+    const msg = event.data.message as {
+      toolCallId?: unknown
+      callId?: unknown
+      isError?: boolean
+      content?: readonly unknown[]
+    }
+    const msgCallId = typeof msg.toolCallId === 'string' ? msg.toolCallId : typeof msg.callId === 'string' ? msg.callId : undefined
+    if (msgCallId !== undefined) {
+      results.set(msgCallId, planStatusFromResult(event.data.error !== undefined || msg.isError === true, msg.content))
+    }
+    if (Array.isArray(msg.content)) {
+      for (const part of msg.content) {
+        if (typeof part === 'object' && part !== null && (part as { type?: unknown }).type === 'tool-result') {
+          const resultPart = part as { callId?: unknown; toolCallId?: unknown; isError?: boolean; content?: readonly unknown[] }
+          const id = typeof resultPart.callId === 'string' ? resultPart.callId : typeof resultPart.toolCallId === 'string' ? resultPart.toolCallId : undefined
+          if (id !== undefined) {
+            results.set(id, planStatusFromResult(resultPart.isError, resultPart.content))
+          }
+        }
+      }
+    }
+  }
+  const plans: SessionPlanRecord[] = []
+  for (const event of events) {
+    if (event.type === 'tool/call' && event.data.name === 'exit_plan_mode') {
+      const plan = planTextFromArgs(event.data.arguments)
+      if (plan === undefined) continue
+      const callId = String(event.data.callId)
+      plans.push({
+        index: plans.length + 1,
+        callId,
+        title: firstMarkdownHeading(plan) ?? `Plan #${plans.length + 1}`,
+        plan,
+        ...(typeof event.data.turn === 'number' ? { turn: event.data.turn } : {}),
+        time: event.time,
+        status: results.get(callId) ?? 'pending',
+      })
+    } else if (event.type === 'tool/ptc-dispatch' && event.data.name === 'exit_plan_mode') {
+      const plan = planTextFromArgs(event.data.arguments)
+      if (plan === undefined) continue
+      const callId = String(event.data.subCallId)
+      plans.push({
+        index: plans.length + 1,
+        callId,
+        title: firstMarkdownHeading(plan) ?? `Plan #${plans.length + 1}`,
+        plan,
+        time: event.time,
+        status: planStatusFromResult(event.data.isError, event.data.content),
+      })
+    }
+  }
+  return plans
+}
+
+function planStatusBadge(status: SessionPlanRecord['status']): { label: string; tone: 'success' | 'warning' | 'error' | 'muted' } {
+  switch (status) {
+    case 'approved': return { label: 'approved', tone: 'success' }
+    case 'revised': return { label: 'revision requested', tone: 'warning' }
+    case 'dismissed': return { label: 'dismissed', tone: 'muted' }
+    case 'pending': return { label: 'pending', tone: 'warning' }
+  }
+}
+
+async function showPlans(ctx: Context, invocation: CommandInvocation): Promise<CommandResult> {
+  const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+  const plans = extractSessionPlans(invocation.agent.session.snapshotEvents())
+  if (plans.length === 0) {
+    return { kind: 'success', text: uiText(language, 'No plans have been submitted in this session.') }
+  }
+  const arg = invocation.rawInput.trim()
+  let target: SessionPlanRecord | undefined
+  if (arg === 'latest') {
+    target = plans.at(-1)
+  } else if (/^[1-9]\d*$/u.test(arg)) {
+    target = plans[Number(arg) - 1]
+    if (target === undefined) {
+      return { kind: 'error', text: uiText(language, 'Plan #{number} was not found. This session has {count} submitted plans.', { number: arg, count: plans.length }) }
+    }
+  } else if (arg !== '') {
+    return { kind: 'error', text: 'Usage: /plans [latest|number]' }
+  }
+  if (ctx.tui.interactive !== true) {
+    if (target !== undefined || plans.length === 1) {
+      return { kind: 'success', text: (target ?? plans[0]!).plan }
+    }
+    const rows = [...plans].reverse().map(item =>
+      `- #${item.index} · ${item.title} (${item.status}${item.turn === undefined ? '' : ` · turn ${item.turn}`})`,
+    )
+    return { kind: 'success', text: `Submitted plans (${plans.length})\n\n${rows.join('\n')}` }
+  }
+  const abort = new AbortController()
+  const signal = AbortSignal.any([invocation.signal, abort.signal])
+  const prompt: TuiService['prompt'] = request => ctx.tui.prompt({ ...request, signal, onSuperseded: () => abort.abort() })
+  const readerSurface = {
+    prompt,
+    ...(ctx.tui.copyText === undefined ? {} : { copyText: (text: string, label?: string) => ctx.tui.copyText!(text, label) }),
+  }
+  if (target !== undefined || plans.length === 1) {
+    const plan = target ?? plans[0]!
+    await readReference(readerSurface, `Plan #${plan.index} · ${plan.title}`, plan.plan, signal)
+    return { kind: 'success' }
+  }
+  const browse = createPromptBrowser(prompt)
+  const ordered = [...plans].reverse()
+  while (!signal.aborted) {
+    const chosen = await browse({
+      localize: ['title', 'question'],
+      title: 'Session Plans',
+      question: 'Choose a submitted plan to read',
+      presentation: 'card',
+      filterable: true,
+      allowCustom: false,
+      notify: false,
+      signal,
+      options: ordered.map(item => ({
+        label: `#${item.index} · ${item.title}`,
+        value: String(item.index),
+        description: [
+          ...(item.turn === undefined ? [] : [`turn ${item.turn}`]),
+          formatRelativeAge(item.time),
+        ].join(' · '),
+        badge: planStatusBadge(item.status),
+        preview: item.plan,
+        previewFormat: 'markdown' as const,
+      })),
+    })
+    if (chosen === null || signal.aborted) break
+    const selected = plans[Number(chosen) - 1]
+    if (selected !== undefined) {
+      await readReference(readerSurface, `Plan #${selected.index} · ${selected.title}`, selected.plan, signal)
+    }
+  }
+  return { kind: 'success' }
+}
+
 export function apply(ctx: Context): void {
   registerCommands(ctx, [
     { name: 'queue', description: 'Review, edit, delete, reorder, or resume pending messages', input: { hint: '[resume]' }, handler: async invocation => {
@@ -410,6 +596,7 @@ export function apply(ctx: Context): void {
     } },
 
     { name: 'context', description: 'Inspect context usage and session details', handler: invocation => showContext(ctx, invocation) },
+    { name: 'plans', description: 'Reopen submitted plan documents from this session', input: { hint: '[latest|number]' }, handler: invocation => showPlans(ctx, invocation) },
     { name: 'new', description: 'Start a new session', handler: invocation => newSession(ctx, invocation) },
     {
       name: 'resume',

@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -9,7 +13,7 @@ import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-s
 import { createStoredSession } from '../test-support/session.ts'
 import type { TuiPrompt, TuiService } from '../definition.ts'
 import * as prCommand from './pr.ts'
-import { fileDelta, parsePatchFiles, safePatchPath } from './pr.ts'
+import { detectGitBranch, fileDelta, parsePatchFiles, safePatchPath } from './pr.ts'
 
 const ref: ChangeRequestRef = { repository: { forge: 'github', host: 'github.com', owner: 'owner', name: 'repo' }, number: 12 }
 const url = 'https://github.com/owner/repo/pull/12'
@@ -36,12 +40,12 @@ const binding: SessionChangeRequest = { url, origin: 'created', ref, update: nul
 
 async function harness(
   answers: readonly (string | null)[],
-  options: { interactive?: boolean; snapshot?: ChangeRequestSnapshot; failure?: ForgeFailure } = {},
+  options: { interactive?: boolean; snapshot?: ChangeRequestSnapshot; failure?: ForgeFailure; cwd?: string } = {},
 ) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(Commands)
-  const session = createStoredSession(ctx, SessionId('pr-test'))
+  const session = createStoredSession(ctx, SessionId('pr-test'), options.cwd === undefined ? undefined : { meta: { cwd: options.cwd } })
   const requests: TuiPrompt[] = []
   const queue = [...answers]
   const prompt = vi.fn(async (request: TuiPrompt) => { requests.push(request); return queue.shift() ?? null })
@@ -191,6 +195,65 @@ describe('/pr command', () => {
       expect(unavailable?.detail).toContain('Sign in: gh auth login')
       expect(unavailable?.detail).toContain('GH_TOKEN')
       expect(unavailable?.detail).toContain('GITHUB_TOKEN')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('auto-detects current Git remote and branch for /pr discover', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'omdsh-pr-git-'))
+    try {
+      execFileSync('git', ['init', '-b', 'feat/auto-discover', '--quiet'], { cwd: repo })
+      execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/owner/repo.git'], { cwd: repo })
+      const detected = await detectGitBranch(repo, new AbortController().signal)
+      expect(detected).toEqual({ remote: 'https://github.com/owner/repo.git', branch: 'feat/auto-discover' })
+
+      const h = await harness([], { interactive: false, cwd: repo })
+      try {
+        const result = await h.ctx.commands.execute(h.agent, '/pr discover', [], new AbortController().signal)
+        expect(result?.result).toMatchObject({ kind: 'success' })
+        expect(h.forgeSession.discoverBranch).toHaveBeenCalledWith(h.agent.session, 'https://github.com/owner/repo.git', 'feat/auto-discover')
+      } finally { await h.ctx.fiber.dispose() }
+    } finally { rmSync(repo, { recursive: true, force: true }) }
+  })
+
+  it('supports Forge write actions (merge, auto-merge, update-branch, rerun, state change) and thread reply/resolve', async () => {
+    const rich = snapshot({
+      mergeMethods: ['squash', 'merge'],
+      autoMerge: { enabled: false, method: null, enabledBy: null, canEnable: true, canDisable: false },
+      branchUpdates: ['rebase'],
+      stateChanges: ['draft', 'close'],
+      checks: [{ name: 'test', state: 'failure', url: null, workflow: 'CI', startedAt: null, completedAt: null, rerun: 'job-1' as never }],
+    })
+    const h = await harness([
+      'pr:0',
+      'merge', 'squash', 'accept',
+      'auto-merge-on', 'merge', 'accept',
+      'update-branch', 'accept',
+      'rerun-checks', 'accept',
+      'state:draft', 'accept',
+      'threads', '0', 'reply', 'Fixed in latest commit', 'resolve', 'back', null,
+      'back', null,
+    ], { snapshot: rich })
+    const merge = vi.fn(async () => undefined)
+    const setAutoMerge = vi.fn(async () => undefined)
+    const updateBranch = vi.fn(async () => undefined)
+    const rerunChecks = vi.fn(async () => undefined)
+    const changeState = vi.fn(async () => undefined)
+    const writeReview = vi.fn(async () => ({ ok: true as const }))
+    Object.assign(h.forge, { merge, setAutoMerge, updateBranch, rerunChecks, changeState, writeReview })
+    try {
+      const result = await h.ctx.commands.execute(h.agent, '/pr', [], new AbortController().signal)
+      expect(result?.result).toEqual({ kind: 'success' })
+      expect(merge).toHaveBeenCalledWith(ref, { method: 'squash', headSha: 'headsha' }, expect.any(AbortSignal))
+      expect(setAutoMerge).toHaveBeenCalledWith(ref, { enabled: true, method: 'merge', headSha: 'headsha' }, expect.any(AbortSignal))
+      expect(updateBranch).toHaveBeenCalledWith(ref, { method: 'rebase', headSha: 'headsha' }, expect.any(AbortSignal))
+      expect(rerunChecks).toHaveBeenCalledWith(ref, { headSha: 'headsha' }, expect.any(AbortSignal))
+      expect(changeState).toHaveBeenCalledWith(ref, 'draft', expect.any(AbortSignal))
+      expect(writeReview).toHaveBeenNthCalledWith(1, ref, {
+        headSha: 'headsha', kind: 'reply', thread: thread.id, body: 'Fixed in latest commit', pending: false,
+      }, expect.any(AbortSignal))
+      expect(writeReview).toHaveBeenNthCalledWith(2, ref, {
+        headSha: 'headsha', kind: 'resolve', thread: thread.id, resolved: true,
+      }, expect.any(AbortSignal))
     } finally { await h.ctx.fiber.dispose() }
   })
 })

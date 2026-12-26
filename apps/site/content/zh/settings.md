@@ -79,6 +79,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 - **MCP 服务器**：打开实时 `/mcp` 管理界面，免重启添加、启停、探测、重启或移除 MCP 服务器，详见 [Skills 与 MCP](skills-and-mcp.md)。
 - **网页搜索与抓取**：选择搜索与抓取后端（默认使用 DeepSeek 官方托管接口 `deepseek-search-api` / `deepseek-fetch-api`，可避免本地代理 DNS 导致的抓取出错；如需访问内网/本机地址，可将抓取切为 **`直接抓取`** `http`），支持配置每次搜索结果数（1–50）及计费鉴权来源（`auto` / `account` / `api-key`）。
 - **命令钩子（`Command hooks`）**：兼容同步命令钩子（可选 `off` / `codex` / `claude-code`，默认 `off`），并可指定配置文件路径（留空默认读取 `.codex/hooks.json` 或 `.claude/settings.json`；修改文件内容后需重启或重新开关生效）。
+- **插件市场（`Plugin market`）**：配置插件市场索引 URL（`indexes`，也可在 `/plugins → 发现` 中按 `Alt+U` 直接增删）、抓取超时与索引缓存有效期，修改后免重启实时生效。
 
 ### 可选功能开关
 

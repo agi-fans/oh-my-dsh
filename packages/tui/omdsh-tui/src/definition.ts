@@ -537,6 +537,23 @@ export interface TuiReviewFile {
   line?: number
 }
 
+/** One caller-supplied action offered in the file comparison browser menu and hotkey handler. */
+export interface TuiFileReviewCustomAction {
+  readonly id: string
+  readonly key: string
+  readonly label: string
+}
+
+/** Result of running one caller-supplied file comparison action. */
+export interface TuiFileReviewCustomResult {
+  readonly close?: boolean
+  readonly reload?: boolean
+  readonly title?: string
+  readonly files?: readonly TuiReviewFile[]
+  readonly selected?: number
+  readonly notice?: string
+}
+
 /** A comparison browser reads on demand; the caller owns comparison provenance and host actions. */
 export interface TuiFileReview {
   title: string
@@ -549,6 +566,8 @@ export interface TuiFileReview {
     truncated?: boolean
   }>
   action(action: 'open' | 'editor' | 'quote' | 'image', index: number, source: TuiDocumentSource | undefined, position: TuiDocumentPosition): void | Promise<void>
+  customActions?(index: number): readonly TuiFileReviewCustomAction[]
+  onCustomAction?(id: string, index: number): TuiFileReviewCustomResult | void | Promise<TuiFileReviewCustomResult | void>
   canEdit: boolean
   canQuote: boolean
 }

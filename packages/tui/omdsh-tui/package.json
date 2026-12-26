@@ -163,6 +163,10 @@
       "types": "./lib/commands/environment.d.ts",
       "default": "./lib/commands/environment.js"
     },
+    "./command-worktree": {
+      "types": "./lib/commands/worktree.d.ts",
+      "default": "./lib/commands/worktree.js"
+    },
     "./connector-accounts": {
       "types": "./lib/runtime/connector-accounts.d.ts",
       "default": "./lib/runtime/connector-accounts.js"

@@ -16,7 +16,9 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createStoredSession } from '../test-support/session.ts'
 import { SessionSearchCursor, type SessionSearchHit, type SessionSearchPage, type SessionSearchRequest } from '@deepseek-ai/dsh-session-query'
+import { createToolResultMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import * as commandSession from './session.ts'
+import { extractSessionPlans } from './session.ts'
 import type { TuiService, TuiPrompt, TuiRecentSession } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
 
@@ -586,6 +588,53 @@ describe('Session Library workspace batch archival', () => {
     try {
       await h.execute('/resume')
       expect(readSessionLibrary(library)).toEqual({ pinned: [], archived: ['session-a', 'session-b'], labels: {} })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+})
+
+describe('/plans history reader', () => {
+  it('extracts plans from direct tool calls and PTC dispatches and reopens them in the document reader', async () => {
+    const h = await harness()
+    try {
+      const session = h.agent.session
+      session.append('tool/call', {
+        turn: 1, step: 1, callId: ToolCallId('plan-1'), name: 'exit_plan_mode',
+        arguments: JSON.stringify({ plan: '# First Draft\n\nStep 1' }),
+      })
+      session.append('tool/result', {
+        turn: 1, step: 1, message: createToolResultMessage({
+          callId: ToolCallId('plan-1'), isError: true, content: [{ type: 'text', text: 'Keep planning' }],
+        }),
+      }, { surfaceOp: 'append' })
+      session.append('tool/ptc-dispatch', {
+        rootCallId: ToolCallId('ptc-1'), parentCallId: ToolCallId('ptc-1'), subCallId: ToolCallId('plan-2'),
+        name: 'exit_plan_mode', arguments: { plan: '# Final Plan\n\n## Steps\n- Ship it' },
+        isError: false, content: [{ type: 'text', text: 'Plan approved — plan mode exited' }],
+      })
+
+      const plans = extractSessionPlans(session.snapshotEvents())
+      expect(plans).toHaveLength(2)
+      expect(plans[0]).toMatchObject({ index: 1, title: 'First Draft', status: 'revised', turn: 1 })
+      expect(plans[1]).toMatchObject({ index: 2, title: 'Final Plan', status: 'approved' })
+
+      // Non-interactive list and latest
+      Object.assign(h.ctx.tui, { interactive: false })
+      const listed = await h.execute('/plans')
+      expect(listed?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('#2 · Final Plan (approved)') })
+      const latest = await h.execute('/plans latest')
+      expect(latest?.result).toMatchObject({ kind: 'success', text: '# Final Plan\n\n## Steps\n- Ship it' })
+
+      // Interactive picker -> opens selected plan in full Markdown document reader
+      Object.assign(h.ctx.tui, { interactive: true })
+      h.prompt.mockResolvedValueOnce('2').mockResolvedValueOnce('close').mockResolvedValueOnce(null)
+      const opened = await h.execute('/plans')
+      expect(opened?.result).toEqual({ kind: 'success' })
+      expect(h.prompt.mock.calls[0]![0]).toMatchObject({ title: 'Session Plans' })
+      expect(h.prompt.mock.calls[1]![0]).toMatchObject({
+        presentation: 'document',
+        title: 'Plan #2 · Final Plan',
+        detail: '# Final Plan\n\n## Steps\n- Ship it',
+      })
     } finally { await h.ctx.fiber.dispose() }
   })
 })

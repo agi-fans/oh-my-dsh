@@ -73,6 +73,9 @@ const PRODUCT_FORMS: Record<string, ProductForm> = {
   'web-search-deepseek': { label: 'Web search · Messages', section: 'integrations',
     fields: { maxTokens: 'Token limit', maxUses: 'Search limit', apiKey: 'API key', apiKeyEnv: 'API key reference', baseURL: 'Endpoint', model: 'Model', apiVersion: 'API version' },
     effect: 'Fallback search provider: one auxiliary Messages turn. Select it under Web providers.' },
+  'plugin-market': { label: 'Plugin market', behavior: 'Profile · Saves immediately · Applies now', section: 'integrations',
+    fields: { indexes: 'Market index URLs', fetchTimeoutMs: 'Fetch timeout', cacheTtlMs: 'Index cache TTL' },
+    effect: 'Index URLs browsed under /plugins → Discover. Edits apply immediately without restarting.' },
 }
 
 // Already represented by dedicated controls, or accepted solely for migration.

@@ -35,6 +35,9 @@
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
 
+          - id: tool-plugin-market
+            name: '@deepseek-ai/dsh-plugin-market/tools'
+
           - id: progress-updates
             name: '@deepseek-ai/dsh-progress-updates'
 

@@ -68,7 +68,7 @@ export const BUILTIN_SLASH_COMMANDS: readonly SlashCommand[] = [
 // Task groups affect discovery only; command registration stays in Harness.
 export const COMMAND_GROUPS: readonly { label: string; names: readonly string[] }[] = [
   { label: 'Session', names: ['new', 'resume', 'continue', 'retry', 'clear'] },
-  { label: 'Model and access', names: ['model', 'plan', 'permission', 'agent', 'env', 'login', 'logout'] },
+  { label: 'Model and access', names: ['model', 'plan', 'plans', 'permission', 'agent', 'env', 'worktree', 'login', 'logout'] },
   { label: 'Files and output', names: ['diff', 'pr', 'mr', 'attach', 'copy', 'export'] },
   { label: 'Tasks', names: ['queue', 'btw', 'side', 'questions', 'jobs', 'goal', 'team', 'compact', 'schedule'] },
   { label: 'Settings and integrations', names: ['settings', 'mcp', 'plugins'] },
@@ -182,6 +182,9 @@ const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   context: ['context', 'usage', '上下文', '用量'],
   diff: ['changes', 'files', '差异', '修改', '文件'],
   plan: ['planning', '计划', '规划'],
+  plans: ['plan', 'history', '计划', '历史'],
+  worktree: ['git', 'branch', '工作树', '分支'],
+  env: ['environment', 'ssh', 'dirs', 'workspace', '环境', '目录'],
   login: ['account', 'credentials', '登录', '账户', '密钥'],
   settings: ['preferences', '设置', '配置'],
   plugins: ['extensions', '插件', '扩展'],

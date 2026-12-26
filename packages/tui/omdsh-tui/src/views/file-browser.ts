@@ -1,5 +1,5 @@
 /** File comparison layout; terminal ownership and asynchronous reads stay in the controller. */
-import type { TuiDocumentPosition, TuiDocumentSource, TuiReviewFile } from '../definition.ts'
+import type { TuiDocumentPosition, TuiDocumentSource, TuiFileReviewCustomAction, TuiReviewFile } from '../definition.ts'
 import { paintSurface, SYMBOL, type Theme } from '../chrome/theme.ts'
 import { padToWidth, stripAnsi, truncateToWidth, wrapText } from '../chrome/width.ts'
 import { documentLayout, documentMarkdown, documentMatches, documentPosition, documentStart } from './document-reader.ts'
@@ -27,6 +27,7 @@ export interface FileBrowserState {
   canQuote: boolean
   truncated: boolean
   limit: number
+  extraActions?: readonly TuiFileReviewCustomAction[]
 }
 
 export function browserFiles(state: FileBrowserState): number[] {
@@ -34,12 +35,14 @@ export function browserFiles(state: FileBrowserState): number[] {
   return state.files.flatMap((file, index) => words.every(word => `${file.path} ${file.previousPath ?? ''} ${file.status ?? ''}`.toLowerCase().includes(word)) ? [index] : [])
 }
 
-export function browserActions(state: FileBrowserState): { label: string; key: string }[] {
-  if (browserFiles(state).length === 0) return [{ label: 'Keyboard help', key: '?' }]
+export function browserActions(state: FileBrowserState): { label: string; key: string; id?: string }[] {
+  const extra = (state.extraActions ?? []).map(action => ({ label: action.label, key: action.key, id: action.id }))
+  if (browserFiles(state).length === 0) return [...extra, { label: 'Keyboard help', key: '?' }]
   return [
     { label: 'Open original', key: 'o' },
     ...(state.canEdit ? [{ label: 'Open in editor', key: 'e' }] : []),
     ...(state.canQuote ? [{ label: 'Quote in composer', key: 'q' }] : []),
+    ...extra,
     ...(state.mode === 'source' && /\.md$/iu.test(state.files[state.selected]?.path ?? '') ? [{ label: state.markdown ? 'Show source' : 'Render Markdown', key: 'm' }] : []),
     ...(state.mode === 'source' && /\.(png|jpe?g|webp|gif)$/iu.test(state.files[state.selected]?.path ?? '') ? [{ label: 'Preview image', key: 'i' }] : []),
     ...(state.truncated && state.limit < 4 * 1024 * 1024 ? [{ label: 'Load more', key: 'l' }] : []),

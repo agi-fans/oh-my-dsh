@@ -966,6 +966,9 @@
   - id: tui-command-env
     name: '@agi-fans/dsh-tui/command-env'
 
+  - id: tui-command-worktree
+    name: '@agi-fans/dsh-tui/command-worktree'
+
   - id: tui-startup-notices
     name: '@agi-fans/dsh-tui/startup-notices'
 

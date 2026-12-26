@@ -79,6 +79,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 - **MCP servers:** Opens the live `/mcp` manager to add, toggle, probe, restart, or remove servers without restarting omdsh. See [Skills and MCP](skills-and-mcp.md).
 - **Web search and fetch:** Choose search/fetch backends (defaults to hosted `deepseek-search-api` and `deepseek-fetch-api` to avoid local proxy/DNS failures; switch fetch to **`Direct fetch`** `http` when accessing localhost or internal networks), results per search (1–50), and billing source (`auto` / `account` / `api-key`).
 - **Command hooks:** Enable synchronous command hooks (`off` / `codex` / `claude-code`, default `off`) and optional config path (defaults to `.codex/hooks.json` or `.claude/settings.json`; toggle or restart after editing the hook file).
+- **Plugin market:** Configure market index URLs (`indexes`, also editable inline via `Alt+U` in `/plugins → Discover`), fetch timeout, and index cache TTL; edits apply live without restarting.
 
 ### Optional features
 

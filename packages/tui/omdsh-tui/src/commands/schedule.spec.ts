@@ -285,3 +285,61 @@ it('keeps the task filter through editing and returning to the list', async () =
   expect(promptBrowserState(h.prompt.mock.calls[3]![0])).toMatchObject({ query: 'Release', selected: 'task-1' })
   expect(h.prompt.mock.calls[3]![0].options?.[0]?.badge?.label).toBe('Paused')
 })
+
+describe('schedule creation and timing editing', () => {
+  it('parses human durations and weekday lists', () => {
+    expect(command.parseDurationSeconds('30s')).toBe(30)
+    expect(command.parseDurationSeconds('15m')).toBe(900)
+    expect(command.parseDurationSeconds('2h')).toBe(7200)
+    expect(command.parseDurationSeconds('1d')).toBe(86400)
+    expect(command.parseDurationSeconds('invalid')).toBeUndefined()
+    expect(command.parseWeekdays('mon, wed, fri')).toEqual([1, 3, 5])
+    expect(command.parseWeekdays('monday')).toEqual([1])
+    expect(command.parseWeekdays('funday')).toBeUndefined()
+  })
+
+  it('creates a new reminder and edits timing rules through ctx.schedule', async () => {
+    const f = await fixture([
+      '@create',
+      'Deploy ping',
+      'Check deployment status',
+      'every',
+      '30m',
+      'session',
+      null,
+    ])
+    const create = vi.fn(async (req: Record<string, unknown>) => {
+      const created: ScheduleCatalogEntry = {
+        id: ScheduleId('task-2'),
+        kind: 'every',
+        everySeconds: 1800,
+        title: String(req.title ?? 'Deploy ping'),
+        prompt: String(req.prompt ?? ''),
+        scheduledAt: '2099-01-01T02:00:00Z',
+        status: 'active',
+        updatedAt: '2026-11-05T02:00:00Z',
+        target: { kind: 'session', sessionId },
+        involvedSessionIds: [sessionId],
+      }
+      f.update([...f.current(), created])
+      return created
+    })
+    Object.assign(f.schedule, { create })
+    await f.run()
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Deploy ping',
+      prompt: 'Check deployment status',
+      timing: { kind: 'every', every_seconds: 1800 },
+      target: { kind: 'session', sessionId },
+    }), sessionId, f.abort.signal)
+
+    const f2 = await fixture(['task-1', 'timing', 'daily', '09:30', null, null])
+    await f2.run()
+    expect(f2.schedule.edit).toHaveBeenCalledWith(expect.objectContaining({
+      id: record.id,
+      action: 'update',
+      patch: { timing: { kind: 'daily', daily: expect.objectContaining({ time: '09:30:00' }) } },
+      expectedUpdatedAt: record.updatedAt,
+    }), sessionId, f2.abort.signal)
+  })
+})

@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -368,5 +371,45 @@ describe('/env command', () => {
       expect(applied.host).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' })
       expect(h.selected()).toEqual({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' })
     } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('manages Workspace v3 directories via /env dirs even when remote SSH environments are disabled', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'omdsh-env-dirs-root-'))
+    const extraDir = mkdtempSync(join(tmpdir(), 'omdsh-env-dirs-extra-'))
+    const h = await harness({ withToolEnv: false, interactive: false })
+    let resources: Array<{ kind: 'dir'; path: string }> = [{ kind: 'dir', path: rootDir }]
+    const setResources = vi.fn(async (_id: string, next: readonly { kind: 'dir'; path: string }[]) => {
+      resources = [...next]
+      return { id: 'env-1', resources, createdAt: '', updatedAt: '' }
+    })
+    h.ctx.provide('workspaceRegistry', {
+      environments: {
+        get: (id: string) => id === 'env-1' ? { id: 'env-1', resources, createdAt: '', updatedAt: '' } : undefined,
+        setResources,
+      },
+      resolveBySession: () => ({ defaultEnvironmentId: 'env-1' }),
+    } as never)
+    try {
+      const added = await h.execute(`/env dirs add ${extraDir}`)
+      expect(added?.result).toMatchObject({ kind: 'success', text: expect.stringContaining(extraDir) })
+      expect(setResources).toHaveBeenCalledWith('env-1', [
+        { kind: 'dir', path: rootDir },
+        { kind: 'dir', path: extraDir },
+      ])
+
+      const listed = await h.execute('/env dirs list')
+      expect(listed?.result).toMatchObject({ kind: 'success', text: expect.stringContaining(extraDir) })
+
+      const primaryBlocked = await h.execute(`/env dirs remove ${rootDir}`)
+      expect(primaryBlocked?.result).toMatchObject({ kind: 'error', text: expect.stringContaining('main workspace directory') })
+
+      const removed = await h.execute(`/env dirs remove ${extraDir}`)
+      expect(removed?.result).toMatchObject({ kind: 'success', text: expect.stringContaining('Removed workspace directory') })
+      expect(resources).toEqual([{ kind: 'dir', path: rootDir }])
+    } finally {
+      await h.ctx.fiber.dispose()
+      rmSync(rootDir, { recursive: true, force: true })
+      rmSync(extraDir, { recursive: true, force: true })
+    }
   })
 })

@@ -775,6 +775,9 @@ describe('upstream capability adaptation rows', () => {
       config: { style: 'switch' },
     })
     expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
+    expect(row('tui-command-worktree')?.name).toBe('@agi-fans/dsh-tui/command-worktree')
+    const cordis = pluginTree(presetPlugins('cordis'))
+    expect(cordis.some(entry => entry.id === 'tool-plugin-market' && entry.name === '@deepseek-ai/dsh-plugin-market/tools')).toBe(true)
     expect(index('working-directory')).toBeLessThan(index('exec-host'))
     expect(index('subprocess')).toBeLessThan(index('exec-host'))
     expect(index('exec-host')).toBeLessThan(index('exec-host-ssh-config'))

@@ -10,7 +10,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createStoredSession } from '../test-support/session.ts'
 import * as commandDiff from './diff.ts'
-import { formatChangeSummary, parseNumstat, untrackedFromStatus } from './diff.ts'
+import { formatChangeSummary, parseDiffScope, parseNumstat, scopedChangedFiles, untrackedFromStatus } from './diff.ts'
 
 describe('parseNumstat', () => {
   it('parses added/removed counts and skips blank lines', () => {
@@ -231,4 +231,72 @@ it.each(['command', 'agents'])('binds Changed clicks to the retained turn compar
     expect(requests[0]!.signal.aborted).toBe(true)
     await expect(handler!({ sessionId: session.id, turn: 4, signal })).rejects.toThrow()
   } finally { await ctx.fiber.dispose() }
+})
+
+describe('/diff scopes and Git write actions', () => {
+  it('parses scope keywords and separates staged, unstaged, and branch comparisons', async () => {
+    expect(parseDiffScope('branch')).toBe('branch')
+    expect(parseDiffScope('staged')).toBe('staged')
+    expect(parseDiffScope('unstaged')).toBe('unstaged')
+    expect(parseDiffScope('uncommitted')).toBe('uncommitted')
+    expect(parseDiffScope('src/app.ts')).toBeUndefined()
+
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'omdsh-diff-scope-')))
+    try {
+      execFileSync('git', ['init', '-b', 'main', '--quiet'], { cwd: root })
+      await writeFile(join(root, 'base.txt'), 'v1\n')
+      execFileSync('git', ['add', '.'], { cwd: root })
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init'], { cwd: root })
+      execFileSync('git', ['checkout', '-qb', 'feat'], { cwd: root })
+      await writeFile(join(root, 'branch-only.txt'), 'committed on feat\n')
+      execFileSync('git', ['add', 'branch-only.txt'], { cwd: root })
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'feat commit'], { cwd: root })
+
+      await writeFile(join(root, 'staged.txt'), 'staged content\n')
+      execFileSync('git', ['add', 'staged.txt'], { cwd: root })
+      await writeFile(join(root, 'base.txt'), 'v2 unstaged\n')
+
+      const signal = new AbortController().signal
+      const staged = await scopedChangedFiles(root, 'staged', signal)
+      expect(staged.files.map(file => file.path)).toEqual(['staged.txt'])
+
+      const unstaged = await scopedChangedFiles(root, 'unstaged', signal)
+      expect(unstaged.files.map(file => file.path)).toEqual(['base.txt'])
+
+      const branch = await scopedChangedFiles(root, 'branch', signal)
+      expect(branch.files.map(file => file.path)).toEqual(['base.txt', 'branch-only.txt', 'staged.txt'])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('stages, unstages, and restores files interactively through /diff', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'omdsh-diff-write-')))
+    const ctx = new Context()
+    try {
+      execFileSync('git', ['init', '-b', 'main', '--quiet'], { cwd: root })
+      await writeFile(join(root, 'a.txt'), 'original\n')
+      execFileSync('git', ['add', '.'], { cwd: root })
+      execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init'], { cwd: root })
+      await writeFile(join(root, 'a.txt'), 'modified\n')
+
+      await ctx.plugin(SessionStore)
+      await ctx.plugin(CommandRuntime)
+      const session = createStoredSession(ctx, SessionId('diff-write'), { meta: { cwd: root } })
+      const answers = ['0', 'custom:stage', 'custom:unstage', 'custom:restore', 'accept', null]
+      ctx.provide('tui', {
+        interactive: true,
+        notice: vi.fn(),
+        prompt: vi.fn(async () => answers.shift() ?? null),
+      } as never)
+      await ctx.plugin(commandDiff)
+
+      const res = await ctx.commands.execute({ id: session.id, session, status: 'idle' } as unknown as Agent, '/diff', [], new AbortController().signal)
+      expect(res?.result).toEqual({ kind: 'success' })
+      expect(execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' }).trim()).toBe('')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
 })

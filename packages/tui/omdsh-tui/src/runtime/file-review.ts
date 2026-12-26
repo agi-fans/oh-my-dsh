@@ -5,7 +5,7 @@ import { open, stat } from 'node:fs/promises'
 import { dirname, extname, relative, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { StringDecoder } from 'node:string_decoder'
-import type { TuiDocumentPosition, TuiDocumentSource, TuiService, TuiReviewFile, TuiPrompt } from '../definition.ts'
+import type { TuiDocumentPosition, TuiDocumentSource, TuiFileReviewCustomAction, TuiFileReviewCustomResult, TuiService, TuiReviewFile, TuiPrompt } from '../definition.ts'
 import { stripAnsi } from '../chrome/width.ts'
 import { documentModel } from '../views/document-reader.ts'
 import { parseLocalFileLinkCandidates, type LocalFileLink } from '../views/local-file-link.ts'
@@ -130,15 +130,31 @@ export async function fileDocument(path: string, signal: AbortSignal, limit = PR
 export type ReviewFile = TuiReviewFile
 export type FileReviewSurface = Pick<TuiService, 'prompt' | 'notice' | 'openFileInEditor' | 'insertText' | 'reviewFiles'>
 
+export interface ReviewFilesCustomHooks {
+  customActions?(index: number): readonly TuiFileReviewCustomAction[]
+  onCustomAction?(id: string, index: number): TuiFileReviewCustomResult | void | Promise<TuiFileReviewCustomResult | void>
+}
+
 /** Keep file selection, document scrolling, and external opening in one loop. */
 export async function reviewFiles(tui: FileReviewSurface, title: string, cwd: string, files: readonly ReviewFile[],
-  readDiff: (index: number, signal: AbortSignal) => Promise<string | TuiDocumentSource>, signal: AbortSignal, initial?: number, hasDiff = true): Promise<void> {
+  readDiff: (index: number, signal: AbortSignal) => Promise<string | TuiDocumentSource>, signal: AbortSignal, initial?: number, hasDiff = true, hooks?: ReviewFilesCustomHooks): Promise<void> {
+  let currentTitle = title
+  let currentFiles = files
   if (hasDiff && tui.reviewFiles !== undefined) {
-    await tui.reviewFiles({ title, files, signal, ...(initial === undefined ? {} : { initial }),
+    await tui.reviewFiles({ title: currentTitle, files: currentFiles, signal, ...(initial === undefined ? {} : { initial }),
       canEdit: tui.openFileInEditor !== undefined, canQuote: tui.insertText !== undefined,
+      ...(hooks?.customActions === undefined ? {} : { customActions: hooks.customActions }),
+      ...(hooks?.onCustomAction === undefined ? {} : {
+        onCustomAction: async (id, index) => {
+          const result = await hooks.onCustomAction!(id, index)
+          if (result?.files !== undefined) currentFiles = result.files
+          if (result?.title !== undefined) currentTitle = result.title
+          return result
+        },
+      }),
       read: async (index, mode, limit, readSignal) => {
         if (mode === 'source') {
-          const content = await fileDocument(resolve(cwd, files[index]!.path), readSignal, limit)
+          const content = await fileDocument(resolve(cwd, currentFiles[index]!.path), readSignal, limit)
           return content.binary ? { message: content.text } : { source: content, truncated: content.truncated === true }
         }
         const content = await readDiff(index, readSignal)
@@ -149,7 +165,7 @@ export async function reviewFiles(tui: FileReviewSurface, title: string, cwd: st
         return { source: content }
       },
       action: async (action, index, source, position) => {
-        const file = files[index]!
+        const file = currentFiles[index]!
         if (action === 'editor') tui.openFileInEditor?.(resolve(cwd, file.path))
         else if (action === 'open') await openSystemFile(resolve(cwd, file.path), signal)
         else if (action === 'image') {
@@ -172,38 +188,48 @@ export async function reviewFiles(tui: FileReviewSurface, title: string, cwd: st
   const modes = new Map<number, 'diff' | 'source' | 'markdown'>()
   while (!signal.aborted) {
     if (index === undefined) {
-      const answer = await tui.prompt({ title, question: 'Choose a file', emptyText: 'No files to review.',
+      const listCustom = hooks?.customActions?.(-1) ?? []
+      const answer = await tui.prompt({ title: currentTitle, question: 'Choose a file', emptyText: 'No files to review.',
         presentation: 'card', filterable: true, allowCustom: false, signal, notify: false,
         ...(selected === undefined ? {} : { initialValue: selected }),
-        options: files.map((file, at) => ({ label: file.label, value: String(at), ...(file.description === undefined ? {} : { description: file.description }) })) })
+        options: currentFiles.map((file, at) => ({ label: file.label, value: String(at), ...(file.description === undefined ? {} : { description: file.description }) })),
+        ...(listCustom.length === 0 ? {} : { actions: listCustom.map(action => ({ key: `Alt+${action.key.toUpperCase()}`, label: action.label, valuePrefix: `custom:${action.id}`, scope: 'list' as const })) }) })
       if (answer === null) return
+      if (answer.startsWith('custom:') && hooks?.onCustomAction !== undefined) {
+        const res = await hooks.onCustomAction(answer.slice('custom:'.length), -1)
+        if (res?.close === true) return
+        if (res?.files !== undefined) currentFiles = res.files
+        if (res?.title !== undefined) currentTitle = res.title
+        continue
+      }
       index = Number(answer)
     }
-    const file = files[index]
+    const file = currentFiles[index]
     if (file === undefined) return
-    selected = String(index)
+    const currentIndex = index
+    selected = String(currentIndex)
     let feedback = ''
     let previewImage: PreviewImage | undefined
     while (!signal.aborted) {
-      const mode = modes.get(index) ?? (hasDiff ? 'diff' : 'source')
+      const mode = modes.get(currentIndex) ?? (hasDiff ? 'diff' : 'source')
       const preview = mode !== 'diff'
-      const key = `${index}:${mode}`
+      const key = `${currentIndex}:${mode}`
       let detail = ''
       let source: TuiDocumentSource | undefined
       let loaded: FileDocument | undefined
       let image: PreviewImage | undefined
       try {
         if (preview && imageMediaType(file.path) !== undefined) image = previewImage ??= await imageFile(resolve(cwd, file.path), signal)
-        let content: string | FileDocument = image !== undefined ? { binary: true, text: '' } : preview ? loaded = await fileDocument(resolve(cwd, file.path), signal, limits.get(index)) : await readDiff(index, signal)
+        let content: string | FileDocument = image !== undefined ? { binary: true, text: '' } : preview ? loaded = await fileDocument(resolve(cwd, file.path), signal, limits.get(currentIndex)) : await readDiff(currentIndex, signal)
         if (typeof content !== 'string' && content.diff !== true && hasDiff && !preview && 'truncated' in content) {
-          modes.set(index, 'source'); continue
+          modes.set(currentIndex, 'source'); continue
         }
         // A declared match can lie beyond the first prefix. Grow only until it
         // is reachable, retaining the same bounded preview policy as Load more.
         if (preview && loaded !== undefined && loaded.binary !== true && file.line !== undefined && !positions.has(key)) {
-          while (loaded.truncated === true && loaded.text.split('\n').length <= file.line && (limits.get(index) ?? PREVIEW_BYTES) < MAX_PREVIEW_BYTES) {
-            const limit = Math.min(MAX_PREVIEW_BYTES, (limits.get(index) ?? PREVIEW_BYTES) * 2)
-            limits.set(index, limit)
+          while (loaded.truncated === true && loaded.text.split('\n').length <= file.line && (limits.get(currentIndex) ?? PREVIEW_BYTES) < MAX_PREVIEW_BYTES) {
+            const limit = Math.min(MAX_PREVIEW_BYTES, (limits.get(currentIndex) ?? PREVIEW_BYTES) * 2)
+            limits.set(currentIndex, limit)
             loaded = await fileDocument(resolve(cwd, file.path), signal, limit)
           }
           content = loaded
@@ -216,16 +242,18 @@ export async function reviewFiles(tui: FileReviewSurface, title: string, cwd: st
       }
       catch (error) { if (signal.aborted) return; detail = error instanceof Error ? error.message : String(error) }
       if (source === undefined && feedback !== '') detail = feedback + '\n\n' + detail
-      const multiple = files.length > 1
+      const multiple = currentFiles.length > 1
+      const customActions = hooks?.customActions?.(currentIndex) ?? []
       const options = [{ label: 'Files', value: 'files' }, ...(hasDiff ? [{ label: preview ? 'Diff' : 'Preview', value: 'preview' }] : []),
         ...(multiple ? [{ label: 'Previous', value: 'previous' }, { label: 'Next', value: 'next' }] : []), { label: 'Open', value: 'open' },
         ...(tui.openFileInEditor === undefined ? [] : [{ label: 'Editor', value: 'editor' }]),
         ...(tui.insertText === undefined ? [] : [{ label: 'Quote', value: 'quote' }]),
+        ...customActions.map(action => ({ label: action.label, value: `custom:${action.id}` })),
         ...(preview && extname(file.path).toLowerCase() === '.md' && loaded !== undefined && loaded.binary !== true ? [{ label: mode === 'markdown' ? 'Source' : 'Markdown', value: 'markdown' }] : []),
-        ...(loaded?.truncated === true && (limits.get(index) ?? PREVIEW_BYTES) < MAX_PREVIEW_BYTES ? [{ label: 'Load more', value: 'more' }] : [])]
+        ...(loaded?.truncated === true && (limits.get(currentIndex) ?? PREVIEW_BYTES) < MAX_PREVIEW_BYTES ? [{ label: 'Load more', value: 'more' }] : [])]
       const position = positions.get(key) ?? (preview && file.line !== undefined
         ? { row: Math.max(0, file.line - (source?.firstLine ?? 1)), wrap: 0, query: '' } : undefined)
-      const action = await tui.prompt({ title: `${title} · ${index + 1}/${files.length}`, question: file.label, detail,
+      const action = await tui.prompt({ title: `${currentTitle} · ${currentIndex + 1}/${currentFiles.length}`, question: file.label, detail,
         ...(image === undefined ? {} : { documentImage: image }),
         ...(source === undefined ? {} : { documentSource: source }), ...(position === undefined ? {} : { documentPosition: position }), onDocumentPosition: position => { positions.set(key, position) },
         presentation: 'document', options, allowCustom: false, signal, notify: false,
@@ -233,13 +261,34 @@ export async function reviewFiles(tui: FileReviewSurface, title: string, cwd: st
           ...(multiple ? [{ key: 'n', label: 'next', valuePrefix: 'next' }, { key: 'p', label: 'previous', valuePrefix: 'previous' }] : []), { key: 'o', label: 'open', valuePrefix: 'open' },
           ...(tui.openFileInEditor === undefined ? [] : [{ key: 'e', label: 'editor', valuePrefix: 'editor' }]),
           ...(tui.insertText === undefined ? [] : [{ key: 'q', label: 'quote', valuePrefix: 'quote' }]),
+          ...customActions.map(action => ({ key: action.key, label: action.label.toLowerCase(), valuePrefix: `custom:${action.id}` })),
           ...(options.some(option => option.value === 'markdown') ? [{ key: 'm', label: 'source/markdown', valuePrefix: 'markdown' }] : []),
           ...(options.some(option => option.value === 'more') ? [{ key: 'l', label: 'load more', valuePrefix: 'more' }] : [])] })
       if (action === null || action === 'files') { index = undefined; break }
-      if (action === 'preview') { modes.set(index, preview ? 'diff' : 'source'); feedback = ''; continue }
-      if (action === 'markdown') { modes.set(index, mode === 'markdown' ? 'source' : 'markdown'); feedback = ''; continue }
-      if (action === 'more') { limits.set(index, Math.min(MAX_PREVIEW_BYTES, (limits.get(index) ?? PREVIEW_BYTES) * 2)); feedback = ''; continue }
-      if (action === 'next' || action === 'previous') { index = (index + files.length + (action === 'next' ? 1 : -1)) % files.length; break }
+      if (action.startsWith('custom:') && hooks?.onCustomAction !== undefined) {
+        try {
+          const res = await hooks.onCustomAction(action.slice('custom:'.length), currentIndex)
+          if (res?.close === true) return
+          if (res?.title !== undefined) currentTitle = res.title
+          if (res?.files !== undefined) {
+            currentFiles = res.files
+            if (currentFiles.length === 0) { index = undefined; break }
+            index = Math.max(0, Math.min(res.selected ?? currentIndex, currentFiles.length - 1))
+            feedback = res.notice ?? ''
+            break
+          }
+          feedback = res?.notice ?? ''
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          feedback = 'Action failed: ' + stripAnsi(message).replace(/[\u0000-\u001f\u007f]+/gu, ' ')
+          tui.notice(message, { level: 'error' })
+        }
+        continue
+      }
+      if (action === 'preview') { modes.set(currentIndex, preview ? 'diff' : 'source'); feedback = ''; continue }
+      if (action === 'markdown') { modes.set(currentIndex, mode === 'markdown' ? 'source' : 'markdown'); feedback = ''; continue }
+      if (action === 'more') { limits.set(currentIndex, Math.min(MAX_PREVIEW_BYTES, (limits.get(currentIndex) ?? PREVIEW_BYTES) * 2)); feedback = ''; continue }
+      if (action === 'next' || action === 'previous') { index = (currentIndex + currentFiles.length + (action === 'next' ? 1 : -1)) % currentFiles.length; break }
       if (action === 'quote') {
         const ref = formatQuoteReference(cwd, file, source, positions.get(key) ?? position)
         tui.insertText?.(ref)

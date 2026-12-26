@@ -377,6 +377,79 @@ async function discover(ctx: Context, signal: AbortSignal, onSuperseded: () => v
       readSignal.removeEventListener('abort', stop)
     }
   }
+  const manageMarketIndexes = async (): Promise<boolean> => {
+    if (typeof market.setIndexes !== 'function') {
+      diagnostic = t('Plugin market index editing is unavailable in this profile.')
+      return false
+    }
+    let changed = false
+    let sourceDiagnostic = ''
+    while (!signal.aborted) {
+      const current = market.listIndexes()
+      const choice = await browse({
+        localize: ['title', 'question', 'actions'], ...list,
+        title: 'Plugin market sources',
+        question: t('Add or remove plugin index URLs'),
+        detail: [
+          current.length === 0 ? t('No plugin index sources are configured yet.') : t('{count} configured sources').replace('{count}', String(current.length)),
+          sourceDiagnostic,
+        ].filter(Boolean).join('\n'),
+        options: [
+          { label: t('Add index URL…'), value: '@add', description: t('Add an HTTPS or Git plugin index URL') },
+          ...current.map((source, index) => ({
+            label: source.url,
+            value: `remove:${index}`,
+            description: source.error === undefined ? t('Select to remove') : `${source.error} · ${t('Select to remove')}`,
+          })),
+          { label: t('Back'), value: '@back' },
+        ],
+        signal,
+      })
+      if (choice === null || choice === '@back' || signal.aborted) break
+      sourceDiagnostic = ''
+      if (choice === '@add') {
+        const entered = await prompt(askPrompt({
+          localize: ['title', 'question'],
+          title: 'Add index URL',
+          question: t('Enter a plugin market index URL'),
+          signal,
+        }))
+        if (entered === null || entered.trim() === '' || signal.aborted) continue
+        try {
+          await market.setIndexes([...current.map(item => item.url), entered.trim()])
+          changed = true
+          sourceDiagnostic = t('Index source added.')
+        } catch (error) {
+          sourceDiagnostic = error instanceof Error ? error.message : String(error)
+        }
+        continue
+      }
+      if (choice.startsWith('remove:')) {
+        const index = Number(choice.slice('remove:'.length))
+        const target = current[index]
+        if (target === undefined) continue
+        const confirmed = await confirmPrompt(prompt, {
+          localize: ['title', 'options', 'actions'],
+          title: 'Remove index source',
+          question: target.url,
+          detail: t('Remove this plugin market index source from your profile?'),
+          acceptLabel: 'Remove',
+          cancelLabel: 'Keep',
+          signal,
+        })
+        if (!confirmed || signal.aborted) continue
+        try {
+          await market.setIndexes(current.filter((_, at) => at !== index).map(item => item.url))
+          changed = true
+          sourceDiagnostic = t('Index source removed.')
+        } catch (error) {
+          sourceDiagnostic = error instanceof Error ? error.message : String(error)
+        }
+      }
+    }
+    return changed
+  }
+
   const browse = createPromptBrowser(prompt)
   await load()
   while (!signal.aborted) {
@@ -406,6 +479,7 @@ async function discover(ctx: Context, signal: AbortSignal, onSuperseded: () => v
       actions: [
         { key: 'Alt+S', label: 'search', valuePrefix: 'search:', scope: 'list' },
         { key: 'Alt+R', label: 'refresh', valuePrefix: 'refresh:', scope: 'list' },
+        ...(typeof market.setIndexes === 'function' ? [{ key: 'Alt+U', label: 'sources', valuePrefix: 'sources:', scope: 'list' as const }] : []),
         ...([...pages.values()].some(page => page.nextOffset !== null) ? [{ key: 'Alt+N', label: 'load more', valuePrefix: 'more:', scope: 'list' as const }] : []),
         ...(failures.size > 0 ? [{ key: 'Alt+T', label: 'retry', valuePrefix: 'retry:', scope: 'list' as const }] : []),
         ...(feedback.actions ?? []),
@@ -413,6 +487,13 @@ async function discover(ctx: Context, signal: AbortSignal, onSuperseded: () => v
     }, query)
     if (chosen === null || signal.aborted) return
     if (chosen === 'result:') { await readChangeDetails(ctx, result, signal); continue }
+    if (chosen === 'sources:') {
+      if (await manageMarketIndexes()) {
+        entries = []; pages.clear(); failures.clear(); result = undefined
+        await load('refresh')
+      }
+      continue
+    }
     if (chosen === 'search:') {
       const next = await searchPrompt(query)
       if (next === null || signal.aborted) continue

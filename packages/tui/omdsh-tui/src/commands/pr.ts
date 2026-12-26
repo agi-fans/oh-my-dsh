@@ -6,19 +6,23 @@ import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands
 import type {} from '@deepseek-ai/dsh-experimental-forge'
 import type {} from '@deepseek-ai/dsh-experimental-forge-session'
 import type {
+  BranchUpdateMethod,
   ChangeRequestCheck,
   ChangeRequestRef,
   ChangeRequestSnapshot,
+  ChangeRequestStateChange,
+  ForgeActionFailure,
   ForgeFailure,
   ForgeReadiness,
   ForgeReviewThread,
+  MergeMethod,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session/types'
-import { askPrompt } from '../prompt-intents.ts'
+import { askPrompt, confirmPrompt } from '../prompt-intents.ts'
 import type { TuiPrompt } from '../definition.ts'
 import { createPromptBrowser } from '../runtime/prompt-browser.ts'
 import { readReference } from '../runtime/reference-reader.ts'
-import { reviewFiles } from '../runtime/file-review.ts'
+import { gitOutput, reviewFiles } from '../runtime/file-review.ts'
 import { currentWorkingDirectory } from '../session/working-directory.ts'
 import { resolveUiLanguage, uiTextScoped } from '../locale/index.ts'
 import { registerCommands } from './registration.ts'
@@ -116,14 +120,67 @@ function snapshotSummary(snapshot: ChangeRequestSnapshot | ForgeFailure | undefi
 }
 
 function snapshotDetail(snapshot: ChangeRequestSnapshot): string {
+  const autoMerge = snapshot.autoMerge?.enabled === true
+    ? `Auto-merge: enabled${snapshot.autoMerge.method === null ? '' : ` (${snapshot.autoMerge.method})`}`
+    : undefined
   return [
     `#${snapshot.ref.number} · ${snapshot.title}`,
     `${snapshot.state}${snapshot.draft ? ' (draft)' : ''} · ${snapshot.headBranch} → ${snapshot.baseBranch} · +${snapshot.additions} −${snapshot.deletions}`,
     `Checks: ${snapshot.checksRollup}${snapshot.checksTruncated ? ' (truncated)' : ''} · Review: ${snapshot.reviewDecision} · Unresolved threads: ${snapshot.unresolvedThreads}${snapshot.threadsTruncated ? '+' : ''}`,
     `Mergeability: ${snapshot.mergeability}${snapshot.mergeReady ? ' · ready to merge' : ''}`,
+    ...(autoMerge === undefined ? [] : [autoMerge]),
     ...(snapshot.author === null ? [] : [`Author: ${snapshot.author}`]),
     snapshot.url,
   ].join('\n')
+}
+
+/** Detect the current Git branch and its tracking or default remote URL for branch discovery. */
+export async function detectGitBranch(
+  cwd: string,
+  signal: AbortSignal,
+): Promise<{ remote: string; branch: string } | undefined> {
+  try {
+    let branch = ''
+    try {
+      branch = (await gitOutput(cwd, ['symbolic-ref', '--short', 'HEAD'], signal)).trim()
+    } catch {
+      branch = (await gitOutput(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'], signal)).trim()
+    }
+    if (branch === '' || branch === 'HEAD') return undefined
+    let remoteName = ''
+    try {
+      remoteName = (await gitOutput(cwd, ['config', '--get', `branch.${branch}.remote`], signal)).trim()
+    } catch { /* fall back to origin or the first configured remote */ }
+    if (remoteName === '') remoteName = 'origin'
+    let remoteUrl = ''
+    try {
+      remoteUrl = (await gitOutput(cwd, ['remote', 'get-url', remoteName], signal)).trim()
+    } catch {
+      const remotes = (await gitOutput(cwd, ['remote'], signal)).split(/\r?\n/u).map(item => item.trim()).filter(Boolean)
+      if (remotes[0] !== undefined) {
+        remoteUrl = (await gitOutput(cwd, ['remote', 'get-url', remotes[0]], signal)).trim()
+      }
+    }
+    if (remoteUrl === '') return undefined
+    return { remote: remoteUrl, branch }
+  } catch {
+    return undefined
+  }
+}
+
+function stateChangeLabel(change: ChangeRequestStateChange, t: (source: string) => string): string {
+  switch (change) {
+    case 'ready': return t('Mark ready for review')
+    case 'draft': return t('Convert to draft')
+    case 'close': return t('Close change request')
+    case 'reopen': return t('Reopen change request')
+  }
+}
+
+function formatActionFailure(error: ForgeActionFailure): string {
+  return error.code === 'unknown'
+    ? `${error.message} (check the host before retrying)`
+    : error.message
 }
 
 function readinessText(readiness: ForgeReadiness): string {
@@ -287,14 +344,16 @@ async function handlePr(
     return undefined
   }
 
-  const openThreads = async (snapshot: ChangeRequestSnapshot): Promise<CommandResult | undefined> => {
-    const review = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
-    if (isFailure(review)) return { kind: 'error', text: review.message }
-    if (review.threads.length === 0) return { kind: 'error', text: t('This change request has no review threads.') }
+  const openThreads = async (snapshot: ChangeRequestSnapshot): Promise<{ result?: CommandResult; mutated?: boolean }> => {
+    let review = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+    if (isFailure(review)) return { result: { kind: 'error', text: review.message } }
+    if (review.threads.length === 0) return { result: { kind: 'error', text: t('This change request has no review threads.') } }
+    let mutated = false
+    let threadDiagnostic = ''
     while (!signal.aborted) {
       const chosen = await browse({
         localize: ['title', 'question', 'actions'], title: `Review threads · #${snapshot.ref.number}`, question: t('Choose a thread to read or quote'),
-        detail: [snapshotDetail(snapshot), review.truncated ? t('Thread list is truncated.') : ''].filter(Boolean).join('\n\n'),
+        detail: [snapshotDetail(snapshot), review.truncated ? t('Thread list is truncated.') : '', threadDiagnostic].filter(Boolean).join('\n\n'),
         filterable: true,
         options: review.threads.map((thread, index) => ({
           label: threadTitle(thread), value: String(index),
@@ -303,16 +362,94 @@ async function handlePr(
         })),
         actions: [{ key: 'Alt+Y', label: t('Quote to composer'), valuePrefix: 'quote:' }],
       })
-      if (chosen === null || signal.aborted) return
+      if (chosen === null || signal.aborted) return { mutated }
+      threadDiagnostic = ''
       if (chosen.startsWith('quote:')) {
         const thread = review.threads[Number(chosen.slice(6))]
-        if (thread !== undefined) return quote(quoteThread(snapshot, thread))
+        if (thread !== undefined) return { result: quote(quoteThread(snapshot, thread)), mutated }
         continue
       }
-      const thread = review.threads[Number(chosen)]
-      if (thread !== undefined) await readReference(tuiPrompt, `Thread · ${thread.path}`, threadDetail(thread), signal)
+      let thread: ForgeReviewThread | undefined = review.threads[Number(chosen)]
+      if (thread === undefined) continue
+      const canWrite = typeof forge.writeReview === 'function' && (thread.viewerCanReply || thread.viewerCanResolve)
+      if (!canWrite) {
+        await readReference(tuiPrompt, `Thread · ${thread.path}`, threadDetail(thread), signal)
+        continue
+      }
+      let actionNotice = ''
+      while (!signal.aborted && thread !== undefined) {
+        const threadAction = await browse({
+          title: `Thread · ${thread.path}`,
+          question: t('Choose a thread action'),
+          detail: [threadDetail(thread), actionNotice].filter(Boolean).join('\n\n'),
+          options: [
+            { label: t('Read full thread'), value: 'read' },
+            ...(thread.viewerCanReply ? [{ label: t('Reply'), value: 'reply' }] : []),
+            ...(thread.viewerCanResolve ? [{ label: thread.resolved ? t('Unresolve thread') : t('Resolve thread'), value: 'resolve' }] : []),
+            ...(tui.insertText === undefined ? [] : [{ label: t('Quote to composer'), value: 'quote' }]),
+            { label: t('Back'), value: 'back' },
+          ],
+        })
+        if (threadAction === null || threadAction === 'back' || signal.aborted) break
+        actionNotice = ''
+        if (threadAction === 'read') {
+          await readReference(tuiPrompt, `Thread · ${thread.path}`, threadDetail(thread), signal)
+          continue
+        }
+        if (threadAction === 'quote') return { result: quote(quoteThread(snapshot, thread)), mutated }
+        if (threadAction === 'reply') {
+          const replyBody = await prompt(askPrompt({
+            localize: ['title', 'question'],
+            title: t('Reply to thread'),
+            question: threadTitle(thread),
+          }))
+          if (replyBody === null || replyBody.trim() === '' || signal.aborted) continue
+          const writeResult = await forge.writeReview(snapshot.ref, {
+            headSha: review.headSha,
+            kind: 'reply',
+            thread: thread.id,
+            body: replyBody.trim(),
+            pending: review.pendingReview !== null,
+          }, signal)
+          if (!writeResult.ok) { actionNotice = writeResult.message; continue }
+          mutated = true
+          const reloaded = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+          if (isFailure(reloaded)) { threadDiagnostic = reloaded.message; break }
+          review = reloaded
+          thread = review.threads.find(candidate => candidate.id === thread!.id)
+          actionNotice = t('Reply posted.')
+          continue
+        }
+        if (threadAction === 'resolve') {
+          const nextResolved = !thread.resolved
+          const writeResult = await forge.writeReview(snapshot.ref, {
+            headSha: review.headSha,
+            kind: 'resolve',
+            thread: thread.id,
+            resolved: nextResolved,
+          }, signal)
+          if (!writeResult.ok) { actionNotice = writeResult.message; continue }
+          mutated = true
+          const reloaded = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+          if (isFailure(reloaded)) { threadDiagnostic = reloaded.message; break }
+          review = reloaded
+          thread = review.threads.find(candidate => candidate.id === thread!.id)
+          actionNotice = nextResolved ? t('Thread resolved.') : t('Thread reopened.')
+          continue
+        }
+      }
     }
-    return undefined
+    return { mutated }
+  }
+
+  const pickMethod = async <T extends string>(title: string, question: string, methods: readonly T[]): Promise<T | null> => {
+    if (methods.length === 0) return null
+    if (methods.length === 1) return methods[0]!
+    const chosen = await browse({
+      title, question,
+      options: methods.map(method => ({ label: method, value: method })),
+    })
+    return chosen === null ? null : chosen as T
   }
 
   const openDetails = async (item: SessionChangeRequest): Promise<CommandResult | undefined> => {
@@ -339,10 +476,22 @@ async function handlePr(
         if (action === 'refresh') { readinessCache.clear(); fresh = undefined }
         continue
       }
+      const canMerge = fresh.mergeReady && fresh.mergeMethods.length > 0 && typeof forge.merge === 'function'
+      const canDisableAutoMerge = fresh.autoMerge?.canDisable === true && typeof forge.setAutoMerge === 'function'
+      const canEnableAutoMerge = !canDisableAutoMerge && fresh.autoMerge?.canEnable === true && fresh.mergeMethods.length > 0 && typeof forge.setAutoMerge === 'function'
+      const canUpdateBranch = fresh.branchUpdates.length > 0 && typeof forge.updateBranch === 'function'
+      const canRerunChecks = fresh.canRerunChecks && fresh.checks.some(check => check.state === 'failure' && check.rerun !== null) && typeof forge.rerunChecks === 'function'
+      const stateChanges = typeof forge.changeState === 'function' ? (fresh.stateChanges ?? []) : []
       const actions = [
         { label: t('View diff'), value: 'diff' },
         { label: t('Checks'), value: 'checks', description: `${fresh.checksRollup} · ${fresh.checks.length}` },
         { label: t('Review threads'), value: 'threads', description: `${fresh.unresolvedThreads} unresolved` },
+        ...(canMerge ? [{ label: t('Merge'), value: 'merge', description: fresh.mergeMethods.join(' / ') }] : []),
+        ...(canDisableAutoMerge ? [{ label: t('Disable auto-merge'), value: 'auto-merge-off' }] : []),
+        ...(canEnableAutoMerge ? [{ label: t('Enable auto-merge'), value: 'auto-merge-on', description: fresh.mergeMethods.join(' / ') }] : []),
+        ...(canUpdateBranch ? [{ label: t('Update branch'), value: 'update-branch', description: fresh.branchUpdates.join(' / ') }] : []),
+        ...(canRerunChecks ? [{ label: t('Rerun failed checks'), value: 'rerun-checks' }] : []),
+        ...stateChanges.map(change => ({ label: stateChangeLabel(change, t), value: `state:${change}` })),
         ...(fresh.url === '' ? [] : [{ label: t('Open in browser'), value: 'open' }]),
         { label: t('Dismiss from session'), value: 'dismiss' },
         { label: t('Refresh'), value: 'refresh' },
@@ -357,6 +506,112 @@ async function handlePr(
       if (choice === 'open') { openExternal(fresh.url); continue }
       if (choice === 'dismiss') { forgeSession.dismiss(session, item.url); return undefined }
       if (choice === 'refresh') { readinessCache.clear(); fresh = undefined; continue }
+      if (choice === 'merge') {
+        try {
+          const method = await pickMethod<MergeMethod>(t('Merge change request'), t('Choose a merge method'), fresh.mergeMethods)
+          if (method === null || signal.aborted) continue
+          const ok = await confirmPrompt(prompt, {
+            title: t('Merge change request'),
+            question: `Merge #${fresh.ref.number} (${method}) at ${fresh.headSha.slice(0, 8)}?`,
+            detail: fresh.title,
+            acceptLabel: t('Merge'),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.merge(fresh.ref, { method, headSha: fresh.headSha }, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = t('Change request merged.'); fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
+      if (choice === 'auto-merge-off') {
+        try {
+          const ok = await confirmPrompt(prompt, {
+            title: t('Disable auto-merge'),
+            question: `Disable auto-merge on #${fresh.ref.number}?`,
+            acceptLabel: t('Disable auto-merge'),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.setAutoMerge(fresh.ref, { enabled: false }, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = t('Auto-merge disabled.'); fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
+      if (choice === 'auto-merge-on') {
+        try {
+          const method = await pickMethod<MergeMethod>(t('Enable auto-merge'), t('Choose a merge method'), fresh.mergeMethods)
+          if (method === null || signal.aborted) continue
+          const ok = await confirmPrompt(prompt, {
+            title: t('Enable auto-merge'),
+            question: `Enable auto-merge (${method}) on #${fresh.ref.number} at ${fresh.headSha.slice(0, 8)}?`,
+            acceptLabel: t('Enable auto-merge'),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.setAutoMerge(fresh.ref, { enabled: true, method, headSha: fresh.headSha }, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = t('Auto-merge enabled.'); fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
+      if (choice === 'update-branch') {
+        try {
+          const method = await pickMethod<BranchUpdateMethod>(t('Update branch'), t('Choose an update method'), fresh.branchUpdates)
+          if (method === null || signal.aborted) continue
+          const ok = await confirmPrompt(prompt, {
+            title: t('Update branch'),
+            question: `Update ${fresh.headBranch} from ${fresh.baseBranch} (${method})?`,
+            acceptLabel: t('Update branch'),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.updateBranch(fresh.ref, { method, headSha: fresh.headSha }, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = t('Branch update requested.'); fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
+      if (choice === 'rerun-checks') {
+        try {
+          const ok = await confirmPrompt(prompt, {
+            title: t('Rerun failed checks'),
+            question: `Rerun failed checks on #${fresh.ref.number} (${fresh.headSha.slice(0, 8)})?`,
+            acceptLabel: t('Rerun failed checks'),
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.rerunChecks(fresh.ref, { headSha: fresh.headSha }, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = t('Failed checks rerun requested.'); fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
+      if (choice.startsWith('state:')) {
+        const change = choice.slice('state:'.length) as ChangeRequestStateChange
+        try {
+          const label = stateChangeLabel(change, t)
+          const ok = await confirmPrompt(prompt, {
+            title: label,
+            question: `${label} for #${fresh.ref.number}?`,
+            detail: fresh.title,
+            acceptLabel: label,
+            cancelLabel: t('Cancel'),
+            signal,
+          })
+          if (!ok || signal.aborted) continue
+          const err = await forge.changeState(fresh.ref, change, signal)
+          if (err !== undefined) diagnostic = formatActionFailure(err)
+          else { diagnostic = `${label}.`; fresh = undefined }
+        } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
+        continue
+      }
       if (choice === 'diff') {
         try {
           const error = await openDiff(fresh)
@@ -377,7 +632,8 @@ async function handlePr(
       }
       if (choice === 'threads') {
         try {
-          const answer = await openThreads(fresh)
+          const { result: answer, mutated } = await openThreads(fresh)
+          if (mutated === true) fresh = undefined
           if (answer !== undefined && answer.kind === 'success') {
             if (answer.text !== undefined) tui.notice?.(answer.text)
             return answer
@@ -480,7 +736,7 @@ async function handlePr(
         title: t('Pull requests & merge requests'),
         question: t('Change requests bound to this session'),
         detail: [
-          t('Read-only review view. Diff, checks, and review threads stay on this host; quoting puts a reference in your composer draft.'),
+          t('Diff, checks, review threads, and change-request actions stay on this host; quoting puts a reference in your composer draft.'),
           diagnostic,
         ].filter(Boolean).join('\n\n'),
         options, emptyText: t('No change requests are bound to this session. Track a URL, discover the current branch, or use My reviews.'),
@@ -497,9 +753,21 @@ async function handlePr(
         continue
       }
       if (chosen === 'discover') {
-        const remote = await prompt(askPrompt({ localize: ['title', 'question'], title: t('Discover branch'), question: t('Remote URL (for example https://github.com/owner/repo.git)') }))
+        const detected = await detectGitBranch(currentWorkingDirectory(ctx, session), signal)
+        if (signal.aborted) return { kind: 'success' }
+        const remote = await prompt(askPrompt({
+          localize: ['title', 'question'],
+          title: t('Discover branch'),
+          question: t('Remote URL (for example https://github.com/owner/repo.git)'),
+          ...(detected === undefined ? {} : { initialInput: detected.remote }),
+        }))
         if (remote === null || remote.trim() === '' || signal.aborted) continue
-        const branch = await prompt(askPrompt({ localize: ['title', 'question'], title: t('Discover branch'), question: t('Branch name') }))
+        const branch = await prompt(askPrompt({
+          localize: ['title', 'question'],
+          title: t('Discover branch'),
+          question: t('Branch name'),
+          ...(detected === undefined ? {} : { initialInput: detected.branch }),
+        }))
         if (branch === null || branch.trim() === '' || signal.aborted) continue
         try { await forgeSession.discoverBranch(session, remote.trim(), branch.trim()); bindings = await refreshBindings() }
         catch (error) { diagnostic = failure(error) }
@@ -529,6 +797,13 @@ async function handlePr(
   }
 
   const target = invocation.rawInput.trim()
+  if (target === 'discover') {
+    const detected = await detectGitBranch(currentWorkingDirectory(ctx, session), signal)
+    if (detected === undefined) return { kind: 'error', text: t('Could not detect a Git branch and remote URL in this workspace.') }
+    try { await forgeSession.discoverBranch(session, detected.remote, detected.branch) }
+    catch (error) { return { kind: 'error', text: failure(error) } }
+    return runList()
+  }
   if (target !== '') {
     const ref = forge.changeRequestFromUrl(target)
     if (ref === undefined) return { kind: 'error', text: t('Not a change request URL recognized by a configured forge provider.') }
@@ -549,7 +824,8 @@ export function apply(ctx: Context): void {
   const closing = new AbortController()
   const handlers = [{
     name: 'pr',
-    description: 'Inspect pull requests and merge requests bound to this session',
+    description: 'Inspect and act on pull requests and merge requests bound to this session',
+    input: { hint: '[url|discover]' },
     handler: (invocation: CommandInvocation) => {
       const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
       const t = (source: string): string => uiTextScoped(language, 'forge', source)
@@ -559,7 +835,7 @@ export function apply(ctx: Context): void {
   }]
   registerCommands(ctx, [
     ...handlers,
-    { name: 'mr', description: 'Inspect merge requests bound to this session', handler: handlers[0]!.handler },
+    { name: 'mr', description: 'Inspect and act on merge requests bound to this session', input: { hint: '[url|discover]' }, handler: handlers[0]!.handler },
   ], 'omdsh PR commands')
   ctx.effect(() => () => { closing.abort() })
 }

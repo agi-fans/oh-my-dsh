@@ -28,7 +28,8 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | `/settings` (alias `/set`) | Open the bottom-docked settings panel directly above the live status footer. |
 | `/permission` | Switch session access (`Read only` / `Workspace write` / `Full access` / `Auto review`) or manage remembered approval rules. |
 | `/agent` | Pick an Agent preset on a blank session or a resumed session with no recorded preset yet (`Standard`, `PTC`, `Minimal`, `Creator`); `/agent inspect [preset-id]` inspects composition; `/agent creator` launches Creator without changing your default preset. |
-| `/env [host [path]\|local\|allow ...\|status]` | Opt-in (after enabling **Remote SSH environments** in `/settings`, or launched with `--env`): switch between the local machine and discovered SSH hosts with live connection/bootstrap progress, SHA256 host-key confirmation, classified SSH diagnostics, and multi-host `/env allow` authorization (`list_host` / `change_host`); `@` mentions, `/diff`, and `!` remain local. |
+| `/env [host [path]\|local\|allow ...\|dirs ...\|status]` | Manage Workspace v3 multi-directory folders (`/env dirs [list\|add <path>\|remove <path>]`, available even without remote SSH) and, after enabling **Remote SSH environments** in `/settings` or passing `--env`, switch between the local machine and discovered SSH hosts with live connection/bootstrap progress, SHA256 host-key confirmation, classified SSH diagnostics, and multi-host `/env allow` authorization (`list_host` / `change_host`); `@` mentions, `/diff`, and `!` remain local. |
+| `/worktree [status\|create [branch [from]]\|enter <name>\|exit\|restore\|cancel]` | Inspect, create (with base-branch picker), enter, leave, restore missing, or cancel pending Git worktree checkouts for the current session. |
 
 ### `/model` forms
 
@@ -47,35 +48,36 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 | Command | Action |
 |---|---|
 | `/plan [off\|<message>]` | Enter Plan mode (optionally sending an initial prompt with attachments); `off` exits. |
+| `/plans [latest\|<number>]` | Reopen plans submitted in this session (`exit_plan_mode`) in the full scrollable Markdown reader, including after approval, revision, or dismissal. |
 | `/btw <question>` (alias `/side`) | Ask a read-only side question against committed conversation context without polluting the main thread. |
 | `/queue` | Inspect, edit, reorder, promote to steer, or delete pending messages (`Alt+Q`). |
 | `/goal [<objective>\|edit <objective>\|pause\|resume\|clear]` | Set or manage a multi-turn session goal (`Alt+G` opens the panel). |
 | `/team [on\|off\|status]` | Toggle Agent Teams (`on`/`off`), open the interactive shared task board (`/team`), or print a Markdown summary (`/team status`). |
 | `/jobs [<id>\|kill <id>]` | Browse background jobs, tail output live, or confirm stopping a job. |
-| `/schedule` | Manage scheduled reminders for this session (pause, resume, run now, edit, delete, delivery history). |
+| `/schedule` | Manage scheduled reminders for this session: create new reminders, edit titles, instructions, or timing rules (`after`, `every`, `daily`, `weekly`, `cron`, `at`), pause/resume, run now, delete, and inspect delivery history. |
 | `/timeline [@checkpoint.timeline.json [--continue] [--copy]]` | Open the optional Timeline task tree (`Alt+T`), browse read-only reports, import/export checkpoints; arguments are passed to the Harness checkpoint importer. |
 | `/questions` | Answer questions left waiting after a countdown (including after `/resume`). |
 | `/compact [focus]` | Summarize earlier conversation history while keeping queued inputs working (`Ctrl+O` opens the saved summary). |
 
 ### Key workflow details
 
-- **Plan mode (`/plan`):** The agent investigates and submits a plan in a scrollable review view. Choose **`Approve`** to exit Plan mode and implement, or **`Keep planning`** to send revision feedback (`Ctrl+X` opens your external editor). Execution permissions remain controlled by `/permission`.
+- **Plan mode (`/plan` and `/plans`):** The agent investigates and submits a plan in a scrollable review view. Choose **`Approve`** to exit Plan mode and implement, or **`Keep planning`** to send revision feedback (`Ctrl+X` opens your external editor). Use `/plans` (or `/plans latest`) at any time later in the session to reopen submitted plans in the Markdown reader. Execution permissions remain controlled by `/permission`.
 - **Side queries (`/btw`):** Runs in an isolated read-only context using the active model and effort (no tools, 8,192-token output cap) and streams above the input box. Dismissing with `Esc` folds it into a `/btw <question>` row without adding it to future main-thread context; expand later with `Ctrl+O` or copy with `/copy`.
 - **Long goals (`/goal`):** Press `Alt+G` for the control panel. After restarting and resuming a session with an active goal, the bar waits in **`Goal waiting`** until you explicitly authorize continuing.
 - **Agent Teams (`/team`):** `/team on` exposes `team_task_*` tools to the root agent and continuable subagents. The interactive board shows status (`pending (ready)`, `pending (blocked)`, `in progress`, `completed`), owner, and write-scope overlap warnings; press `Enter` on any task for full details. Running `/team` inside a subagent resolves to the root agent. See [Subagents and Agent Teams](subagents.md).
 - **Background jobs (`/jobs`):** Streams up to the latest ~256 KiB / 10,000 lines (scroll up to pause, `End` to follow) **without affecting the agent’s own output reading**. Stopping requires confirmation.
-- **Scheduled reminders (`/schedule`):** Supports one-click `Run now` (without altering the schedule) and paginated delivery history (20 receipts per page; receipts confirm inbox delivery, not model completion). Creating or changing schedules is done via the agent’s `schedule_*` tools.
+- **Scheduled reminders (`/schedule`):** Create new reminders directly from `/schedule`, edit timing rules (`after`, `every`, `daily`, `weekly`, `cron`, `at`), trigger one-click `Run now` (without altering the schedule), and browse paginated delivery history (20 receipts per page; receipts confirm inbox delivery, not model completion). The agent can also manage reminders through `schedule_*` tools.
 
 ## Diagnostics, extensions, and tools
 
 | Command | Action |
 |---|---|
 | `/context` | Open the live 5×8 occupancy grid, estimated breakdown, and session stats, with `Details`, `Copy session ID`, and `Compact` actions. |
-| `/diff [path\|turn [number]]` | Open the interactive diff viewer for current Git changes or a saved turn snapshot (`/diff turn`); never stages or commits. |
+| `/diff [branch\|uncommitted\|unstaged\|staged\|path\|turn [number]]` | Open the interactive diff viewer for `uncommitted` (default), `branch`, `unstaged`, or `staged` Git scopes, one file, or a saved turn snapshot (`/diff turn`); switch scopes (`C`) and run explicit per-file or batch Git actions (`S` stage, `U` unstage, `X` restore/delete with confirmation, `Shift+S` stage all, `Shift+U` unstage all). |
 | `/trajectory` | Inspect turns, steps, and tool calls with duration, status, decoded input/result, and raw events; supports slowest-first (`s`), errors-only (`e`), and full search (`/`). |
 | `/mcp` | Add, enable/disable, `probe`, `restart`, and remove live MCP servers, plus inspect static `mcp.json` entries, tools, and the last 10 calls. |
-| `/plugins` | Browse `Discover`, install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Worktree, Auto review, OAR runtime rows via Settings), or launch `/agent creator`. |
-| `/pr [url]` (alias `/mr`) | With Forge integration enabled, inspect change requests bound to this session, track a URL, discover a branch, review My reviews, view diffs in the shared reader, browse checks and review threads, and quote feedback into the composer. GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
+| `/plugins` | Browse `Discover` (press `Alt+U` to add or remove market index URLs), install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Worktree, Plugin market, Auto review, OAR runtime rows via Settings), or launch `/agent creator`. |
+| `/pr [url\|discover]` (alias `/mr`) | With Forge integration enabled, inspect and act on change requests bound to this session: track a URL, auto-detect and discover the current Git branch (`/pr discover`), review My reviews, view diffs in the shared reader, browse checks and review threads, reply to or resolve/unresolve threads, quote feedback into the composer, and run confirmed Forge actions (merge, auto-merge, update branch, rerun failed checks, ready/draft/close/reopen). GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
 | `/tools` | Search every tool visible to the agent and read its full description. |
 
 ## `/diff`, file attachments, and image viewer

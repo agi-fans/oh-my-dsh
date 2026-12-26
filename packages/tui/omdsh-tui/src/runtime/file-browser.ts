@@ -22,13 +22,22 @@ export class FileBrowser {
 
   constructor(readonly request: TuiFileReview, readonly changed: () => void, readonly closed: () => void) {
     this.done = new Promise(resolve => { this.#resolve = resolve })
-    this.state = { title: request.title, files: request.files, selected: request.initial ?? 0,
+    const initialSelected = request.initial ?? 0
+    this.state = { title: request.title, files: request.files, selected: initialSelected,
       focus: request.initial === undefined ? 'files' : 'document', filter: '', input: '', inputCursor: 0, mode: 'diff', markdown: false,
       position: { row: 0, wrap: 0, query: '' }, message: '', loading: true, help: false, helpScroll: 0, menu: undefined, notice: '',
-      canEdit: request.canEdit, canQuote: request.canQuote, truncated: false, limit: 128 * 1024 }
+      canEdit: request.canEdit, canQuote: request.canQuote, truncated: false, limit: 128 * 1024,
+      ...(request.customActions === undefined ? {} : { extraActions: request.customActions(request.files.length === 0 ? -1 : initialSelected) }) }
     const abort = () => this.close()
     request.signal.addEventListener('abort', abort, { once: true })
     this.#offAbort = () => request.signal.removeEventListener('abort', abort)
+  }
+
+  #refreshExtraActions(): void {
+    if (this.request.customActions === undefined) return
+    const visible = browserFiles(this.state)
+    const index = visible.length === 0 ? -1 : this.state.selected
+    this.state.extraActions = this.request.customActions(index)
   }
 
   start(): void { if (this.request.signal.aborted) this.close(); else void this.#load() }
@@ -65,6 +74,7 @@ export class FileBrowser {
     if (index === this.state.selected || this.state.files[index] === undefined) return
     this.#save()
     this.state = { ...this.state, selected: index, mode: this.#modes.get(index) ?? 'diff', markdown: false }
+    this.#refreshExtraActions()
     this.#restore()
     void this.#load()
   }
@@ -74,7 +84,7 @@ export class FileBrowser {
     if (row < 4 || row >= 4 + geometry.page) return
     if (this.state.menu !== undefined && (!geometry.split || column > geometry.left)) {
       const action = browserActions(this.state)[Math.max(0, this.state.menu - geometry.page + 1) + row - 4]
-      if (action !== undefined) { this.state.menu = undefined; this.#action(action.key) }
+      if (action !== undefined) { this.state.menu = undefined; this.#action(action.key, action.id) }
     } else if (!this.state.help && geometry.showFiles && (!geometry.split || column < geometry.left)) {
       const index = geometry.files[geometry.start + row - 4]
       if (index !== undefined) { this.select(index); this.state.focus = geometry.split ? 'files' : 'document' }
@@ -130,7 +140,7 @@ export class FileBrowser {
       if (key === 'escape' || key === 'a') s.menu = undefined
       else if (key === 'down') s.menu = (s.menu + 1) % actions.length
       else if (key === 'up') s.menu = (s.menu + actions.length - 1) % actions.length
-      else if (key === 'enter') { const action = actions[s.menu]; s.menu = undefined; if (action) this.#action(action.key) }
+      else if (key === 'enter') { const action = actions[s.menu]; s.menu = undefined; if (action) this.#action(action.key, action.id) }
       this.changed(); return
     }
     if (key === 'escape') {
@@ -171,10 +181,47 @@ export class FileBrowser {
     } else this.#action(key)
     this.changed()
   }
-  #action(key: string): void {
+  #action(key: string, customId?: string): void {
     const s = this.state
     if (key === '?') { s.help = true; s.helpScroll = 0; return }
-    if (browserFiles(s).length === 0) return
+    const visible = browserFiles(s)
+    const custom = (s.extraActions ?? []).find(candidate => customId !== undefined ? candidate.id === customId : candidate.key.toLowerCase() === key.toLowerCase())
+    if (custom !== undefined && this.request.onCustomAction !== undefined) {
+      const index = visible.length === 0 ? -1 : s.selected
+      void Promise.resolve().then(() => {
+        if (!this.#closed) return this.request.onCustomAction!(custom.id, index)
+      }).then(result => {
+        if (this.#closed || result === undefined) return
+        if (result.close === true) { this.close(); return }
+        if (result.title !== undefined) this.state.title = result.title
+        if (result.files !== undefined) {
+          this.state.files = result.files
+          const nextSelected = result.selected ?? Math.min(this.state.selected, Math.max(0, result.files.length - 1))
+          this.state.selected = Math.max(0, nextSelected)
+        } else if (result.selected !== undefined) {
+          this.state.selected = Math.max(0, Math.min(result.selected, Math.max(0, this.state.files.length - 1)))
+        }
+        this.#refreshExtraActions()
+        if (result.notice !== undefined) this.state.notice = result.notice
+        if (result.reload === true || result.files !== undefined) {
+          if (this.state.files.length === 0) {
+            this.state.source = undefined
+            this.state.loading = false
+            this.state.message = result.notice ?? 'No files in this view.'
+            this.changed()
+          } else {
+            const notice = result.notice
+            void this.#load().then(() => {
+              if (!this.#closed && notice !== undefined) { this.state.notice = notice; this.changed() }
+            })
+          }
+          return
+        }
+        this.changed()
+      }, error => { if (!this.#closed) { this.state.notice = error instanceof Error ? error.message : String(error); this.changed() } })
+      return
+    }
+    if (visible.length === 0) return
     if (key === 'r') { void this.#load(); return }
     if (key === 'l' && s.truncated && s.limit < 4 * 1024 * 1024) { this.#limits.set(s.selected, s.limit * 2); void this.#load(); return }
     if (key === 'm' && s.mode === 'source' && /\.md$/iu.test(s.files[s.selected]?.path ?? '')) { this.#save(); s.markdown = !s.markdown; this.#restore(); return }
