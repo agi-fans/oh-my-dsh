@@ -100,17 +100,23 @@
   - id: session-stats
     name: '@deepseek-ai/dsh-session-stats'
 
-  # Exact session reads for @session mentions, plus lazy full-text search.
-  # openAt: first-search keeps startup free of experimental node:sqlite; the
-  # index opens only when a human actually searches the session library.
+  # Exact session reads, titles, and lineage traces for @session mentions and
+  # subagent-fork workspace inheritance. Full-text search moved to
+  # ctx.sessionSearch below, so openAt: never keeps this SQLite handle closed.
   - id: session-query
     name: '@deepseek-ai/dsh-session-query-sqlite'
     config:
-      # Durable derived index rather than a per-process one: a cold launch then
-      # reconciles only new or changed logs instead of re-indexing the whole
-      # store, which is what made the first `/resume <query>` cost ~14s.
-      path: !!js "(process.env.OMDSH_HOME || process.env.DSH_HOME || process.env.HOME + '/.dsh') + '/sessions-query.sqlite'"
-      openAt: first-search
+      path: ':memory:'
+      openAt: never
+
+  # Standalone trigram full-text search over titles, prompts, responses,
+  # thinking, and tool calls (supporting CJK and substring queries). warmup:
+  # false defers SQLite opening until the first /resume or session_search call.
+  - id: session-search
+    name: '@deepseek-ai/dsh-session-search-sqlite'
+    config:
+      indexPath: !!js "(process.env.OMDSH_HOME || process.env.DSH_HOME || process.env.HOME + '/.dsh') + '/cache/session-search.sqlite'"
+      warmup: false
 
   # Model-facing session history: five read-only tools that let the agent find
   # work it did in an earlier session. Without them a model that solved
@@ -604,9 +610,9 @@
   - id: token-meter
     name: '@deepseek-ai/dsh-token-meter'
 
-  # Trims oversized tool results before condensation, so the model-visible
-  # result stays inside the budget; the full original stays in the session log.
-  # compaction-basic reads this through ctx.get, so the row must precede it.
+  # Shortens oversized tool results during context-overflow recovery and in a
+  # summary request that does not fit its model; the full original stays in the
+  # session log. compaction-basic reads this through ctx.get, so it precedes it.
   - id: tool-result-pruner
     name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
     config:

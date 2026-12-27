@@ -2,13 +2,13 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands'
-import type { ContextFormed } from '@deepseek-ai/dsh-llm'
+import type { ContextFormed } from '@deepseek-ai/dsh-llm/types'
 import type {} from '../runtime/session-runtime.ts'
 import type {} from '../runtime/btw.ts'
 import { registerCommands } from './registration.ts'
 import { formatTokens } from '../chrome/status-line.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap { 'omdsh-btw': { kind: 'omdsh-btw' } & ContextFormed }
 }
 

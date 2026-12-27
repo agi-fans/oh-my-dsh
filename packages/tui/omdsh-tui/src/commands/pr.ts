@@ -227,8 +227,13 @@ async function handlePr(
   t: (source: string) => string,
 ): Promise<CommandResult> {
   const forge = ctx.get('forge')
+  const forgeStatus = ctx.get('forge:status')
+  const forgeActions = ctx.get('forge:actions')
+  const forgeCode = ctx.get('forge:code')
+  const forgeReview = ctx.get('forge:review')
+  const forgeViewer = ctx.get('forge:viewer')
   const forgeSession = ctx.get('forgeSession')
-  if (forge === undefined || forgeSession === undefined) {
+  if (forge === undefined || forgeStatus === undefined || forgeCode === undefined || forgeSession === undefined) {
     return { kind: 'error', text: t('Forge integration is not enabled. Turn on "Forge PR/MR integration (experimental)" under /settings → Plugins → Optional features.') }
   }
   const session = invocation.agent.session
@@ -247,7 +252,7 @@ async function handlePr(
   const loadBinding = async (item: SessionChangeRequest): Promise<void> => {
     if (item.ref === null) return
     try {
-      snapshots.set(item.url, await forge.fetchChecks(item.ref, signal))
+      snapshots.set(item.url, await forgeStatus.fetchChecks(item.ref, signal))
     } catch (error) {
       snapshots.set(item.url, { code: 'unavailable', message: failure(error) })
     }
@@ -297,7 +302,7 @@ async function handlePr(
   }
 
   const openDiff = async (snapshot: ChangeRequestSnapshot): Promise<string> => {
-    const patch = await forge.diff(snapshot.ref, snapshot.headSha, signal)
+    const patch = await forgeCode.diff(snapshot.ref, snapshot.headSha, signal)
     if (typeof patch !== 'string') return patch.message
     const files = parsePatchFiles(patch).flatMap(file => {
       const path = safePatchPath(file.path)
@@ -345,7 +350,8 @@ async function handlePr(
   }
 
   const openThreads = async (snapshot: ChangeRequestSnapshot): Promise<{ result?: CommandResult; mutated?: boolean }> => {
-    let review = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+    if (forgeReview === undefined) return { result: { kind: 'error', text: t('Review threads are unavailable on this host.') } }
+    let review = await forgeReview.read(snapshot.ref, snapshot.headSha, signal)
     if (isFailure(review)) return { result: { kind: 'error', text: review.message } }
     if (review.threads.length === 0) return { result: { kind: 'error', text: t('This change request has no review threads.') } }
     let mutated = false
@@ -371,7 +377,7 @@ async function handlePr(
       }
       let thread: ForgeReviewThread | undefined = review.threads[Number(chosen)]
       if (thread === undefined) continue
-      const canWrite = typeof forge.writeReview === 'function' && (thread.viewerCanReply || thread.viewerCanResolve)
+      const canWrite = typeof forgeReview.write === 'function' && (thread.viewerCanReply || thread.viewerCanResolve)
       if (!canWrite) {
         await readReference(tuiPrompt, `Thread · ${thread.path}`, threadDetail(thread), signal)
         continue
@@ -404,7 +410,7 @@ async function handlePr(
             question: threadTitle(thread),
           }))
           if (replyBody === null || replyBody.trim() === '' || signal.aborted) continue
-          const writeResult = await forge.writeReview(snapshot.ref, {
+          const writeResult = await forgeReview.write(snapshot.ref, {
             headSha: review.headSha,
             kind: 'reply',
             thread: thread.id,
@@ -413,7 +419,7 @@ async function handlePr(
           }, signal)
           if (!writeResult.ok) { actionNotice = writeResult.message; continue }
           mutated = true
-          const reloaded = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+          const reloaded = await forgeReview.read(snapshot.ref, snapshot.headSha, signal)
           if (isFailure(reloaded)) { threadDiagnostic = reloaded.message; break }
           review = reloaded
           thread = review.threads.find(candidate => candidate.id === thread!.id)
@@ -422,7 +428,7 @@ async function handlePr(
         }
         if (threadAction === 'resolve') {
           const nextResolved = !thread.resolved
-          const writeResult = await forge.writeReview(snapshot.ref, {
+          const writeResult = await forgeReview.write(snapshot.ref, {
             headSha: review.headSha,
             kind: 'resolve',
             thread: thread.id,
@@ -430,7 +436,7 @@ async function handlePr(
           }, signal)
           if (!writeResult.ok) { actionNotice = writeResult.message; continue }
           mutated = true
-          const reloaded = await forge.readReview(snapshot.ref, snapshot.headSha, signal)
+          const reloaded = await forgeReview.read(snapshot.ref, snapshot.headSha, signal)
           if (isFailure(reloaded)) { threadDiagnostic = reloaded.message; break }
           review = reloaded
           thread = review.threads.find(candidate => candidate.id === thread!.id)
@@ -458,7 +464,7 @@ async function handlePr(
     while (!signal.aborted) {
       if (fresh === undefined) {
         try {
-          fresh = await forge.fetchChecks(item.ref, signal)
+          fresh = await forgeStatus.fetchChecks(item.ref, signal)
         } catch (error) {
           if (signal.aborted) return undefined
           fresh = { code: 'unavailable', message: failure(error) }
@@ -476,12 +482,12 @@ async function handlePr(
         if (action === 'refresh') { readinessCache.clear(); fresh = undefined }
         continue
       }
-      const canMerge = fresh.mergeReady && fresh.mergeMethods.length > 0 && typeof forge.merge === 'function'
-      const canDisableAutoMerge = fresh.autoMerge?.canDisable === true && typeof forge.setAutoMerge === 'function'
-      const canEnableAutoMerge = !canDisableAutoMerge && fresh.autoMerge?.canEnable === true && fresh.mergeMethods.length > 0 && typeof forge.setAutoMerge === 'function'
-      const canUpdateBranch = fresh.branchUpdates.length > 0 && typeof forge.updateBranch === 'function'
-      const canRerunChecks = fresh.canRerunChecks && fresh.checks.some(check => check.state === 'failure' && check.rerun !== null) && typeof forge.rerunChecks === 'function'
-      const stateChanges = typeof forge.changeState === 'function' ? (fresh.stateChanges ?? []) : []
+      const canMerge = fresh.mergeReady && fresh.mergeMethods.length > 0 && typeof forgeActions?.merge === 'function'
+      const canDisableAutoMerge = fresh.autoMerge?.canDisable === true && typeof forgeActions?.setAutoMerge === 'function'
+      const canEnableAutoMerge = !canDisableAutoMerge && fresh.autoMerge?.canEnable === true && fresh.mergeMethods.length > 0 && typeof forgeActions?.setAutoMerge === 'function'
+      const canUpdateBranch = fresh.branchUpdates.length > 0 && typeof forgeActions?.updateBranch === 'function'
+      const canRerunChecks = fresh.canRerunChecks && fresh.checks.some(check => check.state === 'failure' && check.rerun !== null) && typeof forgeActions?.rerunChecks === 'function'
+      const stateChanges = typeof forgeActions?.changeState === 'function' ? (fresh.stateChanges ?? []) : []
       const actions = [
         { label: t('View diff'), value: 'diff' },
         { label: t('Checks'), value: 'checks', description: `${fresh.checksRollup} · ${fresh.checks.length}` },
@@ -519,7 +525,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.merge(fresh.ref, { method, headSha: fresh.headSha }, signal)
+          const err = await forgeActions!.merge(fresh.ref, { method, headSha: fresh.headSha }, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = t('Change request merged.'); fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -535,7 +541,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.setAutoMerge(fresh.ref, { enabled: false }, signal)
+          const err = await forgeActions!.setAutoMerge(fresh.ref, { enabled: false }, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = t('Auto-merge disabled.'); fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -553,7 +559,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.setAutoMerge(fresh.ref, { enabled: true, method, headSha: fresh.headSha }, signal)
+          const err = await forgeActions!.setAutoMerge(fresh.ref, { enabled: true, method, headSha: fresh.headSha }, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = t('Auto-merge enabled.'); fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -571,7 +577,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.updateBranch(fresh.ref, { method, headSha: fresh.headSha }, signal)
+          const err = await forgeActions!.updateBranch(fresh.ref, { method, headSha: fresh.headSha }, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = t('Branch update requested.'); fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -587,7 +593,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.rerunChecks(fresh.ref, { headSha: fresh.headSha }, signal)
+          const err = await forgeActions!.rerunChecks(fresh.ref, { headSha: fresh.headSha }, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = t('Failed checks rerun requested.'); fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -606,7 +612,7 @@ async function handlePr(
             signal,
           })
           if (!ok || signal.aborted) continue
-          const err = await forge.changeState(fresh.ref, change, signal)
+          const err = await forgeActions!.changeState(fresh.ref, change, signal)
           if (err !== undefined) diagnostic = formatActionFailure(err)
           else { diagnostic = `${label}.`; fresh = undefined }
         } catch (error) { if (!signal.aborted) diagnostic = failure(error) }
@@ -647,8 +653,8 @@ async function handlePr(
   }
 
   const openViewer = async (): Promise<CommandResult | undefined> => {
-    const sources = forge.viewerSources()
-    if (sources.length === 0) return { kind: 'error', text: t('No forge provider exposes viewer lists on this host.') }
+    const sources = forgeViewer?.sources() ?? []
+    if (sources.length === 0 || forgeViewer === undefined) return { kind: 'error', text: t('No forge provider exposes viewer lists on this host.') }
     const choices = sources.flatMap(source => [...source.filters].flatMap(filter => source.hosts.map(host => ({ source, filter, host }))))
     while (!signal.aborted) {
       const picked = await browse({
@@ -665,9 +671,9 @@ async function handlePr(
       if (picked === null || picked === 'back' || signal.aborted) return
       const choice = choices[Number(picked)]
       if (choice === undefined) continue
-      let result: Awaited<ReturnType<typeof forge.listForViewer>>
+      let result: Awaited<ReturnType<typeof forgeViewer.list>>
       try {
-        result = await forge.listForViewer(choice.source.forge, {
+        result = await forgeViewer.list(choice.source.forge, {
           host: choice.host, filter: choice.filter, repository: null,
           limit: Math.min(20, choice.source.maxItems), state: 'open', order: 'updated', author: null,
         }, signal)

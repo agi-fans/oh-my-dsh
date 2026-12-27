@@ -6,6 +6,7 @@ import type { CommandInvocation, CommandResult } from '@deepseek-ai/dsh-commands
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { TuiRecentSession, TuiService } from '../definition.ts'
 import type { SessionSearchHit, SessionSearchCursor } from '@deepseek-ai/dsh-session-query'
+import type {} from '@deepseek-ai/dsh-session-search'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tool-todo'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -38,7 +39,7 @@ async function newSession(ctx: Context, invocation: CommandInvocation): Promise<
   return { kind: 'success', text: 'Started a new session.' }
 }
 
-async function resumeSession(ctx: Context, invocation: CommandInvocation, search?: { query: string; rows: readonly TuiRecentSession[]; nextCursor?: SessionSearchCursor }): Promise<CommandResult> {
+async function resumeSession(ctx: Context, invocation: CommandInvocation, search?: { query: string; rows: readonly TuiRecentSession[]; nextCursor?: SessionSearchCursor; nextLimit?: number }): Promise<CommandResult> {
   if (ctx.get('sessionPersistence') === undefined) return { kind: 'error', text: 'Session persistence is not configured.' }
   if (invocation.agent.status === 'running') {
     return { kind: 'error', text: 'Finish or interrupt the active turn before resuming another session.' }
@@ -105,9 +106,9 @@ async function resumeSession(ctx: Context, invocation: CommandInvocation, search
               }),
         })),
         actions: [
-          ...(search?.nextCursor === undefined ? [] : [{ key: 'Alt+N', label: 'load more', valuePrefix: 'more:', scope: 'list' as const }]),
+          ...(search?.nextCursor === undefined && search?.nextLimit === undefined ? [] : [{ key: 'Alt+N', label: 'load more', valuePrefix: 'more:', scope: 'list' as const }]),
           ...(search === undefined ? [] : [{ key: 'Alt+L', label: 'all sessions', valuePrefix: 'library:', scope: 'list' as const }]),
-          ...(ctx.get('sessionQuery') === undefined ? [] : [{ key: 'Alt+S', label: 'search content', valuePrefix: 'search:', scope: 'list' as const }]),
+          ...(ctx.get('sessionSearch') === undefined && ctx.get('sessionQuery') === undefined ? [] : [{ key: 'Alt+S', label: 'search content', valuePrefix: 'search:', scope: 'list' as const }]),
           { key: 'Alt+R', label: 'rename', valuePrefix: 'rename:' },
           { key: 'Alt+P', label: 'pin/unpin', valuePrefix: 'pin:' },
           { key: 'Alt+A', label: archivedView ? 'restore' : 'archive', valuePrefix: 'archive:' },
@@ -121,8 +122,8 @@ async function resumeSession(ctx: Context, invocation: CommandInvocation, search
       }, JSON.stringify([search?.query, archivedView]))
       if (answer === null || invocation.signal.aborted) return { kind: 'success' }
       invocation.signal.throwIfAborted()
-      if (answer === 'more:' && search?.nextCursor !== undefined) {
-        const page = await findSessions(ctx, { ...invocation, rawInput: search.query }, search.nextCursor)
+      if (answer === 'more:' && (search?.nextCursor !== undefined || search?.nextLimit !== undefined)) {
+        const page = await findSessions(ctx, { ...invocation, rawInput: search.query }, search.nextCursor, search.nextLimit)
         if (page.kind === 'rows') {
           search = { ...page, rows: [...new Map([...search.rows, ...page.rows].map(row => [row.id, row])).values()] }
           searchDiagnostic = ''
@@ -261,7 +262,7 @@ async function resumeStoredSession(ctx: Context, invocation: CommandInvocation, 
   }
 }
 
-type SessionSearchResult = CommandResult | { kind: 'rows'; query: string; rows: readonly TuiRecentSession[]; nextCursor?: SessionSearchCursor }
+type SessionSearchResult = CommandResult | { kind: 'rows'; query: string; rows: readonly TuiRecentSession[]; nextCursor?: SessionSearchCursor; nextLimit?: number }
 
 /** Archive the exact confirmed active sessions and clear their Session Library pins. */
 async function archiveWorkspaceSessions(
@@ -297,11 +298,40 @@ async function archiveWorkspaceSessions(
 }
 
 /** Read session content without replacing the active conversation. */
-async function findSessions(ctx: Context, invocation: CommandInvocation, cursor?: SessionSearchCursor): Promise<SessionSearchResult> {
+async function findSessions(ctx: Context, invocation: CommandInvocation, cursor?: SessionSearchCursor, limitOverride?: number): Promise<SessionSearchResult> {
   if (invocation.agent.status === 'running') {
     return { kind: 'error', text: 'Finish or interrupt the active turn before resuming another session.' }
   }
   const query = invocation.rawInput.trim()
+  const cwd = currentWorkingDirectory(ctx, invocation.agent.session)
+  const sessionSearch = ctx.get('sessionSearch')
+  if (sessionSearch !== undefined && sessionSearch.capabilities().enabled) {
+    const maxLimit = Math.max(1, sessionSearch.capabilities().maxLimit)
+    const limit = Math.min(limitOverride ?? SESSION_SEARCH_LIMIT, maxLimit)
+    try {
+      const result = await sessionSearch.search({
+        query,
+        scope: { kind: 'workspace', paths: [cwd] },
+        limit,
+      }, { signal: invocation.signal })
+      if (result.items.length === 0) return { kind: 'success', text: `No sessions match “${query}”.` }
+      const nextLimit = result.hasMore && limit < maxLimit ? Math.min(limit * 2, maxLimit) : undefined
+      return {
+        kind: 'rows',
+        query,
+        ...(nextLimit === undefined ? {} : { nextLimit }),
+        rows: result.items.map(hit => ({
+          id: hit.sessionId,
+          title: hit.title ?? hit.match.snippet,
+          preview: hit.match.snippet,
+          createdAt: hit.createdAt,
+        })),
+      }
+    } catch (error: unknown) {
+      if (invocation.signal.aborted) return { kind: 'error', text: 'Search cancelled.' }
+      return { kind: 'error', text: 'Session search failed: ' + (error instanceof Error ? error.message : String(error)) }
+    }
+  }
   const sessionQuery = ctx.get('sessionQuery')
   if (sessionQuery === undefined) return { kind: 'error', text: 'Session search is not configured.' }
   let hits: readonly SessionSearchHit[]
@@ -309,7 +339,7 @@ async function findSessions(ctx: Context, invocation: CommandInvocation, cursor?
   try {
     const page = await sessionQuery.searchSessions({
       query, limit: SESSION_SEARCH_LIMIT,
-      sessionFilters: [{ kind: 'cwd', values: [currentWorkingDirectory(ctx, invocation.agent.session)] }],
+      sessionFilters: [{ kind: 'cwd', values: [cwd] }],
       ...(cursor === undefined ? {} : { cursor }),
     }, { signal: invocation.signal })
     hits = page.items

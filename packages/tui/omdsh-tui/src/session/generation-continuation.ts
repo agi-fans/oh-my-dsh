@@ -1,7 +1,9 @@
 /** Terminal eligibility derived from the latest durable turn, including cold replay. */
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
-declare module '@deepseek-ai/dsh-llm' {
+import type {} from '@deepseek-ai/dsh-llm/types'
+
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'omdsh-retry': { kind: 'retry' }
   }

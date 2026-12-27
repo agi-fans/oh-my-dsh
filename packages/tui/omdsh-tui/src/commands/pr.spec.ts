@@ -66,12 +66,22 @@ async function harness(
   const readiness = vi.fn(async (): Promise<ForgeReadiness> => ({ state: 'ready', message: null, signIn: null }))
   const changeRequestFromUrl = vi.fn((input: string) => input === url ? ref : undefined)
   const changeRequestUrl = vi.fn(() => url)
-  const forge = { fetchChecks, diff, readReview, readiness, changeRequestFromUrl, changeRequestUrl, viewerSources: () => [], listForViewer: vi.fn(), refresh: vi.fn() }
+  const forge = { readiness, changeRequestFromUrl, changeRequestUrl }
+  const forgeStatus = { fetchChecks, refresh: vi.fn() }
+  const forgeCode = { diff }
+  const forgeReview = { read: readReview }
+  const forgeActions: Record<string, unknown> = {}
+  const forgeViewer = { sources: () => [], list: vi.fn() }
   ctx.provide('forge', forge as never)
+  ctx.provide('forge:status', forgeStatus as never)
+  ctx.provide('forge:code', forgeCode as never)
+  ctx.provide('forge:review', forgeReview as never)
+  ctx.provide('forge:actions', forgeActions as never)
+  ctx.provide('forge:viewer', forgeViewer as never)
   ctx.provide('forgeSession', forgeSession as never)
   await ctx.plugin(prCommand)
   const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
-  return { ctx, agent, requests, prompt, insertText, reviewFiles, forge, forgeSession, changeRequests, fetchChecks, diff, readReview, readiness, changeRequestFromUrl }
+  return { ctx, agent, requests, prompt, insertText, reviewFiles, forge, forgeStatus, forgeCode, forgeReview, forgeActions, forgeViewer, forgeSession, changeRequests, fetchChecks, diff, readReview, readiness, changeRequestFromUrl }
 }
 
 describe('/pr command', () => {
@@ -239,7 +249,8 @@ describe('/pr command', () => {
     const rerunChecks = vi.fn(async () => undefined)
     const changeState = vi.fn(async () => undefined)
     const writeReview = vi.fn(async () => ({ ok: true as const }))
-    Object.assign(h.forge, { merge, setAutoMerge, updateBranch, rerunChecks, changeState, writeReview })
+    Object.assign(h.forgeActions, { merge, setAutoMerge, updateBranch, rerunChecks, changeState })
+    Object.assign(h.forgeReview, { write: writeReview })
     try {
       const result = await h.ctx.commands.execute(h.agent, '/pr', [], new AbortController().signal)
       expect(result?.result).toEqual({ kind: 'success' })

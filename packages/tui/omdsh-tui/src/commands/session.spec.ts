@@ -637,4 +637,41 @@ describe('/plans history reader', () => {
       })
     } finally { await h.ctx.fiber.dispose() }
   })
+
+  it('prefers ctx.sessionSearch over legacy sessionQuery for /resume content search and supports Alt+N load more', async () => {
+    const h = await harness({ libraryRows: [] })
+    const search = vi.fn()
+      .mockResolvedValueOnce({
+        items: [{
+          sessionId: SessionId('hit-1'),
+          title: '中文检索测试',
+          createdAt: 100,
+          match: { field: 'response', seq: 1, time: 100, snippet: '命中了中文子串', highlights: [] },
+        }],
+        hasMore: true,
+        complete: true,
+      })
+      .mockResolvedValueOnce({
+        items: [{
+          sessionId: SessionId('hit-2'),
+          title: 'Second match',
+          createdAt: 200,
+          match: { field: 'prompt', seq: 2, time: 200, snippet: 'more中文子串', highlights: [] },
+        }],
+        hasMore: false,
+        complete: true,
+      })
+    h.ctx.provide('sessionSearch', {
+      capabilities: () => ({ enabled: true, fields: ['title', 'prompt', 'response'], maxLimit: 100 }),
+      search,
+    } as never)
+    h.prompt.mockResolvedValueOnce('more:').mockResolvedValueOnce(null)
+    try {
+      await h.execute('/resume 中文子串')
+      expect(search).toHaveBeenNthCalledWith(1, expect.objectContaining({ query: '中文子串', limit: 20 }), expect.anything())
+      expect(search).toHaveBeenNthCalledWith(2, expect.objectContaining({ query: '中文子串', limit: 40 }), expect.anything())
+      expect(h.prompt.mock.calls[0]![0].actions).toContainEqual(expect.objectContaining({ key: 'Alt+N', valuePrefix: 'more:' }))
+      expect(h.prompt.mock.calls[1]![0].options?.map(option => option.value)).toEqual(['hit-2', 'hit-1'])
+    } finally { await h.ctx.fiber.dispose() }
+  })
 })

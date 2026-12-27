@@ -94,7 +94,7 @@ omdsh 把每段对话保存为持久化的本地日志，支持随时恢复、�
 | 路径 | 存放内容 |
 |---|---|
 | `sessions/` | 持久化会话日志（JSONL，可能压缩并带校验，请勿手工修改）。 |
-| `sessions-query.sqlite` | 会话全文搜索索引（删除后下次搜索自动重建）。 |
+| `cache/session-search.sqlite` | 会话全文三元组搜索索引（支持中文与任意子串检索，删除后下次搜索自动重建）。 |
 | `storages/` | 持久键值数据、工作区注册表与定时提醒记录。 |
 | `profiles/omdsh/` | 用户插件安装目录与持久化配置补丁 `cordis.patch.yml`。 |
 | `omdsh/drafts/` | 按会话保存的未发送草稿及图片字节。 |

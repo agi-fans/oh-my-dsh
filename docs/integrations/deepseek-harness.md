@@ -1,14 +1,14 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.34.2`，直接 DSH 依赖为 `0.4.0-alpha.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.34.2`，直接 DSH 依赖为 `0.4.0-rc.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
 | omdsh 根、CLI、TUI | `0.34.2`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.4.0-alpha.1`，锁文件中 215 个 DSH 包统一使用该版本 |
-| Cordis / Loader / Timer / Schemastery | `4.2.2-alpha.3` / `1.2.2-alpha.3`（Loader / Group / Include）/ `1.3.2-alpha.3` / `3.20.2-alpha.3`，Cosmokit 为 `1.10.2-alpha.3`，`node-addon-require-builtin` 为 `^0.1.10` |
+| 直接 DSH 运行时依赖 | npm `0.4.0-rc.1`，锁文件中 218 个 DSH 包统一使用该版本 |
+| Cordis / Loader / Timer / Schemastery | `4.3.0` / `1.3.0`（Loader / Group / Include）/ `1.4.0` / `3.21.0`，Cosmokit 为 `1.11.0`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
 | pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.11.0`（Pi runtime 同步使用 `@earendil-works/pi-coding-agent@1.11.0`） |
 
@@ -42,6 +42,8 @@
 
 2026-12-25 升级至 [`0.4.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.1)，锁文件中 215 个 DSH 包统一对齐该版本，同步升级 Cordis 预发布线（`4.2.2-alpha.3` / Loader·Group·Include `1.2.2-alpha.3` / Timer `1.3.2-alpha.3` / Schemastery `3.20.2-alpha.3` / Cosmokit `1.10.2-alpha.3`）与 `@earendil-works/pi-ai` / `@earendil-works/pi-coding-agent` `1.11.0`，并将只读参考子模块 `refs/deepseek-harness`（`e018ed8b99`）与 `refs/pi`（`f925ebc1f8`）推进至上游最新提交。产品组合随之移除上游已删除的 `@deepseek-ai/dsh-workflow`、`@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow` 与 `@deepseek-ai/dsh-tool-ralph`（同时依托 `@deepseek-ai/dsh-session` 内置的退役事件声明保留历史日志 `tool-workflow/*` 回放）；将实验性 SSH 执行环境包 `@deepseek-ai/dsh-tool-exec-host` 迁移到 `@deepseek-ai/dsh-exec-host-policy`（服务 `ctx.execHostPolicy`、行 id `exec-host-policy`、单主机 `setAllowedHosts` + `setCurrentHost` 切换并在失败时回滚，移除已退役的 `allowHostSwitch`）；新增挂载 `@deepseek-ai/dsh-auxiliary-model` 及其四个任务槽位（标题、Timeline、翻译、Auto review）、`@deepseek-ai/dsh-session-environment`（配合 v3 多目录工作区环境）以及 Standard / PTC / Creator 预设中的 `@deepseek-ai/dsh-progress-updates`；将全部 `ctx.on(..., true)` 监听器迁移为 `{ prepend: true }`；将 `/btw` 与 Session Tree 编辑分支的 seeded 创建迁移至 `ctx.sessionData.create()` + `ctx.agents.createFromData()`；并在后台任务完成通知中忽略 `attached: true` 的前台 shell 任务，避免同步命令误报后台完成通知。随后补齐 `0.4.0-alpha.1` 的核心终端体验适配：修正 CUA `blockSystemInput` 默认值反转（改为默认允许）并支持 `mouseMove` 相对移动标签；在 `/queue`（`Alt+Enter`）与 `/queue resume` 中接入 `agent.wake()` 恢复停止后暂停的排队消息；在 `/settings → Models → Auxiliary models` 提供共用与分任务辅助模型配置（含 `previewAutomatic` 预览与推理强度）；在 `/jobs` 列表、输出阅读器与完成通知中优先展示 `job.description`；接入 `@deepseek-ai/dsh-credentials-local/document-recovery` 在 `omdsh doctor`、交互启动与 `omdsh exec` 中输出分类 `.credentials.yaml` 故障路径与修复指引；在模型目录编辑器中开放 `off` 推理 wire 值编辑、为新增 DeepSeek 模型默认设置 `['text', 'image']` 并支持一键清理 `pi-ai 1.11.0` 已移除模型的过期 `modelOverrides`；在 `/context` 详情与 `/env status` 中展示 Workspace v3 多目录列表。
 
+2026-12-27 升级至 [`0.4.0-rc.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)，锁文件中 218 个 DSH 包统一对齐该版本，Cordis 套件升至稳定线 `4.3.0`（Loader / Group / Include `1.3.0`、Timer `1.4.0`、Schemastery `3.21.0`、Cosmokit `1.11.0`），只读参考子模块同步至 `refs/deepseek-harness`（`a27af8b272`、`dsh-v0.4.0-rc.1`）和 `refs/pi`（`295ba95efc`、含 `v1.12.0`）。组合随之对齐上游独立会话搜索服务：将 `session-query`（`@deepseek-ai/dsh-session-query-sqlite`）保持在 `path: ':memory:'` 与 `openAt: never`（继续提供精确读取、标题与谱系追踪而不开启多余 SQLite 句柄），新增挂载 `session-search`（`@deepseek-ai/dsh-session-search-sqlite`，`warmup: false`、缓存位于 home 下的 `cache/session-search.sqlite`），同时支撑 `/resume` 内容搜索（支持中文与任意子串匹配及 `Alt+N` 分页加载）和模型 `session_search` / `session_event_search` 工具；`/pr` 与 `/mr` 迁移至上游拆分后的 Forge 六域子服务（`forge:status`、`forge:actions`、`forge:code`、`forge:review`、`forge:viewer`）；全仓 `MessageSourceMap` 模块扩展统一迁至 `@deepseek-ai/dsh-llm/types`；`compaction-basic` 沿用上游新默认压缩线（90% 或剩余 32,768 token、不扣输出上限、到达压缩线直接生成摘要，不再先做工具结果裁剪）。
+
 ## 工作目录
 
 上游自 `0.2.3-alpha.2` 移除独立的 `working_directory` 工具（`dsh-tool-working-directory`），实时会话工作目录统一由 `dsh-working-directory` 的 anchored workspace root 能力（例如 `enter_worktree` / `exit_worktree`）维护，原始 `session.header.cwd` 保持不变。TUI 从 `workingDirectory` 服务读取当前值，文件浏览、diff、附件、补全、Skill 查询、新终端和底部路径跟随切换。恢复或 fork 时实时目录与写边界仅重放 `workspace-root/change`（旧版写入 `working-directory/change` 的 worktree 会话会回到原项目目录，含 `workspace-root/change` 的新日志会被旧版读取器拒绝）；历史工具卡的相对文件定位同时识别两种事件，保证点击旧会话工具卡仍指向当初执行时的目录。查看本地子代理时显示该子代理自己的当前目录。
@@ -68,12 +70,12 @@ Cordis 加载 `dsh-agent-preset` 发布产物中的 Skills 和权限门控管理
 
 - **DeepSeek 路由**：API-key provider 是 `dsh-llm-deepseek-api-key`；Profile 行 id 保持 `llm-deepseek`，以延续已有用户 patch。`dsh-llm-deepseek` 是 transport library，不能把历史 provider 包名直接恢复到挂载行。
 - **Preset**：产品自己的 preset 声明拥有 persona 和工具呈现配置。PTC 是运行时 preset 的真实配置，不由 TUI 根据名字伪装；TUI 只展示 Harness 投影。
-- **会话检索**：人类与模型侧检索都已提供。SQLite 索引按 `first-search` 延迟打开，持久路径为 home 下的 `sessions-query.sqlite`；JSONL 日志仍是事实来源。模型侧只读工具的跨会话访问要求 cwd 匹配。旧文档中的 `openAt: never`、内存索引或“模型检索未挂载”已失效。
+- **会话检索**：人类与模型侧检索均已提供。`session-query`（`@deepseek-ai/dsh-session-query-sqlite`）以 `openAt: never` 保持挂载，专责精确读取、标题与谱系追踪；全文检索由独立服务 `session-search`（`@deepseek-ai/dsh-session-search-sqlite`，`warmup: false`）承担，派生三元组索引持久化在 home 下的 `cache/session-search.sqlite`（支持中文与任意子串匹配，JSONL 日志仍是事实来源），同时支撑 `/resume` 与模型侧 cwd 隔离的 `session_search` / `session_event_search` 工具。
 - **LSP/MCP**：`apps/omdsh` 拥有配置到组合的适配。LSP 仅在配置服务器时挂载，不内置服务器或自动探测；MCP 同时支持 `dsh-mcp-manager` 实时 Profile 托管服务器（`/mcp` 与 `/settings → Plugins → Integrations → MCP servers`）和基于 `mcp.json` 的静态条目，提供工具与资源能力。配置方式见[语言服务器](../../apps/site/content/zh/language-servers.md)和 [Skills 与 MCP](../../apps/site/content/zh/skills-and-mcp.md)。
 - **Web Search 与反馈**：均已提供，实际开关及配置见[工具](../../apps/site/content/zh/tools.md)和[设置](../../apps/site/content/zh/settings.md)，不再重复维护为待挂载计划。逐条 Assistant 回复的评分曾由 `dsh-message-feedback` 与 TUI `/rate` 提供，因缺少读取或外发消费方而移除。上游 session 级 `/feedback` 因只有写入、没有读取或外发路径而未挂载。网页搜索与抓取默认走官方 DeepSeek Search/Fetch API（`deepseek-search-api`/`deepseek-fetch-api`），使用上游 `DEEPSEEK_API_KEY`；在 `deepseek-account` 会话中改由共享账户 token 鉴权。Messages 搜索与本地 HTTP 抓取保留为可切换 fallback。DeepSeek 账户路由（`deepseek-account` + `llm-deepseek-account`）既复用 DSH Web/Desktop 已建立的授权，也能从 `/login` 发起浏览器登录：主机挂载 `dsh-host-webserver`，仅监听 `127.0.0.1` 的随机端口并在尝试期间注册 `/oauth/callback`。
-- **Spill 与压缩**：单次工具 spill 会改变写入日志的结果，当前显式 `maxInlineTokens: 50000`；压缩前 pruner 则只裁剪模型上下文，完整结果仍在日志。组合顺序固定为 token meter → tool-result pruner → compaction，不能混淆两者对工具展开的影响。
-- **Workflow 与 Ralph**：上游 `0.4.0-alpha.1` 已移除 workflow 引擎、`workflow_run` 与 `ralph` 工具；omdsh 组合与可选开关同步移除这些行，仅保留历史会话日志中 `tool-workflow/*` 事件的只读回放与呈现；Plan 状态通过上游 `/plan` 命令管理。
-- **提醒**：`dsh-schedule` 挂在 storage-domain 之后，`dsh-tool-schedule` 作为全局工具行，minimal 的 allow 列表自然隐藏，子代理由工具自身拒绝。TUI 提供 `sessionController.resolveAgent`：活会话直接返回，冷会话按记录的 preset 与当前默认模型恢复并常驻，交付只追加 `followup` 并 flush，不激活或替换当前界面。`/schedule` 负责列表、分页交付记录、暂停、恢复、立即运行、改名/改指令与删除，定时修改仍由模型工具完成。真实定时器回归覆盖活会话投递与重启后的冷会话恢复投递。
+- **Spill 与压缩**：单次工具 spill 会改变写入日志的结果，当前显式 `maxInlineTokens: 50000`；`compaction-basic` 自 `0.4.0-rc.1` 起按 90% 或剩余 32,768 token（不扣输出上限）触发并直接生成摘要，`tool-result-pruner` 仅在上下文溢出恢复或摘要请求本身超限时裁剪模型可见上下文（完整结果仍在日志）。组合顺序固定为 token meter → tool-result pruner → compaction。
+- **Workflow 与 Ralph**：上游 `0.4.0-alpha.1` 已移除 workflow 引擎、`workflow_run` 与 `ralph` 工具；omdsh 组合与可选开关同步移除这些行，仅保留历史会话日志中 `tool-workflow/*` 事件的只读回放与呈现；Plan 状态通过上游 `/plan` 命令管理，历史已提交计划可通过 `/plans` 随时重读。
+- **提醒**：`dsh-schedule` 挂在 storage-domain 之后，`dsh-tool-schedule` 作为全局工具行，minimal 的 allow 列表自然隐藏，子代理由工具自身拒绝。TUI 提供 `sessionController.resolveAgent`：活会话直接返回，冷会话按记录的 preset 与当前默认模型恢复并常驻，交付只追加 `followup` 并 flush，不激活或替换当前界面。`/schedule` 支持新建提醒、修改触发规则（`after` / `every` / `daily` / `weekly` / `cron` / `at`）、列表、分页交付记录、暂停、恢复、立即运行、改名/改指令与删除。真实定时器回归覆盖活会话投递与重启后的冷会话恢复投递。
 
 ## 隔离子任务
 

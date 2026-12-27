@@ -94,7 +94,7 @@ All local data lives under `$OMDSH_HOME` (falling back to `$DSH_HOME`, then `~/.
 | Path | Contents |
 |---|---|
 | `sessions/` | Durable session logs (JSONL, possibly compressed with checksums—do not hand-edit). |
-| `sessions-query.sqlite` | Derived full-text search index (rebuilt automatically if deleted). |
+| `cache/session-search.sqlite` | Derived full-text trigram search index (supports substring and CJK search; rebuilt automatically if deleted). |
 | `storages/` | Persistent key-value data, workspace registry, and scheduled reminders. |
 | `profiles/omdsh/` | User plugin profile and persisted settings patch (`cordis.patch.yml`). |
 | `omdsh/drafts/` | Unsent drafts and draft image bytes per session. |

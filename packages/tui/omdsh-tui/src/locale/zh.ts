@@ -2125,4 +2125,5 @@ export const zh = {
   "forge: Convert to draft": "转为草稿",
   "forge: Close change request": "关闭变更请求",
   "forge: Reopen change request": "重新打开变更请求",
+  "forge: Review threads are unavailable on this host.": "此主机不支持查看评审讨论。",
 } as const

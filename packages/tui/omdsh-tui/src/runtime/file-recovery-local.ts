@@ -37,7 +37,7 @@ export interface RecoveryReceipt {
   entries: RecoveryReceiptEntry[]
 }
 declare module '@deepseek-ai/cordis' { interface Context { omdshFileRecovery: LocalFileRecovery } }
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap { 'omdsh-file-recovery': { kind: 'omdsh-file-recovery' } & ContextFormed }
 }
 
