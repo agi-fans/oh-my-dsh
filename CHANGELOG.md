@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-28
+
 ### Added
 
 - Added `/settings → Models → Auxiliary models` (`@deepseek-ai/dsh-auxiliary-model`) to configure the shared auxiliary model (with live `Automatic` resolution preview), shared reasoning effort, and per-task overrides for active background tasks such as session titles, Timeline reports, and Auto review.
@@ -13,7 +15,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Added classified `.credentials.yaml` failure diagnostics and recovery guidance (`CREDENTIALS_DOCUMENT_INVALID`) in `omdsh doctor`, interactive boot, and `omdsh exec`, reporting exact file paths and issues (syntax, version, entry, content, or unsafe POSIX permissions) without echoing secrets.
 - Surfaced Workspace v3 multi-directory environment folders (`ctx.workspaceRegistry.environments`) in `/context` details and `/env status`, and added `/env dirs` (`list`, `add <path>`, `remove <path>`, and interactive manager via `workspaceRegistry.environments.setResources`) to attach or remove additional local workspace directories even when remote SSH environments are disabled.
 - Added `/worktree` (`status`, `create [branch [from]]`, `enter <name>`, `exit`, `restore`, `cancel`, and an interactive menu with base-branch selection) over `ctx.worktrees` so Git worktrees can be created, entered, exited, restored, or cancelled directly from the terminal.
-- Expanded `/pr` and `/mr` with automatic Git remote/branch detection (`/pr discover` and pre-filled discovery prompts), confirmed Forge write actions (merge, auto-merge toggle, branch update, failed-check rerun, and ready/draft/close/reopen state changes), and review-thread replies and resolve/unresolve actions (`ctx.forge.writeReview`).
+- Expanded `/pr` and `/mr` with automatic Git remote/branch detection (`/pr discover` and pre-filled discovery prompts), confirmed Forge write actions (merge, auto-merge toggle, branch update, failed-check rerun, and ready/draft/close/reopen state changes), and review-thread replies and resolve/unresolve actions (`ctx.forge.review.write`).
 - Added reminder creation (`Create reminder…` via `ctx.schedule.create`) and timing-rule editing (`after`, `every`, `daily`, `weekly`, `cron`, `at` via `ctx.schedule.edit`) to `/schedule`.
 - Added Git comparison scopes (`branch`, `uncommitted`, `unstaged`, `staged`, switched with `C` or `/diff <scope>`) and explicit per-file/batch Git write actions (`S` stage, `U` unstage, `X` confirmed restore/delete, `Shift+S` stage all, `Shift+U` unstage all) to `/diff` and the shared file-comparison browser.
 - Added `/plans [latest|<number>]` to reopen plans submitted via `exit_plan_mode` (both direct calls and PTC dispatches) in the full Markdown document reader with approval/revision/dismissal status badges.
@@ -1326,7 +1328,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...v0.35.0
 [0.34.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.2
 [0.33.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.31.0...v0.32.0
