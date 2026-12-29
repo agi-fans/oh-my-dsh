@@ -20,6 +20,11 @@ import { createTheme } from '../packages/tui/omdsh-tui/src/chrome/theme.ts'
 import { documentLayout } from '../packages/tui/omdsh-tui/src/views/document-reader.ts'
 import { renderFileBrowser, type FileBrowserState } from '../packages/tui/omdsh-tui/src/views/file-browser.ts'
 import { rankProjectPaths } from '../packages/tui/omdsh-tui/src/session/project-file-search.ts'
+import {
+  BUILTIN_SLASH_COMMANDS,
+  buildSlashCommandCompletions,
+  type SlashCommand,
+} from '../packages/tui/omdsh-tui/src/views/autocomplete.ts'
 
 const RUNS = 7
 
@@ -399,5 +404,20 @@ benchmark('Animate 20 spinner ticks during reveal', () => {
     renderView(revealStreamingAssistant(richState, richUnits - 100), {
       width: 80, height: 40, model: 'deepseek-v4-pro', input: '', inputCursor: 0, colors: true, spinnerFrame: tick,
     })
+  }
+})
+
+const slashCatalog: readonly SlashCommand[] = [
+  ...BUILTIN_SLASH_COMMANDS,
+  ...Array.from({ length: 200 }, (_, i) => ({
+    name: `skill-workflow-${i}`,
+    aliases: [`sw${i}`],
+    description: `Run workflow ${i} for repository analysis and review`,
+  })),
+]
+const slashQueries = ['', 's', 'se', 'set', 'sett', 'rev', 'work', 'sw12', '模型', 'mo']
+benchmark('Complete 200 slash queries (206 cmds)', () => {
+  for (let i = 0; i < 200; i += 1) {
+    buildSlashCommandCompletions(slashCatalog, slashQueries[i % slashQueries.length]!, 'zh-CN')
   }
 })

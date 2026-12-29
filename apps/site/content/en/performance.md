@@ -26,23 +26,24 @@ When content grows huge, omdsh enforces clear guardrails to protect terminal res
 3. **Block and streaming caches:** Streaming appends reuse the stable transcript prefix before the trailing live unit, completed Markdown, tool cards, sticky prompt labels, and unchanged streaming Markdown blocks reuse cached layouts by width, and frozen scrollback rows skip re-sanitization and link scans across streaming appends, typing, animations, and scrolling.
 4. **Line-level differential output:** Each frame writes only changed visible rows, minimizing terminal work and SSH bandwidth.
 
-## 3. Measured benchmarks (2026-11-06)
+## 3. Measured benchmarks (2026-12-29)
 
-Measured locally on **Apple M5 Pro (48 GiB RAM, macOS, Node.js v24.18.0)**. Numbers isolate local TUI CPU work in milliseconds (excluding network, disk I/O, and terminal GPU painting):
+Measured locally on **Apple M5 Pro (48 GiB RAM, macOS, Node.js v24.22.3)**. Numbers isolate local TUI CPU work in milliseconds (excluding network, disk I/O, and terminal GPU painting):
 
-| Workload | Before p50 | After p50 | After p95 | Samples |
-|---|---:|---:|---:|---:|
-| Scroll 109,500-char Markdown preview (160×50) | 21.986 | **0.383** | 0.454 | 20 |
-| Pan 10,000-line source preview (45 visible rows) | 52.618 | **0.212** | 0.216 | 10 |
-| Replay 10,000 turns with lifecycle events | 453.203 | **2.567** | 5.651 | 7 |
-| Replay 20,000 turns with lifecycle events | 2074.193 | **8.442** | 8.699 | 7 |
-| 10,000-char rich streaming frame (80×50) | 3.123 | **1.903** | 2.171 | 15 |
-| 50,000-char rich streaming frame (80×50) | 16.095 | **9.017** | 11.167 | 15 |
-| 120,000-char rich streaming frame (80×50) | 40.064 | **21.973** | 23.522 | 15 |
+| Workload | p50 (ms) | p95 (ms) | Samples |
+|---|---:|---:|---:|
+| Scroll 119,700-char Markdown preview (160×50) | **0.155** | 0.249 | 20 |
+| Pan 10,000-line source preview (45 visible rows) | **0.303** | 0.395 | 10 |
+| Replay 10,000 turns with lifecycle events | **5.481** | 7.689 | 7 |
+| Replay 20,000 turns with lifecycle events | **7.101** | 7.142 | 7 |
+| 10,000-char rich streaming frame (80×50) | **0.199** | 0.290 | 15 |
+| 50,000-char rich streaming frame (80×50) | **0.317** | 0.549 | 15 |
+| 120,000-char rich streaming frame (80×50) | **0.515** | 0.547 | 15 |
+| Render 200 streaming 5,000-turn frames (160×50) | **114.479** | 121.938 | 7 |
+| Rank 50,000 project paths for `@query` | **7.692** | 7.858 | 7 |
+| Complete 200 slash queries (206 commands) | **33.995** | 35.368 | 7 |
 
-Real PTY interaction samples on the same machine (built binary, mock LLM): cold start to interactive footer **697.4 ms** median (~310 MiB RSS), keystroke response **1.08 ms**, opening `/help` **4.20 ms**, opening `/tools` **3.32 ms**, and ~0.02 s CPU over 5 idle seconds after a turn.
-
-A 2026-12-15 same-environment before/after check of the repository benchmark measured `Render 200 streaming 5,000-turn frames` dropping from roughly **720 ms** to **170 ms** (Node 24.22.3, macOS arm64) after trailing-prefix reuse and sticky-label caching.
+Real PTY interaction samples on the same machine (built binary, local mock LLM, 5 runs): cold start to interactive footer **1,118.3 ms** median (~366 MiB RSS), keystroke response **0.79 ms** median (p95 **1.15 ms**, 50 samples), opening `/tools` **4.54 ms**, opening `/help` **10.50 ms**, opening `/settings` **53.73 ms**, first-turn round-trip **78.83 ms**, and ~0.01 s CPU over 5 idle seconds after a turn.
 
 ## 4. Reproduce locally
 

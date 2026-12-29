@@ -69,7 +69,7 @@ omdsh completions fish
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 提供核心的 Agent 运行时、插件体系以及会话、模型、工具与权限管理；omdsh 将这些已发布的软件包组合为社区维护的终端应用，专注于终端内的阅读体验、键盘鼠标操作与渐进式信息展示。关于分层边界与设计取舍，请参阅[架构概览](https://omdsh.agi.fans/zh/docs/architecture/)。
 
-针对长会话、流式 Markdown 与大文件预览的专项优化让界面在大项目中保持顺滑（2026 年 11 月 6 日 Apple M5 Pro 本地 CPU 基准：10,000 回合会话回放 2.567 ms、109,500 字符 Markdown 预览滚动 0.383 ms、10,000 行源码预览平移 0.212 ms）。完整方法与实际保护上限见[性能与边界](https://omdsh.agi.fans/zh/docs/performance/)，也可以在本地运行 `pnpm benchmark:tui`。
+针对长会话、流式 Markdown 与大文件预览的专项优化让界面在大项目中保持顺滑（2026 年 12 月 29 日 Apple M5 Pro 本地 CPU 基准：10,000 回合会话回放 5.481 ms、120,000 字符富文本流式单帧 0.515 ms、119,700 字符 Markdown 预览滚动 0.155 ms、10,000 行源码预览平移 0.303 ms）。完整方法与实际保护上限见[性能与边界](https://omdsh.agi.fans/zh/docs/performance/)，也可以在本地运行 `pnpm benchmark:tui`。
 
 ## 本地开发
 

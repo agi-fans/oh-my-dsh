@@ -71,7 +71,7 @@ omdsh completions fish
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) provides the underlying agent runtime, plugin system, sessions, models, tools, and permissions. omdsh composes those published packages into a community terminal application focused on terminal readability, keyboard-and-mouse interaction, and progressive disclosure. See [Architecture](https://omdsh.agi.fans/docs/architecture/) for package boundaries and design details.
 
-Targeted optimizations for long session replay, streaming Markdown, and large file readers keep the terminal responsive on big repositories (November 6, 2026 Apple M5 Pro local CPU medians: 2.567 ms to replay 10,000 turns, 0.383 ms to scroll a 109,500-character Markdown preview, 0.212 ms to pan a 10,000-line source preview). See [Performance](https://omdsh.agi.fans/docs/performance/) for methodology and practical limits, or run `pnpm benchmark:tui` locally.
+Targeted optimizations for long session replay, streaming Markdown, and large file readers keep the terminal responsive on big repositories (December 29, 2026 Apple M5 Pro local CPU medians: 5.481 ms to replay 10,000 turns, 0.515 ms per 120,000-character rich streaming frame, 0.155 ms to scroll a 119,700-character Markdown preview, 0.303 ms to pan a 10,000-line source preview). See [Performance](https://omdsh.agi.fans/docs/performance/) for methodology and practical limits, or run `pnpm benchmark:tui` locally.
 
 ## Development
 
