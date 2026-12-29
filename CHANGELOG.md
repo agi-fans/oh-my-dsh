@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.35.2] - 2026-12-29
+
 ### Changed
 
 - Upgraded the pinned DeepSeek Harness cohort to `0.4.0-rc.2` (218 resolved DSH packages; Cordis `4.3.0`, Loader/Group/Include `1.3.0`, Timer `1.4.0`, Schemastery `3.21.0`, Cosmokit `1.11.0`, and `@earendil-works/pi-ai` `1.11.0` unchanged) and advanced the read-only `refs/deepseek-harness` (`dsh-v0.4.0-rc.2`) and `refs/pi` submodules; newly created POSIX text files from `write`, `apply_patch`, and `ctx.fs.writeText` now default to `0644` subject to the host `umask` instead of `0600`.
@@ -1347,7 +1349,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...HEAD
+[0.35.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...v0.35.2
 [0.35.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...v0.35.0
 [0.34.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.2
