@@ -515,8 +515,10 @@ describe('readable process details', () => {
 
     const fullLinks = renderView(state, { ...options, colors: true, compactLinks: false })
     const compactLinks = renderView(state, { ...options, colors: true, compactLinks: true })
-    expect(stripAnsi(compactLinks.lines.join('\n'))).toContain('example.com/…')
-    expect(stripAnsi(fullLinks.lines.join('\n'))).not.toContain('example.com/…')
+    expect(stripAnsi(fullLinks.lines.join('\n'))).toContain('https://example.com/')
+    expect(stripAnsi(compactLinks.lines.join('\n'))).toContain('See docs')
+    expect(stripAnsi(compactLinks.lines.join('\n'))).not.toContain('https://example.com/')
+    expect(compactLinks.lines.join('\n')).toContain('\x1b]8;;https://example.com/documentation/very/long/path/with/many/segments\x07')
 
     const aside: TranscriptState = { ...start(), blocks: [{ kind: 'aside', question: 'q', text: 'line1\nline2\nline3\nline4\nline5' }] }
     const defaultKey = renderView(aside, { ...options, turnDetailsKey: 'Ctrl+O' })

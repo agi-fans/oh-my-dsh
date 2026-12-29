@@ -275,6 +275,29 @@ function resolveLinkTarget(href: string, style?: MarkdownStyle): string | undefi
   return normalized
 }
 
+const DOMAIN_LIKE_LABEL_RE = /^(?:https?:\/\/|www\.|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:\/|$))/iu
+
+/** True when `plainLabel` already spells out `parsed` (ignoring scheme and trailing `/`). */
+function labelMatchesWebUrl(plainLabel: string, parsed: URL): boolean {
+  const trimmed = plainLabel.trim()
+  if (trimmed === '') return false
+  const strippedLabel = trimmed.replace(/^https?:\/\//iu, '').replace(/\/$/u, '').toLowerCase()
+  const hostPath = (parsed.host + parsed.pathname + parsed.search + parsed.hash).replace(/\/$/u, '').toLowerCase()
+  return strippedLabel === hostPath
+}
+
+/** True when a link label looks like a URL or domain pointing to a different host than `parsed`. */
+function labelSpoofsDifferentHost(plainLabel: string, parsed: URL): boolean {
+  const trimmed = plainLabel.trim()
+  if (!DOMAIN_LIKE_LABEL_RE.test(trimmed)) return false
+  const candidate = /^https?:\/\//iu.test(trimmed) ? trimmed : 'https://' + trimmed
+  try {
+    return new URL(candidate).host.toLowerCase() !== parsed.host.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 function paintLink(label: string, href: string, theme: Theme, style?: MarkdownStyle, resolved = resolveLinkTarget(href, style)): string {
   const normalized = href.startsWith('www.') ? 'https://' + href : href
   if (resolved === undefined) {
@@ -284,16 +307,22 @@ function paintLink(label: string, href: string, theme: Theme, style?: MarkdownSt
   }
   const styled = paintBase(theme, label, { ...style, color: ink(style, 'mdLink'), underline: true })
   const clickable = hyperlink(styled, resolved, theme)
-  if (stripAnsi(label) === href || stripAnsi(label) === normalized) return clickable
+  const plainLabel = stripAnsi(label)
+  if (plainLabel === href || plainLabel === normalized) return clickable
+  // Local file links already carry the exact target in the OSC 8 hyperlink;
+  // repeating the full filesystem path beside the label wastes terminal width.
+  if (theme.colors && resolved.toLowerCase().startsWith('file://') && plainLabel.trim() !== '') return clickable
   let address = href
-  if (theme.compactLinks && href.length > 48) {
-    try {
-      const parsed = new URL(resolved)
-      if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
+  try {
+    const parsed = new URL(resolved)
+    if ((parsed.protocol === 'https:' || parsed.protocol === 'http:') && parsed.username === '' && parsed.password === '') {
+      if (labelMatchesWebUrl(plainLabel, parsed)) return clickable
+      if (theme.compactLinks && plainLabel.trim() !== '') {
+        if (!labelSpoofsDifferentHost(plainLabel, parsed)) return clickable
         address = parsed.host + (parsed.pathname !== '/' || parsed.search !== '' || parsed.hash !== '' ? '/…' : '')
       }
-    } catch { /* Relative and non-URL targets keep their full address. */ }
-  }
+    }
+  } catch { /* Relative and non-URL targets keep their full address. */ }
   const url = hyperlink(paintBase(theme, '(' + address + ')', { ...style, color: ink(style, 'mdLinkUrl') }), resolved, theme)
   return clickable + ' ' + url
 }

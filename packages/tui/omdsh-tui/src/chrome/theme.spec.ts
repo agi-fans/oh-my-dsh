@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { BOX, colorDisabledByEnv, createTheme, DEEPSEEK_LOGO, detectColorDepth, gradientLogo, parseThemeName, SYMBOL, THEME_NAMES, type ThemeColor } from './theme.ts'
+import { BOX, colorDisabledByEnv, createTheme, DEEPSEEK_LOGO, detectColorDepth, gradientLogo, logoForCellAspect, parseThemeName, SYMBOL, THEME_NAMES, type ThemeColor } from './theme.ts'
 
 /** Every semantic color a view can address; mirrors the `ThemeColor` union. */
 const THEME_COLORS: readonly ThemeColor[] = [
   'accent', 'border', 'borderAccent', 'borderMuted', 'success', 'error', 'warning',
   'muted', 'dim', 'text', 'userMessageText', 'userMessageBg', 'toolPendingBg',
-  'toolSuccessBg', 'toolAltBg', 'toolErrorBg', 'asideBg', 'toolTitle', 'toolOutput', 'toolDiffAdded',
+  'toolSuccessBg', 'toolAltBg', 'toolErrorBg', 'asideBg', 'toolTitle', 'toolLabel', 'toolOutput', 'toolDiffAdded',
   'toolDiffRemoved', 'toolDiffContext', 'mdHeading', 'mdLink', 'mdLinkUrl', 'mdCode',
   'mdCodeBlock', 'mdCodeBlockBorder', 'mdKeyword', 'mdQuote', 'mdListBullet',
-  'thinkingText', 'customMessageLabel',
+  'thinkingLabel', 'thinkingText', 'customMessageLabel',
   'syntaxString', 'syntaxNumber', 'syntaxFunction', 'syntaxType',
 ]
 
@@ -48,7 +48,7 @@ describe('createTheme', () => {
 
   it('emits 24-bit SGR for hex colors', () => {
     const theme = createTheme(true, true)
-    expect(theme.getFgAnsi('accent')).toBe('\x1b[38;2;137;180;250m')
+    expect(theme.getFgAnsi('accent')).toBe('\x1b[38;2;108;182;255m')
     // Navigation and links share blue; syntax keeps a separate role.
     expect(theme.getFgAnsi('mdLink')).toBe(theme.getFgAnsi('accent'))
     expect(theme.underline('x')).toBe('\x1b[4mx\x1b[24m')
@@ -198,7 +198,7 @@ describe('createTheme', () => {
     const light = createTheme(true, true, 'light')
     expect(dark.name).toBe('dark')
     expect(light.name).toBe('light')
-    expect(light.getFgAnsi('accent')).toBe('\x1b[38;2;36;90;199m')
+    expect(light.getFgAnsi('accent')).toBe('\x1b[38;2;28;92;209m')
     expect(light.getFgAnsi('accent')).not.toBe(dark.getFgAnsi('accent'))
   })
 
@@ -221,12 +221,15 @@ describe('createTheme', () => {
     }
   })
 
-  it('keeps thinking text quieter than muted chrome', () => {
+  it('keeps thinking text quieter than muted chrome and distinct from tool labels', () => {
     const dark = createTheme(true, true, 'dark')
-    expect(dark.getFgAnsi('thinkingText')).toBe('\x1b[38;2;166;173;200m')
+    expect(dark.getFgAnsi('thinkingText')).toBe('\x1b[38;2;150;156;181m')
     expect(dark.getFgAnsi('thinkingText')).not.toBe(dark.getFgAnsi('text'))
     expect(dark.getFgAnsi('thinkingText')).not.toBe(dark.getFgAnsi('muted'))
     expect(dark.getFgAnsi('thinkingText')).not.toBe(dark.getFgAnsi('dim'))
+    expect(dark.getFgAnsi('toolLabel')).not.toBe(dark.getFgAnsi('thinkingLabel'))
+    expect(dark.getFgAnsi('toolLabel')).not.toBe(dark.getFgAnsi('muted'))
+    expect(dark.getFgAnsi('mdHeading')).not.toBe(dark.getFgAnsi('toolTitle'))
   })
 
   it('lets the terminal own body ink while keeping thinking explicitly muted', () => {
@@ -369,6 +372,21 @@ describe('chrome', () => {
     expect(lines.every((line) => line.length === 20)).toBe(true)
     expect(lines[1]).toContain('⣿')
     expect(lines[0]).not.toContain('\x1b[')
+  })
+
+  it('resamples the DeepSeek logo horizontally to preserve proportions across cell aspect ratios', () => {
+    expect(logoForCellAspect()).toBe(DEEPSEEK_LOGO)
+    expect(logoForCellAspect(2.3)).toBe(DEEPSEEK_LOGO)
+    const wideCells = logoForCellAspect(1.8)
+    expect(wideCells).toHaveLength(6)
+    expect(wideCells.every(line => Array.from(line).length === 16)).toBe(true)
+    expect(wideCells[0]?.trim()).not.toBe('')
+    const tallCells = logoForCellAspect(2.5)
+    expect(tallCells).toHaveLength(6)
+    expect(tallCells.every(line => Array.from(line).length === 22)).toBe(true)
+    expect(tallCells[0]?.trim()).not.toBe('')
+    expect(Array.from(logoForCellAspect(0.5)[0]!).length).toBe(12)
+    expect(Array.from(logoForCellAspect(6)[0]!).length).toBe(24)
   })
 })
 

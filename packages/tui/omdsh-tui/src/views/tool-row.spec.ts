@@ -76,6 +76,19 @@ describe('tool content', () => {
     expect(text(block)).not.toContain('private contents')
     expect(text(block, true)).toContain('private contents')
   })
+
+  it('uses distinct toolLabel ink and strips the active workspace prefix in collapsed tool rows', () => {
+    const theme = createTheme(true, true, 'dark')
+    const block = tool({
+      name: 'read',
+      args: JSON.stringify({ path: '/repo/work/packages/tui/src/box.ts' }),
+      presentation: { cwd: '/repo/work' },
+    })
+    const rows = blockLines(block, theme, 80, { processDisclosure: true })
+    expect(rows[0]).toContain(theme.fg('toolLabel', 'Read file'))
+    expect(stripAnsi(rows[0]!)).toContain('packages/tui/src/box.ts')
+    expect(stripAnsi(rows[0]!)).not.toContain('/repo/work/')
+  })
   it('uses a read presentation when arguments are absent', () => {
     expect(text(tool({ name: 'read', presentation: { result: { card: 'read', path: 'file.ts', lines: [], totalLines: 0 } } }))).toContain('read file.ts')
   })

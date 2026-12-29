@@ -80,6 +80,7 @@ export type ThemeColor =
   | 'toolErrorBg'
   | 'asideBg'
   | 'toolTitle'
+  | 'toolLabel'
   | 'toolOutput'
   | 'toolDiffAdded'
   | 'toolDiffRemoved'
@@ -102,6 +103,7 @@ export type ThemeColor =
   | 'mdHr'
   | 'mdListBullet'
   | 'shellMode'
+  | 'thinkingLabel'
   | 'thinkingText'
   | 'customMessageLabel'
 
@@ -109,41 +111,42 @@ export type ThemeColor =
 type Swatch = string | number
 
 /**
- * Adapted from Catppuccin Mocha/Latte (MIT; see the package LICENSE).
- * Blue identifies interaction. Neutral headings and readable secondary ink keep
- * prose calm; syntax colors are reserved for code. The terminal owns body ink.
+ * Adapted from Catppuccin Mocha/Latte (MIT; see the package LICENSE) with
+ * three deliberate visual layers: full terminal ink for conversation prose,
+ * calm ocean-teal verbs + receded muted subjects for tool rows, and muted
+ * amethyst + italic slate for thinking traces.
  */
 const DARK_PALETTE: Record<ThemeColor, Swatch> = {
-  accent: '#89b4fa', border: '#454e70', borderAccent: '#4d6bfe', borderMuted: '#45475a',
+  accent: '#6cb6ff', border: '#454e70', borderAccent: '#4d6bfe', borderMuted: '#45475a',
   success: '#a6e3a1', error: '#f38ba8', warning: '#f9e2af',
-  muted: '#bac2de', dim: '#9399b2', text: '',
-  userMessageText: '#cdd6f4', userMessageBg: '#20283f',
+  muted: '#9ba5bf', dim: '#7f87a0', text: '',
+  userMessageText: '#dce4fa', userMessageBg: '#20283f',
   toolPendingBg: '#313244', toolSuccessBg: '#293b35', toolAltBg: '#272938', toolErrorBg: '#462d39', asideBg: '#2b243b',
-  toolTitle: '#cdd6f4', toolOutput: '#bac2de',
-  toolDiffAdded: '#a6e3a1', toolDiffRemoved: '#f38ba8', toolDiffContext: '#bac2de',
-  mdHeading: '#cdd6f4', mdLink: '#89b4fa', mdLinkUrl: '#9399b2', mdCode: '#cba6f7',
+  toolTitle: '#cdd6f4', toolLabel: '#6ec8d8', toolOutput: '#9ba5bf',
+  toolDiffAdded: '#a6e3a1', toolDiffRemoved: '#f38ba8', toolDiffContext: '#9ba5bf',
+  mdHeading: '#8cc5ff', mdLink: '#6cb6ff', mdLinkUrl: '#7f87a0', mdCode: '#d0a8ff',
   mdCodeBlock: '#cdd6f4', mdCodeBlockBorder: '#585b70', mdKeyword: '#cba6f7',
   syntaxString: '#a6e3a1', syntaxNumber: '#fab387', syntaxFunction: '#89dceb', syntaxType: '#f9e2af',
-  syntaxComment: '#a6adc8', syntaxPunctuation: '#bac2de',
-  mdQuote: '#bac2de', mdQuoteBorder: '#585b70', mdHr: '#45475a', mdListBullet: '#9399b2',
-  shellMode: '#a6e3a1', thinkingText: '#a6adc8', customMessageLabel: '#cba6f7',
+  syntaxComment: '#969cb5', syntaxPunctuation: '#9ba5bf',
+  mdQuote: '#9ba5bf', mdQuoteBorder: '#585b70', mdHr: '#45475a', mdListBullet: '#7898c8',
+  shellMode: '#a6e3a1', thinkingLabel: '#b09ed8', thinkingText: '#969cb5', customMessageLabel: '#cba6f7',
 }
 
 /** Latte neutrals with darker semantic inks for small terminal text. */
 const LIGHT_PALETTE: Record<ThemeColor, Swatch> = {
-  accent: '#245ac7', border: '#a0adca', borderAccent: '#4d6bfe', borderMuted: '#9ca0b0',
+  accent: '#1c5cd1', border: '#a0adca', borderAccent: '#4d6bfe', borderMuted: '#9ca0b0',
   success: '#386b35', error: '#b52e4d', warning: '#805d16',
-  muted: '#5c5f77', dim: '#6c6f85', text: '',
+  muted: '#585c74', dim: '#6c7087', text: '',
   userMessageText: '#4c4f69', userMessageBg: '#e6ecfb',
   toolPendingBg: '#e6e9ef', toolSuccessBg: '#e0eadf', toolAltBg: '#eff1f5', toolErrorBg: '#f2e2e7', asideBg: '#efe9f7',
-  toolTitle: '#4c4f69', toolOutput: '#5c5f77',
-  toolDiffAdded: '#386b35', toolDiffRemoved: '#b52e4d', toolDiffContext: '#5c5f77',
-  mdHeading: '#4c4f69', mdLink: '#245ac7', mdLinkUrl: '#6c6f85', mdCode: '#783ab0',
-  mdCodeBlock: '#4c4f69', mdCodeBlockBorder: '#9ca0b0', mdKeyword: '#783ab0',
+  toolTitle: '#4c4f69', toolLabel: '#186778', toolOutput: '#585c74',
+  toolDiffAdded: '#386b35', toolDiffRemoved: '#b52e4d', toolDiffContext: '#585c74',
+  mdHeading: '#1d4fa8', mdLink: '#1c5cd1', mdLinkUrl: '#6c7087', mdCode: '#7638b0',
+  mdCodeBlock: '#4c4f69', mdCodeBlockBorder: '#9ca0b0', mdKeyword: '#7638b0',
   syntaxString: '#386b35', syntaxNumber: '#975020', syntaxFunction: '#216778', syntaxType: '#805d16',
-  syntaxComment: '#63677c', syntaxPunctuation: '#5c5f77',
-  mdQuote: '#5c5f77', mdQuoteBorder: '#9ca0b0', mdHr: '#9ca0b0', mdListBullet: '#6c6f85',
-  shellMode: '#386b35', thinkingText: '#63677c', customMessageLabel: '#783ab0',
+  syntaxComment: '#656980', syntaxPunctuation: '#585c74',
+  mdQuote: '#585c74', mdQuoteBorder: '#9ca0b0', mdHr: '#9ca0b0', mdListBullet: '#4e6ea0',
+  shellMode: '#386b35', thinkingLabel: '#6b52a3', thinkingText: '#656980', customMessageLabel: '#7638b0',
 }
 
 const PALETTES: Record<ThemeName, Record<ThemeColor, Swatch>> = {
@@ -184,11 +187,12 @@ const DARK_ANSI16: Record<ThemeColor, string> = {
   toolErrorBg: '30',
   asideBg: '30',
   toolTitle: '37',
+  toolLabel: '36',
   toolOutput: '37',
   toolDiffAdded: '32',
   toolDiffRemoved: '31',
   toolDiffContext: '90',
-  mdHeading: '37',
+  mdHeading: '94',
   mdLink: '94',
   mdLinkUrl: '90',
   mdCode: '90',
@@ -200,6 +204,7 @@ const DARK_ANSI16: Record<ThemeColor, string> = {
   mdHr: '90',
   mdListBullet: '90',
   shellMode: '92',
+  thinkingLabel: '35',
   thinkingText: '37',
   customMessageLabel: '35',
 }
@@ -231,11 +236,12 @@ const LIGHT_ANSI16: Record<ThemeColor, string> = {
   toolErrorBg: '37',
   asideBg: '37',
   toolTitle: '30',
+  toolLabel: '36',
   toolOutput: '30',
   toolDiffAdded: '30',
   toolDiffRemoved: '31',
   toolDiffContext: '90',
-  mdHeading: '30',
+  mdHeading: '34',
   mdLink: '34',
   mdLinkUrl: '90',
   mdCode: '30',
@@ -247,6 +253,7 @@ const LIGHT_ANSI16: Record<ThemeColor, string> = {
   mdHr: '90',
   mdListBullet: '90',
   shellMode: '32',
+  thinkingLabel: '35',
   thinkingText: '90',
   customMessageLabel: '35',
 }
@@ -983,6 +990,94 @@ export const DEEPSEEK_LOGO = [
   ' ⠙⠻⢿⣶⣦⣼⣿⣷⣦⣭⣿⠿⣿⣷⠦    ',
   '     ⠉⠉⠉⠉⠉⠁         ',
 ] as const
+
+const BRAILLE_BITS: ReadonlyArray<readonly [number, number, number]> = [
+  [0x01, 0, 0],
+  [0x02, 0, 1],
+  [0x04, 0, 2],
+  [0x08, 1, 0],
+  [0x10, 1, 1],
+  [0x20, 1, 2],
+  [0x40, 0, 3],
+  [0x80, 1, 3],
+]
+
+/** Cell height/width ratio where the canonical 20×6 Braille whale matches its reference proportions. */
+const REFERENCE_CELL_ASPECT = 2.3
+const LOGO_MIN_COLS = 12
+const LOGO_MAX_COLS = 24
+const LOGO_DEFAULT_COLS = 20
+
+let decodedLogoGrid: Uint8Array[] | undefined
+const resampledLogoCache = new Map<number, readonly string[]>()
+
+function logoGrid(): readonly Uint8Array[] {
+  if (decodedLogoGrid !== undefined) return decodedLogoGrid
+  const rows = DEEPSEEK_LOGO.length * 4
+  const cols = LOGO_DEFAULT_COLS * 2
+  const grid = Array.from({ length: rows }, () => new Uint8Array(cols))
+  DEEPSEEK_LOGO.forEach((line, row) => {
+    Array.from(line).forEach((ch, col) => {
+      const code = ch.codePointAt(0) ?? 0
+      if (code < 0x2800 || code > 0x28ff) return
+      const mask = code - 0x2800
+      for (const [bit, dx, dy] of BRAILLE_BITS) {
+        if ((mask & bit) !== 0) grid[row * 4 + dy]![col * 2 + dx] = 1
+      }
+    })
+  })
+  decodedLogoGrid = grid
+  return grid
+}
+
+/**
+ * Resample the 6-row DeepSeek Braille mark horizontally for a terminal's reported
+ * cell height/width ratio so the whale keeps consistent proportions across fonts
+ * and line heights. Falls back to {@link DEEPSEEK_LOGO} when unreported.
+ */
+export function logoForCellAspect(cellAspect?: number): readonly string[] {
+  if (cellAspect === undefined || !Number.isFinite(cellAspect) || cellAspect <= 0) return DEEPSEEK_LOGO
+  const clamped = Math.max(1.2, Math.min(3.2, cellAspect))
+  const targetCols = Math.max(
+    LOGO_MIN_COLS,
+    Math.min(LOGO_MAX_COLS, Math.round(LOGO_DEFAULT_COLS * (clamped / REFERENCE_CELL_ASPECT))),
+  )
+  if (targetCols === LOGO_DEFAULT_COLS) return DEEPSEEK_LOGO
+  const cached = resampledLogoCache.get(targetCols)
+  if (cached !== undefined) return cached
+  const grid = logoGrid()
+  const srcW = LOGO_DEFAULT_COLS * 2
+  const dstW = targetCols * 2
+  const lines: string[] = []
+  for (let r = 0; r < DEEPSEEK_LOGO.length; r += 1) {
+    let row = ''
+    for (let c = 0; c < targetCols; c += 1) {
+      let mask = 0
+      for (const [bit, dx, dy] of BRAILLE_BITS) {
+        const x = c * 2 + dx
+        const y = r * 4 + dy
+        const sx0 = (x / dstW) * srcW
+        const sx1 = ((x + 1) / dstW) * srcW
+        let hit = 0
+        let total = 0
+        for (let sx = Math.floor(sx0); sx < Math.ceil(sx1); sx += 1) {
+          const overlap = Math.min(sx + 1, sx1) - Math.max(sx, sx0)
+          if (overlap > 0 && sx >= 0 && sx < srcW) {
+            hit += grid[y]![sx]! * overlap
+            total += overlap
+          }
+        }
+        // Keep the top-row silhouette dots intact when narrowing columns.
+        const threshold = r === 0 ? 0.30 : 0.45
+        if (total > 0 && hit / total >= threshold) mask |= bit
+      }
+      row += mask === 0 ? ' ' : String.fromCodePoint(0x2800 + mask)
+    }
+    lines.push(row)
+  }
+  resampledLogoCache.set(targetCols, lines)
+  return lines
+}
 
 const GRADIENT_STOPS: ReadonlyArray<readonly [number, number, number]> = [
   [47, 73, 224],

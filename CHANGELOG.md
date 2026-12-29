@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
+- Probed terminal cell pixel aspect ratios (`CSI 16 t`) during the startup capability check and resampled the 6-row DeepSeek Braille header mark horizontally to match the actual cell proportions, preventing the whale from looking stretched or flattened across different terminals, fonts, and line heights.
+- Refined the Dark and Light TUI palettes and process-row styling to separate conversation prose, bold sky-blue Markdown headings, ocean-teal tool verbs, and muted amethyst italic Thinking rows; stripped redundant workspace prefixes in collapsed file-tool rows, omitted trailing raw filesystem paths beside clickable local `file://` Markdown links, deduplicated web link labels that match their URL, and hid redundant web URL suffixes in OSC 8 terminals while preserving host disclosure when a domain-like label points to a different host.
 - Made the loading animation smoother in full motion mode, unified the spinner and streaming reveal timers into one paced frame clock, reused unchanged streaming reveal projections, and moved running-tool spinner animation out of the transcript body cache so animation ticks no longer re-render streaming Markdown or tool output.
 - Sped up search and result navigation in long sessions, large tool outputs, Trajectory record navigation, horizontal panning in the document reader, and `@` project file search across large repositories.
 - Incrementalized streaming Markdown prefix lexing, streaming code-block highlighting, streaming table lexing and row painting, and long-session transcript framing, cached welcome header and keybinding hints, and loaded Prism grammars and Mermaid rendering on demand.

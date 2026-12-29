@@ -4,7 +4,7 @@
  * @module @agi-fans/dsh-tui
  */
 
-import { BOX, DEEPSEEK_LOGO, gradientLogo, paintSurface, type Theme, type ThemeColor } from './theme.ts'
+import { BOX, gradientLogo, logoForCellAspect, paintSurface, type Theme, type ThemeColor } from './theme.ts'
 import { expandTabs, padToWidth, padding, truncateToWidth, visibleWidth, wrapIndexed, wrapTextStable, cursorOnWrapped, type IndexedLine } from './width.ts'
 
 /** Visual state that drives border + fill color. */
@@ -99,6 +99,8 @@ export interface WelcomeOptions {
   reasoningEffort?: string
   version: string
   appName: string
+  /** Reported terminal cell height/width ratio (from CSI 16 t), when known. */
+  cellAspect?: number
 }
 
 /** Gap between the mark and the wordmark beside it. */
@@ -111,7 +113,9 @@ const WELCOME_CACHE_MAX = 8
 export function renderWelcome(options: WelcomeOptions, theme: Theme): string[] {
   const width = Math.max(0, options.width)
   if (width < 8) return []
-  const key = `${width}\0${options.appName}\0${options.version}\0${theme.key}`
+  const logoLines = logoForCellAspect(options.cellAspect)
+  const logoWidth = Math.max(0, ...logoLines.map((line) => visibleWidth(line)))
+  const key = `${width}\0${options.appName}\0${options.version}\0${logoWidth}\0${theme.key}`
   const cached = welcomeCache.get(key)
   if (cached !== undefined) {
     welcomeCache.delete(key)
@@ -130,8 +134,7 @@ export function renderWelcome(options: WelcomeOptions, theme: Theme): string[] {
   // — the transcript, the composer, the footer — is inset or spaced.
   const margin = width > 24 ? 1 : 0
   const room = width - margin
-  const logo = gradientLogo(theme, DEEPSEEK_LOGO)
-  const logoWidth = Math.max(0, ...DEEPSEEK_LOGO.map((line) => visibleWidth(line)))
+  const logo = gradientLogo(theme, logoLines)
   const name = theme.bold(theme.fg('text', options.appName))
   const version = theme.fg('dim', `v${options.version}`)
   // Name and slogan as one bloc. The version rides with the name rather than on

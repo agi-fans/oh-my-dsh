@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { COLOR_QUERY } from '../chrome/terminal-colors.ts'
 import type { KeyEvent } from '../input/keys.ts'
-import { CAPABILITY_QUERY, TerminalSession, type TerminalSessionHost } from './terminal-session.ts'
+import { CAPABILITY_QUERY, CELL_SIZE_QUERY, TerminalSession, type TerminalSessionHost } from './terminal-session.ts'
 
 interface FakeHost {
   host: TerminalSessionHost
@@ -47,6 +47,7 @@ describe('TerminalSession', () => {
     session.start()
     expect(state.writes).toHaveLength(1)
     expect(state.writes[0]).toBe(CAPABILITY_QUERY)
+    expect(CAPABILITY_QUERY).toContain(CELL_SIZE_QUERY)
     expect(CAPABILITY_QUERY).toContain('\x1b[?2031$p\x1b[?2027$p\x1b[c')
     expect(CAPABILITY_QUERY.startsWith('\x1b[?u')).toBe(true)
     expect(CAPABILITY_QUERY.endsWith('\x1b[c')).toBe(true)
@@ -199,6 +200,17 @@ describe('TerminalSession', () => {
     expect(session.handle({ type: 'key', id: 'ctrl+a' })).toBe(false)
     expect(session.handle({ type: 'text', value: 'x' })).toBe(false)
     expect(session.handle({ type: 'color-reply', reply: { target: 'foreground' } })).toBe(true)
+  })
+
+  it('records CSI 16 t cell pixel dimensions before probe settlement', () => {
+    const state = fakeHost()
+    const session = new TerminalSession(state.host)
+    session.start()
+    expect(session.cellSize).toBeUndefined()
+    expect(session.handle({ type: 'cell-size', width: 10, height: 18 })).toBe(true)
+    expect(session.cellSize).toEqual({ width: 10, height: 18 })
+    session.handle(DA1)
+    expect(state.probeSettled).toBe(1)
   })
 
   it('dispose clears timers and gives every mode back', () => {

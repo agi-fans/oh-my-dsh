@@ -2972,6 +2972,7 @@ export class LocalTui implements TuiService {
         renderCache: this.#transcriptCache,
         ...(this.#imageProtocol === undefined ? {} : { imageProtocol: this.#imageProtocol }),
         imageCellSize: this.#imageCellSize,
+        ...(this.#session.cellSize === undefined ? {} : { cellAspect: this.#session.cellSize.height / this.#session.cellSize.width }),
         mathMode: this.#mathMode,
         mermaidMode: this.#mermaidMode,
         hideThinking: true,
@@ -4093,7 +4094,10 @@ export class LocalTui implements TuiService {
     const confirmsExit = event.type === 'key' && this.#exitArmedUntil !== 0 && Date.now() < this.#exitArmedUntil
     if (event.type === 'key' || event.type === 'text') this.#clearTransientStatus()
     if (event.type === 'cell-size') {
-      this.#imageCellSize = { width: event.width, height: event.height }
+      this.#session.handle(event)
+      if (event.width > 0 && event.height > 0) {
+        this.#imageCellSize = { width: event.width, height: event.height }
+      }
       if (this.#prompt?.request.documentImage !== undefined) this.#render()
       return
     }

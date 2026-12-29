@@ -121,6 +121,8 @@ export interface ViewOptions {
   canContinue?: boolean
   /** Whether to emit color SGR sequences. */
   colors: boolean
+  /** Reported terminal cell height/width ratio (from CSI 16 t), when known. */
+  cellAspect?: number
   /** Working directory shown in the footer. */
   pwd?: string
   /** Optional Markdown link resolver for local file paths. */
@@ -305,6 +307,17 @@ const PROCESS_WIDTH = 80
 
 function processRoom(width: number, head: string): number {
   return Math.max(1, Math.min(PROCESS_WIDTH, width - 2) - visibleWidth(head))
+}
+
+/** Strip a matching workspace root prefix so tool rows stay compact and scannable. */
+function stripWorkspacePrefix(path: string, cwd?: string): string {
+  if (cwd === undefined || cwd === '') return path
+  const normalizedCwd = cwd.replace(/[/\\]+$/u, '')
+  if (normalizedCwd === '') return path
+  if (path.startsWith(normalizedCwd + '/') || path.startsWith(normalizedCwd + '\\')) {
+    return path.slice(normalizedCwd.length + 1)
+  }
+  return path
 }
 
 /** Shorten directories before sacrificing the filename. Both separators occur in replayed sessions. */
@@ -581,7 +594,8 @@ function toolRowLine(
   // two that remain are the states a reader has to act on: motion while the
   // call is in flight, and the error mark.
   const mark = block.status === 'ok' ? '' : toolStatusMark(block.status, theme, spinnerFrame) + ' '
-  const head = '  ' + nest + (open ? SYMBOL.unfolded : SYMBOL.folded) + ' ' + mark
+  const chevron = theme.fg('dim', open ? SYMBOL.unfolded : SYMBOL.folded)
+  const head = '  ' + nest + chevron + ' ' + mark
   const room = processRoom(width, head)
   const label = theme.text(processLabel(block.name))
   const subject = toolRowSubject(block, presentation, label)
@@ -618,16 +632,20 @@ function toolRowLine(
   const detailRoom = descriptionLed ? afterFact : afterFact - labelRoom - ROW_JOIN.length
   const labelText = descriptionLed ? '' : truncateToWidth(label, Math.max(1, labelRoom))
   const pathSubject = ['read', 'write', 'edit'].includes(block.name)
-  const detailText = subject === '' || detailRoom < (descriptionLed ? 1 : 8) ? ''
-    : pathSubject ? shortPath(subject, detailRoom) : truncateToWidth(subject, detailRoom)
+  const displaySubject = pathSubject ? stripWorkspacePrefix(subject, block.presentation?.cwd) : subject
+  const detailText = displaySubject === '' || detailRoom < (descriptionLed ? 1 : 8) ? ''
+    : pathSubject ? shortPath(displaySubject, detailRoom) : truncateToWidth(displaySubject, detailRoom)
   const tailText = fact === '' || factRoom === 0 ? '' : truncateToWidth(fact, factRoom)
-  const text = labelText + (detailText === '' ? '' : (descriptionLed ? '' : ROW_JOIN) + detailText) + (tailText === '' ? '' : ROW_JOIN)
+  const styledLabel = labelText === '' ? '' : theme.fg('toolLabel', labelText)
+  const joiner = theme.fg('dim', ROW_JOIN)
+  const styledDetail = detailText === '' ? '' : (descriptionLed ? '' : joiner) + theme.fg('muted', detailText)
+  const styledTailJoin = tailText === '' ? '' : joiner
   // A failure is the one line in a run that has to stay findable while scrolling
   // past, so its fact carries the error colour rather than the row's dim.
   const tail = tailText === '' ? '' : block.status === 'error' || (ptcFact && ptcSummary.hasError) ? theme.fg('error', tailText)
     : presentation.diffStats === undefined ? theme.dim(tailText)
       : truncateToWidth(paintDiffStats(presentation.diffStats.added, presentation.diffStats.removed, theme), factRoom)
-  return [padToWidth(truncateToWidth(head + theme.fg('muted', text) + tail, Math.max(1, width - 2)), width)]
+  return [padToWidth(truncateToWidth(head + styledLabel + styledDetail + styledTailJoin + tail, Math.max(1, width - 2)), width)]
 }
 
 /** Separator between a process subject and its outcome. */
@@ -858,10 +876,14 @@ function reasoningPreview(block: Extract<Block, { kind: 'assistant' }>): string 
 
 function reasoningSummaryRow(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number): string {
   const paddingX = width > ASSISTANT_PADDING_X * 2 ? ASSISTANT_PADDING_X : 0
+  const maxWidth = Math.max(1, width - paddingX * 2)
   const preview = reasoningPreview(block)
-  const label = `${SYMBOL.folded} ${theme.text('Thinking')}${preview === '' ? '' : ROW_JOIN + preview}`
-  return assistantContentLines([theme.fg('dim', truncateToWidth(label, Math.max(1, width - paddingX * 2)))], width, paddingX)[0]
-    ?? ''
+  const heading = theme.text('Thinking')
+  const styledHead = theme.fg('dim', SYMBOL.folded) + ' ' + theme.italic(theme.fg('thinkingLabel', heading))
+  const styled = preview === ''
+    ? styledHead
+    : styledHead + theme.fg('dim', ROW_JOIN) + theme.italic(theme.fg('thinkingText', preview))
+  return assistantContentLines([truncateToWidth(styled, maxWidth)], width, paddingX)[0] ?? ''
 }
 
 // The header animates independently. A payload is immutable until a new tool
@@ -885,7 +907,8 @@ function toolDisclosureLines(block: Extract<Block, { kind: 'tool' }>, theme: The
 function reasoningDisclosureLines(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number, open: boolean, mathMode: import('../chrome/math.ts').MathMode = 'auto'): string[] {
   if (!open) return [reasoningSummaryRow(block, theme, width)]
   const indent = width > 8 ? 2 : 0
-  return [padToWidth(truncateToWidth(`  ${SYMBOL.unfolded} ${theme.text('Thinking')}`, Math.max(1, width - 2)), width),
+  const header = `  ${theme.fg('dim', SYMBOL.unfolded)} ${theme.italic(theme.fg('thinkingLabel', theme.text('Thinking')))}`
+  return [padToWidth(truncateToWidth(header, Math.max(1, width - 2)), width),
     ...openReasoningLines(block, theme, width - indent, mathMode).map(line => ' '.repeat(indent) + line)]
 }
 
@@ -1100,7 +1123,7 @@ function processGroupHeader(group: ProcessGroup, theme: Theme, width: number, el
   const label = elapsed === undefined ? theme.text('Worked') : theme.text('Worked for {elapsed}', { elapsed })
   const failure = group.failures === 0 ? '' : theme.fg('error', ' · ' + theme.text('{count} failed', { count: group.failures }))
   const labelRoom = Math.max(1, width - 6 - visibleWidth(failure))
-  const summary = `  ${SYMBOL.folded} ${theme.fg('dim', truncateToWidth(label, labelRoom))}${failure}`
+  const summary = `  ${theme.fg('dim', SYMBOL.folded)} ${theme.fg('muted', truncateToWidth(label, labelRoom))}${failure}`
   const hint = ' · ' + theme.text('{key} to expand', { key: expandKey })
   const suffix = expandKey !== 'Disabled' && visibleWidth(summary) + visibleWidth(hint) <= width - 2
     ? theme.fg('dim', hint) : ''
@@ -3363,6 +3386,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     width,
     version,
     appName: options.displayName ?? appName,
+    ...(options.cellAspect === undefined ? {} : { cellAspect: options.cellAspect }),
   }, theme)
 
   const transcript = renderTranscriptBody(state, options, theme)

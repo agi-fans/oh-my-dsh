@@ -508,11 +508,21 @@ describe('compact links', () => {
   const href = 'https://example.com/documentation/very/long/path?view=reference&section=authentication'
   const compact = createTheme(true, true, 'dark', undefined, 'en', true)
 
-  it('retains the full hyperlink target while showing the label and destination host', () => {
+  it('retains the full hyperlink target while hiding redundant URLs and guarding spoofed hosts', () => {
     const output = renderInline(`[**docs**](${href})`, compact)
-    expect(stripAnsi(output)).toBe('docs (example.com/…)')
+    expect(stripAnsi(output)).toBe('docs')
     expect(output).toContain(`\x1b]8;;${href}\x07`)
     expect(compact.key).not.toBe(color.key)
+
+    // Labels that already spell out the URL omit the duplicate suffix even without compactLinks.
+    const sameHost = renderInline('[omdsh.agi.fans](https://omdsh.agi.fans/)', color)
+    expect(stripAnsi(sameHost)).toBe('omdsh.agi.fans')
+    expect(sameHost).toContain('\x1b]8;;https://omdsh.agi.fans/\x07')
+
+    // A domain-like label pointing at a different host always reveals the real host.
+    const spoofed = renderInline('[github.com](https://evil.example/login)', compact)
+    expect(stripAnsi(spoofed)).toBe('github.com (evil.example/…)')
+    expect(spoofed).toContain('\x1b]8;;https://evil.example/login\x07')
   })
 
   it('retains visible addresses for unknown terminals, no-color, bare URLs, and non-web targets', () => {
@@ -646,7 +656,16 @@ describe('streaming markdown prefix reuse', () => {
 
     const existing = renderInline('[app](src/app.ts#L12)', color, { resolveLink, linkScope: '/repo' })
     expect(existing).toContain('\x1b]8;;file:///repo/src/app.ts#L12\x07')
-    expect(stripAnsi(existing)).toBe('app (src/app.ts#L12)')
+    // Clickable local file links embed the target in OSC 8 and omit the redundant path suffix.
+    expect(stripAnsi(existing)).toBe('app')
+
+    const absolute = renderInline('[code-highlight.ts:232-234](file:///Users/dy/Workspace/repo/src/code-highlight.ts#L232-L234)', color)
+    expect(absolute).toContain('\x1b]8;;file:///Users/dy/Workspace/repo/src/code-highlight.ts#L232-L234\x07')
+    expect(stripAnsi(absolute)).toBe('code-highlight.ts:232-234')
+
+    // Plain (no-color) output cannot carry OSC 8 hyperlinks and retains the target path.
+    const plainLink = renderInline('[app](src/app.ts#L12)', createTheme(false), { resolveLink, linkScope: '/repo' })
+    expect(plainLink).toBe('app (src/app.ts#L12)')
 
     const missing = renderInline('[missing](src/missing.ts)', color, { resolveLink, linkScope: '/repo' })
     expect(missing).not.toContain('\x1b]8;;')

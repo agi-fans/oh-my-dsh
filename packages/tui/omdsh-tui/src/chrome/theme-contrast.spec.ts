@@ -24,8 +24,8 @@ function contrast(fg: string, bg: string): number {
 
 // Fixed surfaces must stay readable independently of the host's default ink.
 const CARD_BACKGROUNDS: readonly ThemeColor[] = ['toolPendingBg', 'toolSuccessBg', 'toolAltBg', 'toolErrorBg', 'asideBg']
-const CARD_INK: readonly ThemeColor[] = ['toolTitle', 'toolOutput', 'toolDiffContext', 'toolDiffAdded', 'toolDiffRemoved', 'error', 'muted']
-const CODE_INK: readonly ThemeColor[] = ['mdCode', 'mdCodeBlock', 'mdKeyword', 'syntaxString', 'syntaxNumber', 'syntaxFunction', 'syntaxType', 'syntaxComment', 'syntaxPunctuation', 'mdQuote', 'thinkingText', 'mdLink']
+const CARD_INK: readonly ThemeColor[] = ['toolTitle', 'toolLabel', 'toolOutput', 'toolDiffContext', 'toolDiffAdded', 'toolDiffRemoved', 'error', 'muted']
+const CODE_INK: readonly ThemeColor[] = ['mdHeading', 'mdCode', 'mdCodeBlock', 'mdKeyword', 'syntaxString', 'syntaxNumber', 'syntaxFunction', 'syntaxType', 'syntaxComment', 'syntaxPunctuation', 'mdQuote', 'thinkingLabel', 'thinkingText', 'mdLink']
 
 describe('paired surface styles', () => {
   const theme = createTheme(true, true)

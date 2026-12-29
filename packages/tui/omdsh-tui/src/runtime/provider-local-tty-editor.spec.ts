@@ -524,12 +524,12 @@ describe('LocalTui (tty)', () => {
       void tui.readline()
       press(term, '/settings\r\t')
       press(term, '\x1b[B')
-      // Dark accent is brand blue #7c93ff; a colorless session emits no SGR at all.
-      expect(term.captured).not.toContain('\x1b[38;2;137;180;250m')
+      // Dark accent is DeepSeek sky-blue #6cb6ff; a colorless session emits no SGR at all.
+      expect(term.captured).not.toContain('\x1b[38;2;108;182;255m')
 
       // Row 1 is `Colors`; toggling it applies immediately, without a restart.
       press(term, '\r')
-      expect(term.captured).toContain('\x1b[38;2;137;180;250m')
+      expect(term.captured).toContain('\x1b[38;2;108;182;255m')
       expect(term.captured).not.toContain('\x1b[33m')
       tui.dispose()
     } finally {

@@ -15,12 +15,15 @@ import type { KeyEvent } from '../input/keys.ts'
 import { KITTY_KEYBOARD, TerminalModes, type TerminalMode } from './terminal-modes.ts'
 import { KEYBOARD_PROTOCOL_QUERY, negotiateKeyboard, type KeyboardProtocol } from './terminal-probe.ts'
 
+/** Ask for the pixel dimensions of one terminal cell (CSI 16 t). */
+export const CELL_SIZE_QUERY = '\x1b[16t'
+
 /**
  * The one startup probe. The device-attributes request MUST stay last:
  * terminals answer in order, so its reply marks the end of every reply the
  * earlier queries produced.
  */
-export const CAPABILITY_QUERY = KEYBOARD_PROTOCOL_QUERY + COLOR_QUERY + COLOR_SCHEME_QUERY + '\x1b[?2031$p' + '\x1b[?2027$p' + '\x1b[c'
+export const CAPABILITY_QUERY = KEYBOARD_PROTOCOL_QUERY + COLOR_QUERY + COLOR_SCHEME_QUERY + CELL_SIZE_QUERY + '\x1b[?2031$p' + '\x1b[?2027$p' + '\x1b[c'
 
 /** DEC mode 2031 enable/disable, armed only after DECRQM reports support. */
 const COLOR_SCHEME_NOTIFY: TerminalMode = { enable: '\x1b[?2031h', disable: '\x1b[?2031l' }
@@ -51,6 +54,7 @@ export class TerminalSession {
   readonly #probeTimeoutMs: number
   readonly #modes: TerminalModes
   #colors: TerminalColors = {}
+  #cellSize: { readonly width: number; readonly height: number } | undefined
   #keyboardProtocol: KeyboardProtocol | undefined
   #graphemeClusterMode = false
   #querySent = false
@@ -68,6 +72,7 @@ export class TerminalSession {
   }
 
   get colors(): TerminalColors { return this.#colors }
+  get cellSize(): { readonly width: number; readonly height: number } | undefined { return this.#cellSize }
   get keyboardProtocol(): KeyboardProtocol | undefined { return this.#keyboardProtocol }
   get graphemeClusterMode(): boolean { return this.#graphemeClusterMode }
   get settled(): boolean { return this.#settled }
@@ -101,6 +106,12 @@ export class TerminalSession {
    */
   handle(event: KeyEvent): boolean {
     if (this.#disposed) return false
+    if (event.type === 'cell-size') {
+      if (event.width > 0 && event.height > 0) {
+        this.#cellSize = { width: event.width, height: event.height }
+      }
+      return true
+    }
     if (event.type === 'color-reply') {
       this.#colors = mergeColorReply(this.#colors, event.reply)
       this.#colorsDirty()

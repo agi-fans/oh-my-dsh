@@ -48,6 +48,7 @@ describe('hyperlink support', () => {
     expect(supportsHyperlinks({})).toBe(false)
     expect(supportsHyperlinks({ TERM_PROGRAM: 'Apple_Terminal' })).toBe(false)
     expect(supportsHyperlinks({ TERM_PROGRAM: 'Kaku' })).toBe(true)
+    expect(supportsHyperlinks({ HERDR_ENV: '1' })).toBe(true)
     expect(supportsHyperlinks({ WT_SESSION: 'session' })).toBe(true)
     expect(supportsHyperlinks({ TERM_PROGRAM: 'WezTerm', TMUX: '/tmp/socket' })).toBe(false)
     expect(supportsHyperlinks({ TERM_PROGRAM: 'WezTerm', TERM: 'screen-256color' })).toBe(false)

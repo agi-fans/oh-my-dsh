@@ -231,7 +231,9 @@ it('uses the displayed link layout for search and invalidates it when hyperlink 
   const full = renderedBlocks(state, options)
   const compact = renderedBlocks(state, { ...options, compactLinks: true })
   expect(compact).not.toEqual(full)
-  expect(compact.flatMap(block => block.lines).join('\n')).toContain('example.com/…')
+  expect(full.flatMap(block => block.lines).join('\n')).toContain('https://example.com/')
+  expect(compact.flatMap(block => block.lines).join('\n')).toContain('docs needle')
+  expect(compact.flatMap(block => block.lines).join('\n')).not.toContain('https://example.com/')
   expect(searchMatches(compact, 'needle')).toHaveLength(1)
   const frame = renderView(state, { ...options, compactLinks: true,
     transcriptSearch: { query: 'needle', focus: 0, editing: false } })
