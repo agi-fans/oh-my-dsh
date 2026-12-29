@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.35.1] - 2026-12-29
+
 ### Changed
 
 - Probed terminal cell pixel aspect ratios (`CSI 16 t`) during the startup capability check and resampled the 6-row DeepSeek Braille header mark horizontally to match the actual cell proportions, preventing the whale from looking stretched or flattened across different terminals, fonts, and line heights.
@@ -1341,7 +1343,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...HEAD
+[0.35.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...v0.35.0
 [0.34.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.33.0...v0.34.2
 [0.33.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.32.0...v0.33.0
