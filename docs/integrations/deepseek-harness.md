@@ -1,13 +1,13 @@
 # DeepSeek Harness 集成与兼容
 
-当前工作区为 omdsh `0.35.0`，直接 DSH 依赖为 `0.4.0-rc.1`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
+当前工作区为 omdsh `0.35.1`，直接 DSH 依赖为 `0.4.0-rc.2`。升级流程见 [dsh-upgrade 技能](../../.agents/skills/dsh-upgrade/SKILL.md)，产品架构见[站点文档](../../apps/site/content/zh/architecture.md)。
 
 ## 依赖基线
 
 | 层 | 当前版本与来源 |
 | --- | --- |
-| omdsh 根、CLI、TUI | `0.35.0`，保持同步，后续行为变更记录在 Unreleased |
-| 直接 DSH 运行时依赖 | npm `0.4.0-rc.1`，锁文件中 218 个 DSH 包统一使用该版本 |
+| omdsh 根、CLI、TUI | `0.35.1`，保持同步，后续行为变更记录在 Unreleased |
+| 直接 DSH 运行时依赖 | npm `0.4.0-rc.2`，锁文件中 218 个 DSH 包统一使用该版本 |
 | Cordis / Loader / Timer / Schemastery | `4.3.0` / `1.3.0`（Loader / Group / Include）/ `1.4.0` / `3.21.0`，Cosmokit 为 `1.11.0`，`node-addon-require-builtin` 为 `^0.1.10` |
 | Node.js 引擎区间 | `^24.22.3 \|\| >=26.13.1`（manifests、CI 与 `omdsh doctor` 一致） |
 | pi-ai | lockfile 解析到 `@earendil-works/pi-ai@1.11.0`（Pi runtime 同步使用 `@earendil-works/pi-coding-agent@1.11.0`） |
@@ -43,6 +43,8 @@
 2026-12-25 升级至 [`0.4.0-alpha.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-alpha.1)，锁文件中 215 个 DSH 包统一对齐该版本，同步升级 Cordis 预发布线（`4.2.2-alpha.3` / Loader·Group·Include `1.2.2-alpha.3` / Timer `1.3.2-alpha.3` / Schemastery `3.20.2-alpha.3` / Cosmokit `1.10.2-alpha.3`）与 `@earendil-works/pi-ai` / `@earendil-works/pi-coding-agent` `1.11.0`，并将只读参考子模块 `refs/deepseek-harness`（`e018ed8b99`）与 `refs/pi`（`f925ebc1f8`）推进至上游最新提交。产品组合随之移除上游已删除的 `@deepseek-ai/dsh-workflow`、`@deepseek-ai/dsh-workflow-ptc`、`@deepseek-ai/dsh-tool-workflow` 与 `@deepseek-ai/dsh-tool-ralph`（同时依托 `@deepseek-ai/dsh-session` 内置的退役事件声明保留历史日志 `tool-workflow/*` 回放）；将实验性 SSH 执行环境包 `@deepseek-ai/dsh-tool-exec-host` 迁移到 `@deepseek-ai/dsh-exec-host-policy`（服务 `ctx.execHostPolicy`、行 id `exec-host-policy`、单主机 `setAllowedHosts` + `setCurrentHost` 切换并在失败时回滚，移除已退役的 `allowHostSwitch`）；新增挂载 `@deepseek-ai/dsh-auxiliary-model` 及其四个任务槽位（标题、Timeline、翻译、Auto review）、`@deepseek-ai/dsh-session-environment`（配合 v3 多目录工作区环境）以及 Standard / PTC / Creator 预设中的 `@deepseek-ai/dsh-progress-updates`；将全部 `ctx.on(..., true)` 监听器迁移为 `{ prepend: true }`；将 `/btw` 与 Session Tree 编辑分支的 seeded 创建迁移至 `ctx.sessionData.create()` + `ctx.agents.createFromData()`；并在后台任务完成通知中忽略 `attached: true` 的前台 shell 任务，避免同步命令误报后台完成通知。随后补齐 `0.4.0-alpha.1` 的核心终端体验适配：修正 CUA `blockSystemInput` 默认值反转（改为默认允许）并支持 `mouseMove` 相对移动标签；在 `/queue`（`Alt+Enter`）与 `/queue resume` 中接入 `agent.wake()` 恢复停止后暂停的排队消息；在 `/settings → Models → Auxiliary models` 提供共用与分任务辅助模型配置（含 `previewAutomatic` 预览与推理强度）；在 `/jobs` 列表、输出阅读器与完成通知中优先展示 `job.description`；接入 `@deepseek-ai/dsh-credentials-local/document-recovery` 在 `omdsh doctor`、交互启动与 `omdsh exec` 中输出分类 `.credentials.yaml` 故障路径与修复指引；在模型目录编辑器中开放 `off` 推理 wire 值编辑、为新增 DeepSeek 模型默认设置 `['text', 'image']` 并支持一键清理 `pi-ai 1.11.0` 已移除模型的过期 `modelOverrides`；在 `/context` 详情与 `/env status` 中展示 Workspace v3 多目录列表。
 
 2026-12-27 升级至 [`0.4.0-rc.1`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.1)，锁文件中 218 个 DSH 包统一对齐该版本，Cordis 套件升至稳定线 `4.3.0`（Loader / Group / Include `1.3.0`、Timer `1.4.0`、Schemastery `3.21.0`、Cosmokit `1.11.0`），只读参考子模块同步至 `refs/deepseek-harness`（`a27af8b272`、`dsh-v0.4.0-rc.1`）和 `refs/pi`（`295ba95efc`、含 `v1.12.0`）。组合随之对齐上游独立会话搜索服务：将 `session-query`（`@deepseek-ai/dsh-session-query-sqlite`）保持在 `path: ':memory:'` 与 `openAt: never`（继续提供精确读取、标题与谱系追踪而不开启多余 SQLite 句柄），新增挂载 `session-search`（`@deepseek-ai/dsh-session-search-sqlite`，`warmup: false`、缓存位于 home 下的 `cache/session-search.sqlite`），同时支撑 `/resume` 内容搜索（支持中文与任意子串匹配及 `Alt+N` 分页加载）和模型 `session_search` / `session_event_search` 工具；`/pr` 与 `/mr` 迁移至上游拆分后的 Forge 六域子服务（`forge:status`、`forge:actions`、`forge:code`、`forge:review`、`forge:viewer`）；全仓 `MessageSourceMap` 模块扩展统一迁至 `@deepseek-ai/dsh-llm/types`；`compaction-basic` 沿用上游新默认压缩线（90% 或剩余 32,768 token、不扣输出上限、到达压缩线直接生成摘要，不再先做工具结果裁剪）。
+
+2026-12-29 升级至 [`0.4.0-rc.2`](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.4.0-rc.2)，锁文件中 218 个 DSH 包统一对齐该版本，Cordis 套件（`4.3.0` / `1.3.0` / `1.4.0` / `3.21.0` / `1.11.0`）与 `pi-ai`（`1.11.0`）保持不变，只读参考子模块同步至 `refs/deepseek-harness`（`29eacede0b`、`dsh-v0.4.0-rc.2`）和 `refs/pi`（`d5c6ac060b`）。上游在 POSIX 上将 `write`、`apply_patch` 及 `ctx.fs.writeText` 新建文本文件的默认权限从 `0600` 调整为 `0644`（受宿主 `umask` 约束，覆盖已有文件仍保留原有权限位）；其余变更位于 Web 客户端与上游 CI，无需调整 omdsh 组合或终端代码。
 
 ## 工作目录
 

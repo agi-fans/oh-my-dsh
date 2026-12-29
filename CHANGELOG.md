@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded the pinned DeepSeek Harness cohort to `0.4.0-rc.2` (218 resolved DSH packages; Cordis `4.3.0`, Loader/Group/Include `1.3.0`, Timer `1.4.0`, Schemastery `3.21.0`, Cosmokit `1.11.0`, and `@earendil-works/pi-ai` `1.11.0` unchanged) and advanced the read-only `refs/deepseek-harness` (`dsh-v0.4.0-rc.2`) and `refs/pi` submodules; newly created POSIX text files from `write`, `apply_patch`, and `ctx.fs.writeText` now default to `0644` subject to the host `umask` instead of `0600`.
+
 ## [0.35.1] - 2026-12-29
 
 ### Changed
