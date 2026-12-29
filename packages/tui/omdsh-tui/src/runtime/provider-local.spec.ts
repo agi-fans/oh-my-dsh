@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { copyToClipboard } from '../input/clipboard.ts'
 import { Config, LocalTui } from './provider-local.ts'
 import { stripAnsi } from '../chrome/width.ts'
+import { SPINNER } from '../chrome/theme.ts'
+import * as projectContext from '../session/project-context.ts'
 import type { WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes'
 import { FakeTerminal, ScrollingTerminal, ev, flushAsyncPaste, longTurn, press } from '../test-support/provider-local.ts'
 
@@ -42,6 +44,116 @@ it.each([['\x1b', false], ['\x03', true]] as const)('keeps progress pending on E
     press(term, cancel)
     await expect(pending).resolves.toBeNull()
   } finally { tui.dispose() }
+})
+
+it.each([false, true])('keeps animating and accepting input while Git is pending across turns (color=%s)', async color => {
+  vi.useFakeTimers()
+  const pending = Promise.withResolvers<projectContext.ProjectContext>()
+  const resolve = vi.spyOn(projectContext, 'resolveProjectContext').mockResolvedValueOnce({
+    root: process.cwd(), modified: 0, untracked: 0, gitLabel: 'initial-branch',
+  }).mockReturnValue(pending.promise)
+  const term = new FakeTerminal()
+  term.columns = 160
+  const tui = new LocalTui(term, 'm', color)
+  try {
+    await vi.advanceTimersByTimeAsync(0)
+    tui.event(ev('turn/start', { turn: 1 }, 1))
+    vi.setSystemTime(Date.now() + 16_000)
+    term.captured = ''
+    await vi.advanceTimersByTimeAsync(120)
+    expect(term.captured).toContain(SPINNER[1])
+    expect(term.captured).toContain(SPINNER[2])
+    expect(resolve).toHaveBeenCalledTimes(1)
+
+    tui.event(ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 2))
+    expect(term.captured).toContain('🐳')
+    tui.event(ev('turn/start', { turn: 2 }, 3))
+    press(term, 'keep typing')
+    await vi.advanceTimersByTimeAsync(60)
+    expect(resolve).toHaveBeenCalledTimes(2)
+    expect(term.captured).toContain(SPINNER[3])
+    expect(stripAnsi(term.captured)).toContain('keep typing')
+    pending.resolve({ root: process.cwd(), modified: 1, untracked: 0, gitLabel: 'updated-branch *1' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(stripAnsi(term.captured)).toContain('updated-branch *1')
+  } finally {
+    await tui.dispose()
+    resolve.mockRestore()
+    vi.useRealTimers()
+  }
+})
+
+it('changes the animation cadence during work and stops when motion is off', async () => {
+  vi.useFakeTimers()
+  const term = new FakeTerminal()
+  const tui = new LocalTui(term, 'm', false)
+  try {
+    tui.setStatus('running')
+    tui.applyStoredPrefs({ ...tui.prefs(), motion: 'reduced' })
+    term.captured = ''
+    vi.advanceTimersByTime(79)
+    expect(term.captured).not.toContain(SPINNER[1])
+    vi.advanceTimersByTime(1)
+    expect(term.captured).toContain(SPINNER[1])
+    tui.applyStoredPrefs({ ...tui.prefs(), motion: 'off' })
+    term.captured = ''
+    vi.advanceTimersByTime(240)
+    expect(term.captured).not.toContain(SPINNER[2])
+  } finally {
+    await tui.dispose()
+    vi.useRealTimers()
+  }
+})
+
+it('cancels stale workspace probes on directory changes and disposal', async () => {
+  const old = Promise.withResolvers<projectContext.ProjectContext>()
+  const resolve = vi.spyOn(projectContext, 'resolveProjectContext').mockReturnValueOnce(old.promise)
+    .mockImplementation(async cwd => ({ root: cwd, gitLabel: 'current-branch', modified: 0, untracked: 0 }))
+  const term = new FakeTerminal()
+  term.columns = 160
+  const tui = new LocalTui(term, 'm', false)
+  try {
+    await flushAsyncPaste()
+    tui.setWorkingDirectory(join(tmpdir(), 'next-workspace'))
+    expect(resolve.mock.calls[0]?.[1]?.aborted).toBe(true)
+    expect(term.captured).toContain('next-workspace')
+    await flushAsyncPaste()
+    expect(term.captured).toContain('current-branch')
+    old.resolve({ root: process.cwd(), gitLabel: 'abandoned-branch', modified: 0, untracked: 0 })
+    await flushAsyncPaste()
+    expect(term.captured).not.toContain('abandoned-branch')
+    await tui.dispose()
+    expect(resolve.mock.calls[1]?.[1]?.aborted).toBe(true)
+  } finally {
+    await tui.dispose()
+    resolve.mockRestore()
+  }
+})
+
+it('cancels a slow Git shortcut lookup when the user continues typing', async () => {
+  vi.useFakeTimers()
+  const pending = Promise.withResolvers<{ changedFiles: string[]; stagedFiles: string[] }>()
+  const status = vi.spyOn(projectContext, 'resolveGitStatusFiles').mockReturnValue(pending.promise)
+  const term = new FakeTerminal()
+  const tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, {
+    autocompleteDebounceMs: 0, searchFileMentions: async query => [{ path: query + '.ts', kind: 'file' }],
+  })
+  try {
+    press(term, '@d')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(status).toHaveBeenCalledTimes(1)
+    press(term, 'emo')
+    expect(status.mock.calls[0]?.[1]?.aborted).toBe(true)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.captured).toContain('demo.ts')
+    pending.resolve({ changedFiles: ['old.ts'], stagedFiles: [] })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(term.captured).not.toContain('@diff')
+  } finally {
+    await tui.dispose()
+    status.mockRestore()
+    vi.useRealTimers()
+  }
 })
 
 it.each([false, true])('updates directory completion and footer without clearing scrollback (color=%s)', color => {

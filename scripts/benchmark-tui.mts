@@ -8,7 +8,7 @@ import {
   type TranscriptState,
 } from '../packages/tui/omdsh-tui/src/views/event-views.ts'
 import { sessionStats } from '../packages/tui/omdsh-tui/src/session/session-controller.ts'
-import { streamingAssistantUnits } from '../packages/tui/omdsh-tui/src/views/streaming-reveal.ts'
+import { revealStreamingAssistant, streamingAssistantUnits } from '../packages/tui/omdsh-tui/src/views/streaming-reveal.ts'
 import {
   applyTrajectoryEvent,
   createTrajectory,
@@ -296,6 +296,45 @@ const revealMedian = benchmark('Count 20 appends onto a 121k-char answer', () =>
 })
 console.log(`${'Per appended frame'.padEnd(42)} ${(revealMedian / revealTicks).toFixed(3).padStart(9)} ms`)
 console.log(`${'Revealed units per frame'.padEnd(42)} ${revealUnits.toFixed(0).padStart(9)} units`)
+
+const longReply = revealState(revealAnswer)
+const units = streamingAssistantUnits(longReply)
+benchmark('Slice 20 prefixes near end of 121k chars', () => {
+  for (let tick = 0; tick < revealTicks; tick++) revealStreamingAssistant(longReply, units - tick - 1)
+})
+
+const viewport = { width: 120, height: 36, model: 'm', input: '', inputCursor: 0, colors: true }
+const call = replayEvents(toolEvents(1)).blocks[0]
+if (call?.kind !== 'tool') throw new Error('Expected a tool call')
+const output = Array.from({ length: 5000 }, (_, i) => 'src/runtime/renderer-' + i + '.ts  修复渲染逻辑 result').join('\n')
+const running: TranscriptState = { ...initialTranscript(), status: 'running', blocks: [{ ...call, output }] }
+benchmark('Animate 20 expanded 5,000-line tool frames', () => {
+  for (let i = 0; i < 20; i++) renderView(running, { ...viewport, toolsExpanded: true, spinnerFrame: i })
+})
+const settled: TranscriptState = { ...initialTranscript(), blocks: [{ ...call, output, status: 'ok' }] }
+benchmark('Jump to 20 hits in 5,000 lines of output', () => {
+  for (let i = 0; i < 20; i++) renderView(settled, {
+    ...viewport, focusBlock: 0, transcriptSearch: { query: 'r', focus: i * 500, editing: false },
+  })
+})
+benchmark('Append 20 times with search open', () => {
+  for (let i = 0; i < 20; i++) {
+    const reply = revealState('Streaming ' + i)
+    renderView({ ...reply, blocks: [...settled.blocks, ...reply.blocks] }, {
+      ...viewport, transcriptSearch: { query: 'absent', focus: -1, editing: true },
+    })
+  }
+})
+
+const fence = '```ts\n' + Array.from({ length: 1000 }, (_, i) => `const value${i} = await readFile("src/组件${i}.ts", "utf8")`).join('\n')
+const table = '| Index | File | Result |\n|---|---|---|\n'
+  + Array.from({ length: 1000 }, (_, i) => '| ' + i + ' | `src/view/' + i + '.ts` | 这是一条**测试**数据🐳 |').join('\n')
+for (const [label, text] of [['code', fence], ['table', table]] as const) {
+  let suffix = 0
+  benchmark(`Append to a 1,000-row streaming ${label}`, () => {
+    renderView(revealState(text + ' tail ' + suffix++), viewport)
+  })
+}
 
 // Include actual layouts: reveal counting and navigation alone cannot detect
 // Markdown repaint or whole-file horizontal-scroll regressions.

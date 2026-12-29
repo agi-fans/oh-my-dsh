@@ -130,6 +130,10 @@ const CODE_FALLBACK_INK: ThemeColor = 'mdCodeBlock'
 function tokenizeLines(lines: readonly string[], grammar: Prism.Grammar, theme: Theme, style?: MarkdownStyle): string[] {
   const result = ['']
   const append = (text: string, color: ThemeColor | undefined): void => {
+    if (!text.includes('\n')) {
+      result[result.length - 1] += color === undefined ? paintBase(theme, text, style) : paintFg(theme, ink(style, color), text, style)
+      return
+    }
     const pieces = text.split('\n')
     for (let i = 0; i < pieces.length; i += 1) {
       if (i > 0) result.push('')
@@ -149,6 +153,7 @@ function tokenizeLines(lines: readonly string[], grammar: Prism.Grammar, theme: 
     visit(value.content, tokenColor)
   }
   visit(Prism.tokenize(lines.join('\n'), grammar))
+  if (result.length === lines.length) return result
   // Preserve the batch contract even if an input row contains embedded newlines.
   let cursor = 0
   return lines.map(line => {

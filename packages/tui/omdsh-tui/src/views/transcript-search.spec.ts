@@ -37,6 +37,42 @@ describe('transcript search', () => {
     expect(blockMatchesQuery('nope', 'needle')).toBe(false)
   })
 
+  it('reuses settled rows and hits across appends while invalidating changed blocks and layout', async () => {
+    const { initialTranscript } = await import('./event-views.ts')
+    const { renderedBlocks } = await import('./transcript-render.ts')
+    const user = { kind: 'user' as const, text: 'needle' }
+    const answer = { kind: 'assistant' as const, turn: 1, step: 1, text: 'nee', reasoning: '', streaming: true }
+    const state = { ...initialTranscript(), blocks: [user, answer] }
+    const first = renderedBlocks(state, { width: 50 })
+    const before = searchMatches(first, 'needle')
+    const updated = { ...state, blocks: [user, { ...answer, text: 'needle' }] }
+    const next = renderedBlocks(updated, { width: 50 })
+    const after = searchMatches(next, ' NEEDLE ')
+    expect(next[0]).toBe(first[0])
+    expect(after[0]).toBe(before[0])
+    expect(after.map(hit => hit.block)).toEqual([0, 1])
+    expect(searchMatches(next, 'absent')).toEqual([])
+    expect(renderedBlocks(updated, { width: 24 })[0]).not.toBe(first[0])
+    const moved = renderedBlocks({ ...state, blocks: [answer, user] }, { width: 50 })
+    expect(searchMatches(moved, 'needle').map(hit => hit.block)).toEqual([1])
+  })
+
+  it('can finish a partially prepared search on the first key without laying out early rows again', async () => {
+    const { initialTranscript, prepareSearchRows, renderedBlocks } = await import('./event-views.ts')
+    let reads = 0
+    const answer = {
+      kind: 'assistant' as const, turn: 1, step: 1, reasoning: '', streaming: false,
+      get text() { reads++; return 'first needle' },
+    }
+    const state = { ...initialTranscript(), blocks: [answer, { ...answer, text: 'next needle', turn: 2 }] }
+    const options = { width: 64 }
+    const preparation = prepareSearchRows(state, options)
+    expect(preparation.next().done).toBe(false)
+    const prepared = reads
+    expect(searchMatches(renderedBlocks(state, options), 'needle').map(hit => hit.block)).toEqual([0, 1])
+    expect(reads).toBe(prepared)
+  })
+
   it('reports every occurrence on one row, not one per row', () => {
     // The whole point of the upgrade: a word said twice in one reply is two
     // stops for `n`, not one.
@@ -129,6 +165,27 @@ describe('inline highlight', () => {
     } as never)
     return frame.lines.find(line => stripAnsi(line).includes(query)) ?? ''
   }
+
+  it('paints only visible hits and follows focus through a cached long reply', async () => {
+    const { initialTranscript, renderView } = await import('./event-views.ts')
+    const text = Array.from({ length: 300 }, (_, i) => '中文 🐳 needle #' + i).join('\n\n')
+    const state = { ...initialTranscript(), blocks: [
+      { kind: 'assistant' as const, turn: 1, step: 1, reasoning: '', text, streaming: false },
+    ] }
+    const options = { width: 50, height: 18, colors: true, model: 'm', input: '', inputCursor: 0 }
+    const search = { query: 'needle', focus: -1, editing: true }
+    const tail = renderView(state, { ...options, transcriptSearch: search })
+    const painted = (row: string): boolean => row.includes('\x1b[7mneedle\x1b[27m')
+    expect(tail.lines.filter(painted).length).toBeLessThan(options.height)
+    expect(tail.lines.some(row => painted(row) && stripAnsi(row).trimEnd().endsWith('#299'))).toBe(true)
+    for (const focus of [128, 12, 277]) {
+      const frame = renderView(state, { ...options, focusBlock: 0, transcriptSearch: { ...search, focus } })
+      const visible = frame.lines.filter(row => stripAnsi(row).includes('needle #'))
+      expect(visible.map(stripAnsi).join('\n')).toContain('needle #' + focus)
+      expect(visible.every(painted)).toBe(true)
+    }
+    expect(renderView(state, options).lines.some(painted)).toBe(false)
+  })
 
   it('inverts the occurrence rather than the whole row', async () => {
     const row = await paint('alpha beta needle gamma', 'needle')

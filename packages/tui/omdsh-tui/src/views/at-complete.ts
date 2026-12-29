@@ -209,7 +209,7 @@ export async function searchAtSuggestions(
     searchFileMentions?: FileSearcher
     searchSessions?: SessionSearcher
     searchPlugins?: PluginSearcher
-    gitContext?: AtGitContext
+    gitContext?: AtGitContext | Promise<AtGitContext>
     signal?: AbortSignal
   },
   commands: readonly SlashCommand[] = [],
@@ -217,7 +217,6 @@ export async function searchAtSuggestions(
   const { line, col } = editorLineAt(text, cursor)
   const at = activeAtToken(line, col)
   if (at === undefined) return searchPathSuggestions(text, cursor, opts, commands)
-  const shortcuts = gitContextItems(at.query, at.quoted, opts.gitContext)
   let files: AutocompleteItem[] = []
   if (opts.searchFileMentions !== undefined) {
     try {
@@ -247,6 +246,7 @@ export async function searchAtSuggestions(
       plugins = []
     }
   }
+  const shortcuts = gitContextItems(at.query, at.quoted, await opts.gitContext)
   const items = mergeAtItems(shortcuts, files, sessions, plugins)
   if (items.length === 0) return null
   return { items, prefix: at.prefix }

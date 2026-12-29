@@ -9,67 +9,42 @@ import type { TranscriptState } from './event-views.ts'
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-/**
- * Counts for recently seen texts. A reveal tick reads the same growing text two
- * or three times in a row — total units, then the reasoning share — so a few
- * slots are needed because reasoning and prose are counted alternately and a
- * single slot would be evicted by the other on every call. These hold counts
- * only, unlike the previous 32-entry cache of whole cluster arrays, which kept
- * dozens of full-text copies alive for a long answer.
- */
+// Store one UTF-16 offset per 128 graphemes. Counting already visits these
+// boundaries, and a reveal can resume there without retaining cluster strings.
+const STRIDE = 128
 interface CountEntry {
   readonly text: string
   readonly count: number
-  /** Offset of this text's final cluster, where an append must re-count from. */
+  readonly offsets: readonly number[]
   readonly lastStart: number
-  /** Cluster count before `lastStart`. */
-  readonly countBeforeLast: number
 }
 
 const countCache: CountEntry[] = []
 const COUNT_CACHE_SLOTS = 4
 
-function remember(entry: CountEntry): number {
+function indexText(text: string): CountEntry {
+  const exact = countCache.find(entry => entry.text === text)
+  if (exact !== undefined) return exact
+  const prefix = countCache.find(entry => text.length > entry.text.length && text.startsWith(entry.text))
+  // An append can extend the final cluster, including a partial ZWJ sequence.
+  const start = prefix?.lastStart ?? 0
+  let count = prefix === undefined ? 0 : prefix.count - 1
+  let lastStart = start
+  const offsets = prefix?.offsets.slice() ?? []
+  for (const part of segmenter.segment(text.slice(start))) {
+    lastStart = start + part.index
+    if (count % STRIDE === 0) offsets[count / STRIDE] = lastStart
+    count++
+  }
+  const entry = { text, count, lastStart, offsets }
   countCache.unshift(entry)
   if (countCache.length > COUNT_CACHE_SLOTS) countCache.pop()
-  return entry.count
-}
-
-function countAll(text: string): CountEntry {
-  let count = 0
-  let lastStart = 0
-  let countBeforeLast = 0
-  for (const part of segmenter.segment(text)) {
-    countBeforeLast = count
-    lastStart = part.index
-    count += 1
-  }
-  return { text, count, lastStart, countBeforeLast }
+  return entry
 }
 
 /** Count user-visible text units without splitting emoji or combining marks. */
 export function revealUnitCount(text: string): number {
-  if (text === '') return 0
-  for (const entry of countCache) {
-    if (entry.text === text) return entry.count
-    // A streaming answer only ever grows, and appending characters can change
-    // only the final cluster (a ZWJ sequence or an unfinished flag pair). Re-count
-    // from that cluster's start instead of rescanning the whole answer: a
-    // 176,000-character reply cost 2.9 ms per tick when every frame re-counted
-    // the full text.
-    if (text.length > entry.text.length && text.startsWith(entry.text)) {
-      let count = entry.countBeforeLast
-      let lastStart = entry.lastStart
-      let countBeforeLast = count
-      for (const part of segmenter.segment(text.slice(entry.lastStart))) {
-        countBeforeLast = count
-        lastStart = entry.lastStart + part.index
-        count += 1
-      }
-      return remember({ text, count, lastStart, countBeforeLast })
-    }
-  }
-  return remember(countAll(text))
+  return text === '' ? 0 : indexText(text).count
 }
 
 /** Reveal enough units to catch an eight-frame backlog, with a small floor. */
@@ -90,20 +65,16 @@ export function streamingAssistantUnits(state: TranscriptState): number {
   return revealUnitCount(block.reasoning) + revealUnitCount(block.text)
 }
 
-/**
- * Slice the first `units` clusters. The segmenter iterator is lazy, so this
- * costs the revealed prefix rather than the whole answer: segmenting and
- * re-joining the full text measured 2.20 ms per tick on a 200,000-character
- * reply, and every tick paid it again.
- */
+/** Scan at most one stride from the nearest known grapheme boundary. */
 function revealText(text: string, units: number): string {
   if (units <= 0 || text === '') return ''
-  let end = 0
-  let count = 0
-  for (const part of segmenter.segment(text)) {
-    if (count >= units) return text.slice(0, end)
-    count += 1
-    end = part.index + part.segment.length
+  const entry = indexText(text)
+  if (units >= entry.count) return text
+  const start = entry.offsets[Math.floor(units / STRIDE)]!
+  let remaining = units % STRIDE
+  if (remaining === 0) return text.slice(0, start)
+  for (const part of segmenter.segment(text.slice(start))) {
+    if (--remaining === 0) return text.slice(0, start + part.index + part.segment.length)
   }
   return text
 }

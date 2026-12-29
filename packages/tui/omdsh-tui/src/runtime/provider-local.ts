@@ -171,6 +171,7 @@ import {
   applyEvent,
   applyStreamChunk,
   createTranscriptRenderCache,
+  prepareSearchRows,
   renderedBlocks,
   type AsidePanel,
   formatAgentElapsed,
@@ -246,7 +247,7 @@ import {
   type PromptSelectorState,
 } from '../views/prompt-selector.ts'
 import { edgeIndex, listNavigation, navigateIndex } from '../views/list-navigation.ts'
-import { refreshProjectContext, resolveGitStatusFiles, resolveProjectContext } from '../session/project-context.ts'
+import { resolveGitStatusFiles, resolveProjectContext, type ProjectContext } from '../session/project-context.ts'
 
 import { modelRouteReady } from '../session/model-readiness.ts'
 import { formatEssentialHotkeysText, formatHotkeysText, keysForAction } from '../views/hotkeys.ts'
@@ -584,7 +585,6 @@ export class LocalTui implements TuiService {
   #offResize: (() => void) | null = null
   #pwd: string
   #linkResolver: { scope: string; resolve: (href: string) => string | undefined } | undefined
-  #branch: string | undefined
   #spinner = 0
   #tick: ReturnType<typeof setInterval> | null = null
   #revealTick: ReturnType<typeof setTimeout> | null = null
@@ -780,8 +780,14 @@ export class LocalTui implements TuiService {
   readonly #keybindingsPath: string | undefined
   #keybindings: Record<string, TuiAction>
   #cwd: string
-  #rootDirectory: { cwd: string; branch: string | undefined }
-  #projectRoot: string
+  #rootCwd: string
+  #projectRoot: string | undefined
+  // The title follows the parent while the footer follows the inspected session.
+  readonly #projects = new Map<string, {
+    controller: AbortController
+    result: Promise<ProjectContext>
+    value: ProjectContext | undefined
+  }>()
   readonly #home: string
   readonly #listDir: DirReader
   readonly #searchFiles: PathSearcher
@@ -879,9 +885,8 @@ export class LocalTui implements TuiService {
     const fallback = defaultPathSource()
     this.#cwd = paths.cwd ?? fallback.cwd
     this.#readImagePath = paths.readImagePath ?? (path => readImageFile(path, this.#cwd))
-    const project = resolveProjectContext(this.#cwd)
-    this.#rootDirectory = { cwd: this.#cwd, branch: project.gitLabel }
-    this.#projectRoot = paths.projectRoot ?? project.root
+    this.#rootCwd = this.#cwd
+    this.#projectRoot = paths.projectRoot
     this.#home = paths.home ?? fallback.home
     this.#listDir = paths.listDir ?? fallback.listDir
     this.#searchFiles = paths.searchFiles ?? fallback.searchFiles
@@ -912,7 +917,6 @@ export class LocalTui implements TuiService {
       finishPrompt: answer => { this.#finishPrompt(answer) },
     })
     this.#pwd = shortenPath(this.#cwd)
-    this.#branch = project.gitLabel
     this.#renderer = new MainScreenRenderer(
       { write: (chunk) => { this.#term.output.write(chunk) } },
       {
@@ -972,6 +976,7 @@ export class LocalTui implements TuiService {
       this.#session.start()
     }
     this.#render()
+    this.#syncProjects()
     this.#herdr.start()
     if (paths.deferInitialRender !== true) this.#syncWindowTitle()
   }
@@ -980,37 +985,51 @@ export class LocalTui implements TuiService {
   setWorkingDirectory(cwd: string, options: { root?: boolean } = {}): void {
     if (this.#disposed) return
     const root = options.root ?? this.#inspected === undefined
-    const project = resolveProjectContext(cwd)
-    if (root) {
-      this.#rootDirectory = { cwd, branch: project.gitLabel }
-      this.#syncWindowTitle()
-      if (this.#inspected !== undefined) return
-    }
-    if (cwd === this.#cwd && cwd === this.#projectRoot) return
-    this.#setViewedDirectory(cwd)
+    if (root) this.#rootCwd = cwd
+    if (!root || this.#inspected === undefined) this.#setViewedDirectory(cwd)
+    this.#syncProjects()
     this.#syncWindowTitle()
-    if (this.#tty) this.#render()
+    if (this.#tty && (!root || this.#inspected === undefined)) this.#render()
   }
 
   #setViewedDirectory(cwd: string): void {
-    const project = resolveProjectContext(cwd)
+    if (cwd === this.#cwd && cwd === this.#projectRoot) return
+    if (cwd !== this.#cwd) this.#abortFileReview()
     this.#cwd = cwd
     this.#projectRoot = cwd
     this.#pwd = shortenPath(cwd)
-    this.#branch = project.gitLabel
     this.#refreshAutocomplete()
   }
 
-  /** Refresh Git metadata without changing the Session's effective directory. */
-  #refreshProjectContext(): void {
-    const branch = refreshProjectContext(this.#cwd).gitLabel
-    const rootBranch = this.#rootDirectory.cwd === this.#cwd ? branch : refreshProjectContext(this.#rootDirectory.cwd).gitLabel
-    const rootChanged = rootBranch !== this.#rootDirectory.branch
-    if (rootChanged) this.#rootDirectory = { ...this.#rootDirectory, branch: rootBranch }
-    if (branch === this.#branch && !rootChanged) return
-    this.#branch = branch
-    this.#syncWindowTitle()
-    if (this.#tty) this.#render()
+  /** Keep only the two visible Git projections. Never wait for Git to paint a turn or switch directories. */
+  #syncProjects(force = false): void {
+    if (!this.#tty || this.#disposed) return
+    const active = new Set([this.#rootCwd, this.#cwd])
+    for (const [cwd, project] of this.#projects) {
+      if (active.has(cwd)) continue
+      project.controller.abort()
+      this.#projects.delete(cwd)
+    }
+    for (const cwd of active) {
+      const previous = this.#projects.get(cwd)
+      if (previous !== undefined && !force) continue
+      previous?.controller.abort()
+      const controller = new AbortController()
+      const result = Promise.resolve().then(() => resolveProjectContext(cwd, controller.signal))
+      const project = { controller, result, value: previous?.value }
+      this.#projects.set(cwd, project)
+      void result.then(value => {
+        if (controller.signal.aborted || this.#disposed) return
+        const before = project.value
+        project.value = value
+        const labelChanged = before?.gitLabel !== value.gitLabel
+        if (cwd === this.#rootCwd && labelChanged && !this.#deferInitialRender) this.#syncWindowTitle()
+        if (cwd !== this.#cwd) return
+        const rootChanged = (before?.root ?? cwd) !== value.root
+        if (rootChanged && this.#projectRoot === undefined) this.#refreshAutocomplete()
+        if ((rootChanged || labelChanged) && !this.#session.handedOff) this.#render()
+      })
+    }
   }
 
   event(event: SessionEvent, presentation?: TuiToolPresentation, workspace?: WorkspaceChangesSummary): void {
@@ -1085,7 +1104,7 @@ export class LocalTui implements TuiService {
       ...(event.type === 'turn/end' ? { reason: event.data.reason.kind } : {}),
     }))
     if (this.#trajectory !== null) this.#trajectory = appendTrajectoryEvent(this.#trajectory, event)
-    if (event.type === 'turn/end') this.#refreshProjectContext()
+    if (event.type === 'turn/end') this.#syncProjects(true)
     this.#syncStreamingReveal(undefined)
     this.#syncTick()
     if (this.#tty) {
@@ -1245,7 +1264,11 @@ export class LocalTui implements TuiService {
     }
     const leaving = this.#inspected !== undefined && inspected === undefined
     this.#inspected = inspected === undefined ? undefined : { ...inspected }
-    if (leaving) { this.#setViewedDirectory(this.#rootDirectory.cwd); this.#syncWindowTitle() }
+    if (leaving) {
+      this.#setViewedDirectory(this.#rootCwd)
+      this.#syncProjects()
+      this.#syncWindowTitle()
+    }
     this.#switchDraft(inspected?.id ?? this.#sessionId)
     this.#drainPendingInput()
     if (inspected !== undefined) {
@@ -1859,7 +1882,7 @@ export class LocalTui implements TuiService {
     this.#syncProgramResume()
     this.#syncProgress(status.state)
     const nativeStatus = this.#reportsProgramState
-    const title = terminalTitle(this.#terminalTitle, status, this.#sessionTitle, this.#rootDirectory.cwd, this.#rootDirectory.branch, nativeStatus)
+    const title = terminalTitle(this.#terminalTitle, status, this.#sessionTitle, this.#rootCwd, this.#projects.get(this.#rootCwd)?.value?.gitLabel, nativeStatus)
     if (title !== this.#writtenWindowTitle && !(title === '' && this.#writtenWindowTitle === undefined)) {
       this.#writtenWindowTitle = title
       this.#term.output.write(`\x1b]2;${title}\x07`)
@@ -1910,7 +1933,7 @@ export class LocalTui implements TuiService {
       }
       return
     }
-    const command = { argv: [APP_NAME, '--resume', sessionId], cwd: this.#rootDirectory.cwd }
+    const command = { argv: [APP_NAME, '--resume', sessionId], cwd: this.#rootCwd }
     const key = `${sessionId}\0${command.cwd}`
     if (key === this.#writtenProgramResumeKey) return
     const sequence = programResumeSequence(command, sender)
@@ -2402,6 +2425,8 @@ export class LocalTui implements TuiService {
     this.#flushDraft()
     this.#pendingInputs.flush(this.#pendingScope())
     this.#disposed = true
+    for (const project of this.#projects.values()) project.controller.abort()
+    this.#projects.clear()
     this.#transcriptCache.clear()
     this.#cancelPaste()
     this.#imagePreviewAbort?.abort()
@@ -2433,10 +2458,7 @@ export class LocalTui implements TuiService {
       clearTimeout(this.#streamRenderTimer)
       this.#streamRenderTimer = null
     }
-    if (this.#tick !== null) {
-      clearInterval(this.#tick)
-      this.#tick = null
-    }
+    this.#stopTick()
     this.#stopRevealTick()
     if (this.#tty) {
       this.#offData?.()
@@ -2564,25 +2586,24 @@ export class LocalTui implements TuiService {
     return undefined
   }
 
+  #stopTick(): void {
+    if (this.#tick === null) return
+    clearInterval(this.#tick)
+    this.#tick = null
+  }
+
   #syncTick(): void {
     if (!this.#tty || this.#disposed) return
-    const busy = this.#busy()
-    if (busy && this.#motion !== 'off') {
-      if (this.#tick === null) {
-        this.#tick = setInterval(() => {
-          if (this.#disposed) {
-            if (this.#tick !== null) { clearInterval(this.#tick); this.#tick = null }
-            return
-          }
-          this.#spinner += 1
-          this.#render()
-        }, 80)
-        this.#tick.unref?.()
-      }
-    } else if (this.#tick !== null) {
-      clearInterval(this.#tick)
-      this.#tick = null
+    if (!this.#busy() || this.#motion === 'off') {
+      this.#stopTick()
+      return
     }
+    if (this.#tick !== null) return
+    this.#tick = setInterval(() => {
+      this.#spinner += 1
+      this.#render()
+    }, this.#motion === 'full' ? 60 : 80)
+    this.#tick.unref?.()
   }
 
   #syncStreamingReveal(delta: StreamDelta | undefined): boolean {
@@ -2770,6 +2791,7 @@ export class LocalTui implements TuiService {
       }
     }
     const workingLabel = this.#workingLabel()
+    const branch = this.#projects.get(this.#cwd)?.value?.gitLabel
     const frame = this.#tty
       ? renderView(renderState, {
         width,
@@ -2795,7 +2817,7 @@ export class LocalTui implements TuiService {
         colors: this.#colors,
         pwd: this.#pwd,
         ...this.#markdownLinkOptions(),
-        ...(this.#branch !== undefined ? { branch: this.#branch } : {}),
+        ...(branch !== undefined ? { branch } : {}),
         ...(this.#sessionTitle === undefined ? {} : { sessionTitle: this.#sessionTitle }),
         version: APP_VERSION,
         appName: APP_NAME,
@@ -2883,7 +2905,7 @@ export class LocalTui implements TuiService {
   }
 
   #markdownLinkOptions(): { resolveLink: (href: string) => string | undefined; linkScope: string } {
-    const repoRoot = resolveProjectContext(this.#cwd).root
+    const repoRoot = this.#projects.get(this.#cwd)?.value?.root ?? this.#cwd
     const scope = `${this.#cwd}\0${this.#projectRoot ?? ''}\0${repoRoot ?? ''}`
     if (this.#linkResolver === undefined || this.#linkResolver.scope !== scope) {
       this.#linkResolver = {
@@ -3823,8 +3845,8 @@ export class LocalTui implements TuiService {
 
   #openFileLink(target: string): void {
     if (!this.#tty || this.#disposed || this.#hasBlockingSurface() || this.#fileReviewAbort !== undefined) return
-    const repoRoot = resolveProjectContext(this.#cwd).root
-    const fallbackRoot = repoRoot !== this.#cwd ? repoRoot : this.#projectRoot
+    const project = this.#projects.get(this.#cwd)
+    let repoRoot = project?.value?.root ?? this.#cwd
     const candidates = parseLocalFileLinkCandidates(target, [this.#cwd, this.#projectRoot, repoRoot])
     if (candidates.length === 0) return
     const abort = new AbortController()
@@ -3854,7 +3876,14 @@ export class LocalTui implements TuiService {
       insertText: (text: string) => { this.insertText(text) },
     }
     void (async () => {
-      const resolved = await resolveExistingFileLink(candidates, abort.signal)
+      let resolved = await resolveExistingFileLink(candidates, abort.signal)
+      // A click can beat the first Git probe in a monorepo. Only wait on a miss.
+      if (resolved.status === 'not-found' && project !== undefined && repoRoot === this.#cwd && !abort.signal.aborted) {
+        repoRoot = (await project.result).root
+        if (repoRoot !== this.#cwd && !abort.signal.aborted) {
+          resolved = await resolveExistingFileLink(parseLocalFileLinkCandidates(target, [repoRoot]), abort.signal)
+        }
+      }
       if (abort.signal.aborted || this.#disposed || this.#hasBlockingSurface()) return
       if (resolved.status === 'not-found') {
         this.#showTransientStatus(translate('File not found: {path}', { path: resolved.label }), 4_000)
@@ -3868,6 +3897,7 @@ export class LocalTui implements TuiService {
         this.#showTransientStatus(`Could not preview file: ${resolved.message}`, 4_000)
         return
       }
+      const fallbackRoot = repoRoot !== this.#cwd ? repoRoot : this.#projectRoot
       await previewFileLink(surface, this.#cwd, resolved.link, abort.signal, fallbackRoot)
     })()
       .catch(error => { if (!abort.signal.aborted && !this.#disposed) this.#showTransientStatus(`Could not preview file: ${error instanceof Error ? error.message : String(error)}`, 4_000) })
@@ -4781,6 +4811,7 @@ export class LocalTui implements TuiService {
     this.#statusBar = resolveStatusBarConfig(prefs.statusBar, prefs.statusPreset)
     if (options.forceToolsSync) this.#toolsExpanded = false
     if (previousMotion !== this.#motion) {
+      this.#stopTick()
       this.#stopRevealTick()
       this.#reveal = undefined
     }
@@ -5079,7 +5110,7 @@ export class LocalTui implements TuiService {
     }
     const pathOptions = {
       cwd: this.#cwd,
-      projectRoot: this.#projectRoot,
+      projectRoot: this.#projectRoot ?? this.#projects.get(this.#cwd)?.value?.root ?? this.#cwd,
       home: this.#home,
       listDir: this.#listDir,
       force: forcePath,
@@ -5128,7 +5159,7 @@ export class LocalTui implements TuiService {
             ...(this.#searchFileMentions === undefined ? {} : { searchFileMentions: this.#searchFileMentions }),
             ...(this.#searchSessions === undefined ? {} : { searchSessions: this.#searchSessions }),
             ...(this.#searchPlugins === undefined ? {} : { searchPlugins: this.#searchPlugins }),
-            ...(shortcutAt ? { gitContext: resolveGitStatusFiles(this.#cwd) } : {}),
+            ...(shortcutAt ? { gitContext: resolveGitStatusFiles(pathOptions.cwd, controller.signal) } : {}),
             signal: controller.signal,
           }, commands)
         void search.then((result) => {
@@ -6182,6 +6213,7 @@ export class LocalTui implements TuiService {
       this.#transcriptSearch = createTranscriptSearch()
       this.#ac = null
       this.#render()
+      this.#prepareSearch(this.#transcriptSearch)
       return true
     }
     if (action === 'retry') {
@@ -6760,6 +6792,37 @@ export class LocalTui implements TuiService {
     else set.add(key)
   }
 
+  #searchLayout() {
+    return {
+      width: this.#term.width(),
+      language: resolveUiLanguage(this.#uiLanguage),
+      colors: this.#colors,
+      themeName: this.#themeName,
+      terminal: this.#terminalColors,
+      compactLinks: this.#compactLinks,
+      ...(this.#colorDepth === undefined ? {} : { colorDepth: this.#colorDepth }),
+      mathMode: this.#mathMode,
+      mermaidMode: this.#mermaidMode,
+      showFileChanges: this.#showFileChanges,
+    }
+  }
+
+  // Use the pause before typing to lay out settled rows in short batches.
+  // Editing, closing the search, or switching sessions retires the work.
+  #prepareSearch(search: TranscriptSearchState): void {
+    const options = this.#searchLayout()
+    const rows = prepareSearchRows(this.#state, options)
+    const batch = (): void => {
+      if (this.#disposed || this.#transcriptSearch !== search || this.#term.width() !== options.width) return
+      const deadline = performance.now() + 4
+      do {
+        if (rows.next().done) return
+      } while (performance.now() < deadline)
+      setImmediate(batch).unref()
+    }
+    setImmediate(batch).unref()
+  }
+
   /**
    * Every occurrence of the active query, in reading order.
    *
@@ -6770,25 +6833,7 @@ export class LocalTui implements TuiService {
   #searchOccurrences(): readonly TranscriptSearchMatch[] {
     const search = this.#transcriptSearch
     if (search === null || search.query.trim() === '') return []
-    const options = {
-      width: this.#term.width(),
-      language: resolveUiLanguage(this.#uiLanguage),
-      colors: this.#colors,
-      themeName: this.#themeName,
-      terminal: this.#terminalColors,
-      compactLinks: this.#compactLinks,
-      ...(this.#colorDepth === undefined ? {} : { colorDepth: this.#colorDepth }),
-      mathMode: this.#mathMode,
-      mermaidMode: this.#mermaidMode,
-      toolsExpanded: this.#toolsExpanded,
-      expandedOutputs: this.#expandedOutputs,
-      hideThinking: true,
-      showFileChanges: this.#showFileChanges,
-      expandedTools: this.#detailedToolIds(),
-      expandedReasoning: this.#visibleReasoning(),
-      ...(this.#openedGroups === undefined ? {} : { openedGroups: this.#openedGroups }),
-    }
-    return searchMatches(renderedBlocks(this.#state, options as never), search.query)
+    return searchMatches(renderedBlocks(this.#state, this.#searchLayout()), search.query)
   }
 
   /** Fold one event into the active transcript search. */

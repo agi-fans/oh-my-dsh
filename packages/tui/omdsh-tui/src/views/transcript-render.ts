@@ -66,7 +66,7 @@ import { formatElapsed } from '../chrome/relative-time.ts'
 import { maskSecrets } from '../chrome/secret-mask.ts'
 import { formatOverlayHint } from './hotkey-format.ts'
 import {
-  matchedRows, searchMatches, transcriptSearchHint,
+  searchIndex, transcriptSearchHint,
   type SearchableBlock, type TranscriptSearchMatch,
 } from './transcript-search.ts'
 export { formatElapsed }
@@ -846,10 +846,21 @@ function reasoningSummaryRow(block: Extract<Block, { kind: 'assistant' }>, theme
     ?? ''
 }
 
+// The header animates independently. A payload is immutable until a new tool
+// block replaces it, so search and disclosure can share the same detail rows.
+const toolDetailsCache = new WeakMap<Block, { key: string; lines: readonly string[] }>()
+
 /** A disclosure header stays small; complete tool payloads are laid out only on demand. */
 function toolDisclosureLines(block: Extract<Block, { kind: 'tool' }>, theme: Theme, width: number, open: boolean, detailsKey = 'Alt+O', spinnerFrame = 0, raw = false, ptcSummary?: PtcSubcallSummary): string[] {
   const rows = toolRowLine(block, theme, width, spinnerFrame, open, open ? undefined : ptcSummary)
-  if (open) appendAll(rows, toolBlockLines(block, theme, width, raw ? 'details' : 'full', detailsKey, false))
+  if (!open) return rows
+  const key = [theme.key, width, raw, detailsKey].join('\0')
+  let details = toolDetailsCache.get(block)
+  if (details?.key !== key) {
+    details = { key, lines: toolBlockLines(block, theme, width, raw ? 'details' : 'full', detailsKey, false) }
+    toolDetailsCache.set(block, details)
+  }
+  appendAll(rows, details.lines)
   return rows
 }
 
@@ -872,9 +883,7 @@ interface GroupRenderContext {
   themeName: ThemeName
   depth: ColorDepth
   width: number
-  matches: ReadonlySet<number>
-  /** Every query occurrence, indexed by block, for O(1) lookup in the painter. */
-  occurrencesByBlock: ReadonlyMap<number, readonly TranscriptSearchMatch[]>
+  matches: ReadonlyMap<number, readonly TranscriptSearchMatch[]>
   /** Thoughts the reader has opened past the transcript's folded default. */
   openedThoughts: ReadonlySet<string>
   /**
@@ -933,33 +942,43 @@ function groupMemberLines(
       : block.kind === 'notice' ? blockLines(block, theme, width) : []
     groupMemberCache.set(block, { signature, lines })
   }
-  const painted = [...paintSearch(lines, index, context.occurrencesByBlock.get(index), theme)]
+  const painted = [...lines]
   if (options.selectedProcess === index && painted.length > 0) {
     painted[0] = theme.fg('accent', '❯') + sliceCells(painted[0]!, 1, Math.max(0, width - 1))
   }
   return painted
 }
 
-/**
- * Paint the query occurrences of one block onto its rows.
- *
- * One painter for both the run path and the block path: painting the row instead
- * of the occurrence was the original defect, and having two copies of the fix
- * would let one of them regress back to it.
- */
-function paintSearch(
-  lines: readonly string[],
-  block: number,
-  occurrences: readonly TranscriptSearchMatch[] | undefined,
+/** Apply search ink to a fresh viewport, leaving the cached document untouched. */
+function paintSearchWindow(
+  lines: string[],
+  transcript: TranscriptBody,
+  first: number,
+  end: number,
+  frameStart: number,
   theme: Theme,
-): readonly string[] {
-  if (occurrences === undefined || occurrences.length === 0) return lines
-  const spansByRow = matchedRows(occurrences, block)
-  if (spansByRow.size === 0) return lines
-  return lines.map((line, row) => {
-    const spans = spansByRow.get(row)
-    return spans === undefined ? line : inverseSpans(line, spans, theme)
-  })
+): void {
+  for (const [block, hits] of transcript.matches) {
+    const start = transcript.blockStarts[block]!
+    const until = Math.min(end, transcript.blockStarts[block + 1] ?? transcript.lines.length)
+    if (start >= end || until <= first) continue
+    // A single expanded tool can contain thousands of matching rows.
+    let lo = 0
+    let hi = hits.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (start + hits[mid]!.row < first) lo = mid + 1
+      else hi = mid
+    }
+    while (lo < hits.length) {
+      const row = hits[lo]!.row
+      if (start + row >= until) break
+      const from = lo++
+      while (lo < hits.length && hits[lo]!.row === row) lo++
+      const at = frameStart + start + row - first
+      lines[at] = inverseSpans(lines[at]!, hits.slice(from, lo), theme)
+    }
+  }
 }
 
 /**
@@ -1239,9 +1258,10 @@ function renderTranscriptBoundary(label: string, theme: Theme, width: number): s
  * is replaced rather than mutated whenever the transcript changes.
  */
 const RENDERED_BLOCK_CACHE_MAX_KEYS = 8
+const searchableRows = new WeakMap<Block, { key: string; source: SearchableBlock }>()
 const renderedBlockCache = new WeakMap<readonly Block[], Map<string, readonly SearchableBlock[]>>()
 
-export function renderedBlocks(state: TranscriptState, options: {
+interface SearchLayoutOptions {
   language?: import('../locale/index.ts').UiLanguage
   width: number
   colors?: boolean
@@ -1259,7 +1279,9 @@ export function renderedBlocks(state: TranscriptState, options: {
   rawTools?: ReadonlySet<string>
   expandedReasoning?: ReadonlySet<string>
   openedGroups?: ReadonlySet<string>
-}): readonly SearchableBlock[] {
+}
+
+function searchProjection(options: SearchLayoutOptions) {
   const theme = createTheme(
     options.colors === true,
     options.colorDepth ?? 'truecolor',
@@ -1270,6 +1292,37 @@ export function renderedBlocks(state: TranscriptState, options: {
   )
   const key = [options.width, options.colors, options.colorDepth ?? 'truecolor', options.themeName,
     options.language, options.compactLinks, terminalColorsKey(options.terminal), options.mathMode, options.mermaidMode, options.showFileChanges !== false].join('\0')
+  // A streaming append copies the array but keeps all settled block identities.
+  const project = (block: Block, index: number): SearchableBlock => {
+    const prior = searchableRows.get(block)
+    if (prior?.key === key && prior.source.block === index) return prior.source
+    const source = {
+      block: index,
+      lines: block.kind === 'workspace' && options.showFileChanges === false ? [] : renderedRows(block, theme, options).map(stripAnsi),
+    }
+    searchableRows.set(block, { key, source })
+    return source
+  }
+  return { key, project }
+}
+
+/**
+ * Let the host prepare common rows between opening search and the first key.
+ * Leave unusually large payloads for an actual query, as one block cannot yield.
+ */
+export function* prepareSearchRows(state: TranscriptState, options: SearchLayoutOptions): Generator<void> {
+  const { key, project } = searchProjection(options)
+  if (renderedBlockCache.get(state.blocks)?.has(key)) return
+  for (const [index, block] of state.blocks.entries()) {
+    const size = block.kind === 'tool' ? block.args.length + block.output.length
+      : block.kind === 'assistant' ? block.text.length + block.reasoning.length : Infinity
+    if (size <= 16 * 1024) project(block, index)
+    yield
+  }
+}
+
+export function renderedBlocks(state: TranscriptState, options: SearchLayoutOptions): readonly SearchableBlock[] {
+  const { key, project } = searchProjection(options)
   const existing = renderedBlockCache.get(state.blocks)
   const cached = existing?.get(key)
   if (cached !== undefined) {
@@ -1277,12 +1330,7 @@ export function renderedBlocks(state: TranscriptState, options: {
     existing!.set(key, cached)
     return cached
   }
-  const blocks: SearchableBlock[] = state.blocks.map((block, index) => ({
-    block: index,
-    // The source text is the fallback for a block kind the painter does not lay
-    // out as rows of its own; matching something is better than matching nothing.
-    lines: block.kind === 'workspace' && options.showFileChanges === false ? [] : renderedRows(block, theme, options).map(stripAnsi),
-  }))
+  const blocks = state.blocks.map(project)
   const byKey = existing ?? new Map<string, readonly SearchableBlock[]>()
   while (byKey.size >= RENDERED_BLOCK_CACHE_MAX_KEYS) {
     byKey.delete(byKey.keys().next().value!)
@@ -1386,6 +1434,7 @@ interface TranscriptBodyCache {
   depth: ColorDepth
   themeName: ThemeName
   terminalKey: string
+  linkScope: string | undefined
   spinnerFrame: number
   toolsExpanded: boolean
   expandedTools: string
@@ -1394,9 +1443,8 @@ interface TranscriptBodyCache {
   hideThinking: boolean
   showFileChanges: boolean
   openedGroups: string
-  /** Query/focus/match signature; search painting must invalidate the cache. */
+  /** Normalized query controlling which disclosures are open. */
   searchKey: string
-  searchRow: number | undefined
   /** A settled turn's length lands on its run's header without touching a block. */
   turnSpans: TranscriptState['turnSpans']
   /**
@@ -1807,7 +1855,7 @@ interface TranscriptBody {
   liveFrom: number | undefined
   /** Every query occurrence in this layout, for the composer hint's count. */
   occurrences: readonly TranscriptSearchMatch[]
-  searchRow: number | undefined
+  matches: ReadonlyMap<number, readonly TranscriptSearchMatch[]>
   resolveStickyHeaders: (offset: number, bodyLength: number) => readonly { start: number; end: number; text: string }[]
 }
 
@@ -1861,19 +1909,13 @@ function renderTranscriptBody(
     ? spinnerFrame
     : -1
   const search = options.transcriptSearch
-  const searchKey = search === undefined ? '' : `${search.query}\u0000${search.focus}`
-  /*
-   * The fold logic asks "does this range contain a hit", which is a question about
-   * blocks; the painter asks "which cells on this row". Both are answered from one
-   * occurrence list, computed from the rendered rows so a hit cannot exist in the
-   * count and be missing from the paint.
-   *
-   * It is computed before the cache check because the composer hint reports its
-   * length: a cache hit still has to say how many matches there are.
-   */
-  const occurrences = search === undefined || search.query.trim() === ''
-    ? []
-    : searchMatches(renderedBlocks(state, options), search.query)
+  const searchResult = search === undefined || search.query.trim() === ''
+    ? undefined : searchIndex(renderedBlocks(state, options), search.query)
+  const occurrences = searchResult?.matches ?? []
+  const matches = searchResult?.byBlock ?? new Map<number, readonly TranscriptSearchMatch[]>()
+  const searchKey = searchResult?.needle ?? ''
+  // A hit already opens its group. Moving between hits only changes the viewport.
+  const focusBlock = options.focusBlock !== undefined && matches.has(options.focusBlock) ? undefined : options.focusBlock
   const cacheSlot = options.renderCache === undefined ? undefined : transcriptRenderCacheSlots.get(options.renderCache)
   const isolatedWithoutSlot = options.renderCache !== undefined && cacheSlot === undefined
   const emitCache = (event: TranscriptRenderCacheEvent): void => { cacheSlot?.onEvent?.(event) }
@@ -1887,6 +1929,7 @@ function renderTranscriptBody(
     && entry.depth === depth
     && entry.themeName === themeName
     && entry.terminalKey === terminalKey(options)
+    && entry.linkScope === options.linkScope
     && entry.spinnerFrame === animatedSpinnerFrame
     && entry.mathMode === options.mathMode
     && entry.mermaidMode === options.mermaidMode
@@ -1903,7 +1946,7 @@ function renderTranscriptBody(
     && entry.turnDetailsKey === options.turnDetailsKey
     && entry.searchKey === searchKey
     && entry.status === state.status
-    && entry.focusBlock === options.focusBlock
+    && entry.focusBlock === focusBlock
     && entry.selectedProcess === options.selectedProcess
   const fromCache = (entry: TranscriptBodyCache): TranscriptBody => ({
     lines: entry.lines,
@@ -1914,9 +1957,7 @@ function renderTranscriptBody(
     foldShape: entry.foldShape,
     foldMarks: entry.foldMarks,
     liveFrom: entry.liveFrom,
-    searchRow: entry.searchRow,
-    // Recomputed on a cache hit from the same input, so the hint's count is
-    // never a stale number left over from an earlier query.
+    matches,
     occurrences,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
   })
@@ -1981,19 +2022,6 @@ function renderTranscriptBody(
     }
   }
 
-  const focusHit = search === undefined ? undefined : occurrences[search.focus]
-  let searchRow: number | undefined
-  const matches = new Set<number>()
-  const occurrencesByBlock = new Map<number, TranscriptSearchMatch[]>()
-  for (const match of occurrences) {
-    matches.add(match.block)
-    let list = occurrencesByBlock.get(match.block)
-    if (list === undefined) {
-      list = []
-      occurrencesByBlock.set(match.block, list)
-    }
-    list.push(match)
-  }
   let lines: string[] = []
   let fileRegions: TranscriptFileRegion[] = []
   let disclosures: TranscriptDisclosure[] = []
@@ -2046,7 +2074,7 @@ function renderTranscriptBody(
   // Thoughts a search hit has to show in full, beyond what the reader opened.
   const openedThoughts = new Set<string>(options.expandedReasoning ?? [])
   const searchOutputs = new Set(options.expandedOutputs)
-  for (const index of matches) {
+  for (const index of matches.keys()) {
     const block = state.blocks[index]
     if (block?.kind === 'assistant' && block.reasoning !== '') openedThoughts.add(reasoningKey(block))
     if (block?.kind === 'commandOutput' || block?.kind === 'aside') searchOutputs.add(block)
@@ -2091,7 +2119,7 @@ function renderTranscriptBody(
   const ptcSummaries = ptcSubcallSummary(state.blocks)
   const context: GroupRenderContext = {
     blocks: state.blocks, theme, themeName, depth, width: options.width,
-    matches, occurrencesByBlock, options: { ...options, expandedReasoning: openedThoughts, expandedOutputs: searchOutputs },
+    matches, options: { ...options, expandedReasoning: openedThoughts, expandedOutputs: searchOutputs },
     openedThoughts,
     spinnerFrame,
     ptcSummaries,
@@ -2202,19 +2230,9 @@ function renderTranscriptBody(
           answer, options, theme, themeName, depth, toolsExpanded,
           absorbed.has(group.answer),
         )
-        const thoughtLines = thoughtHit
-          ? groupMemberLines(group.answer, context, true).length + 1 : 0
-        if (focusHit?.block === group.answer && thoughtRow !== undefined && thoughtLines > 0) {
-          searchRow = focusHit.row < thoughtLines
-            ? bodyRow + thoughtRow + focusHit.row
-            : lines.length + focusHit.row - thoughtLines
-        }
-        const blockHits = occurrencesByBlock.get(group.answer)
-        const answerHits = blockHits === undefined || thoughtLines === 0
-          ? blockHits
-          : blockHits.map(hit => ({ ...hit, row: hit.row - thoughtLines }))
-        appendAll(lines, paintSearch(rendered, group.answer, answerHits, theme))
-        if (thoughtHit && thoughtRow !== undefined) blockStarts[group.answer] = bodyRow + thoughtRow
+        // The thought is the final member of the run. Its separator and
+        // answer are contiguous, just as in the searchable block's rows.
+        appendAll(lines, rendered)
         if ((thoughtHit || options.selectedProcess === group.answer) && thoughtRow !== undefined) offsets.set(group.answer, thoughtRow)
         // One block, two rows: the run painted its thought above, this painted
         // its words below. A search hit can be in either, and the offset has to
@@ -2312,7 +2330,7 @@ function renderTranscriptBody(
       })
     }
     regionsAt(index, lines.length, rendered.length, expanded)
-    appendAll(lines, paintSearch(rendered, index, occurrencesByBlock.get(index), theme))
+    appendAll(lines, rendered)
     blockDrawStarts[index] = blockStarts[index]!
     previous = block
   }
@@ -2345,6 +2363,7 @@ function renderTranscriptBody(
     depth,
     themeName,
     terminalKey: terminalKey(options),
+    linkScope: options.linkScope,
     spinnerFrame: animatedSpinnerFrame,
     toolsExpanded,
     expandedTools,
@@ -2355,10 +2374,9 @@ function renderTranscriptBody(
     openedGroups,
     expandedOutputs,
     searchKey,
-    searchRow,
     turnSpans: state.turnSpans,
     status: state.status,
-    focusBlock: options.focusBlock,
+    focusBlock,
     selectedProcess: options.selectedProcess,
     foldShape,
     foldMarks,
@@ -2371,7 +2389,7 @@ function renderTranscriptBody(
   rememberCache(entry)
   emitCache(resume === undefined ? 'full' : 'resume')
   return {
-    lines, blockStarts, blockDrawStarts, fileRegions, disclosures, foldShape, foldMarks, liveFrom, occurrences, searchRow,
+    lines, blockStarts, blockDrawStarts, fileRegions, disclosures, foldShape, foldMarks, liveFrom, occurrences, matches,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
   }
 }
@@ -3319,7 +3337,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const focusStart = focusIndex === undefined ? undefined : options.focusBlockEdge === 'end'
     ? Math.max(0, (transcript.blockStarts[focusIndex + 1] ?? transcript.lines.length) - Math.max(1, budget - 2))
     : focusRow === undefined ? undefined : focusHit !== undefined && focusHit.block === focusIndex
-      ? transcript.searchRow ?? focusRow + focusHit.row
+      ? focusRow + focusHit.row
       : focusRow + focusOffset
   const requestedStart = focusStart === undefined
     ? (options.scrollStart ?? Number.POSITIVE_INFINITY)
@@ -3337,6 +3355,13 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const visible = windowed?.lines ?? body
 
   const lines: string[] = [...visible]
+  if (transcript.matches.size > 0) {
+    const range = windowed === undefined
+      ? { documentStart: Math.max(0, body.length - budget), documentEnd: body.length, frameStart: Math.max(0, body.length - budget) }
+      : windowed.documentRows
+    if (range != null) paintSearchWindow(lines, transcript, range.documentStart - transcriptStart,
+      range.documentEnd - transcriptStart, range.frameStart, theme)
+  }
   const showJump = !hasOverlay && windowed !== undefined && budget >= 3
     && (windowed.hiddenBelow > 0 || (options.openedGroups?.size ?? 0) > 0 || options.toolsExpanded === true)
   const jumpText = truncateToWidth('↓ Latest · End', width)

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Changed
+
+- Made the loading animation smoother in full motion mode. Reduced motion keeps its previous speed.
+- Sped up search and result navigation in long sessions. Large tool outputs, streaming code blocks, tables, and long replies also refresh more smoothly.
+
+### Fixed
+
+- Moved Git checks into the background so startup, directory changes, turn completion, and `@` suggestions no longer pause typing or the loading animation while Git runs.
+
 ## [0.35.0] - 2026-12-28
 
 ### Added

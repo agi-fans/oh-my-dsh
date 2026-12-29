@@ -417,7 +417,40 @@ function flowLines(token: Token, theme: Theme, width: number, style?: MarkdownSt
 
 const tableSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: MarkdownStyle): string[] {
+interface CellLayout {
+  text: string
+  floor: number
+  natural: number
+  minimum: number
+  wrapped?: { width: number; parts: string[] }
+}
+
+// Bound reuse by count and row size. Match the resolved cell or Prism
+// output so a later link definition or multiline token can still change a row.
+const streamingCells = new Map<string, CellLayout>()
+const streamingCode = new Map<string, string[]>()
+let codeContext: string | undefined
+const MAX_ROW_ENTRIES = 8192
+const MAX_ROW_CHARS = 512
+
+function measureCell(text: string, streaming: boolean): CellLayout {
+  const cached = streaming ? streamingCells.get(text) : undefined
+  if (cached !== undefined) return cached
+  let floor = 1
+  for (const { segment } of tableSegmenter.segment(stripAnsi(text))) floor = Math.max(floor, graphemeWidth(segment))
+  let natural = 1
+  for (const line of text.split('\n')) natural = Math.max(natural, visibleWidth(line))
+  let minimum = floor
+  for (const word of text.split(/\s+/u)) minimum = Math.max(minimum, Math.min(30, visibleWidth(word)))
+  const layout = { text, floor, natural, minimum }
+  if (streaming && text.length <= MAX_ROW_CHARS) {
+    if (streamingCells.size >= MAX_ROW_ENTRIES) streamingCells.clear()
+    streamingCells.set(text, layout)
+  }
+  return layout
+}
+
+function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: MarkdownStyle, streaming = false): string[] {
   const renderCell = (cell: Tokens.TableCell): string => expandTabs(renderInlineTokens(cell.tokens, theme, style), 8, 0)
   const header = token.header.map(renderCell)
   const rows = token.rows.map(row => row.map(renderCell))
@@ -434,22 +467,21 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
   }
   if (available < cols) return fallback()
 
-  const columns = Array.from({ length: cols }, (_, i) => [header[i] ?? '', ...rows.map(row => row[i] ?? '')])
   // A wide grapheme cannot be split into a one-cell column.
-  const floors = columns.map(cells => Math.max(1, ...cells.map(text => {
-    let widest = 1
-    for (const { segment } of tableSegmenter.segment(stripAnsi(text))) widest = Math.max(widest, graphemeWidth(segment))
-    return widest
-  })))
+  const floors = header.map(() => 1)
+  const natural = header.map(() => 1)
+  let minimums = header.map(() => 1)
+  const measureRow = (row: string[]): CellLayout[] => row.map((text, col) => {
+    const cell = measureCell(text, streaming)
+    floors[col] = Math.max(floors[col]!, cell.floor)
+    natural[col] = Math.max(natural[col]!, cell.natural)
+    minimums[col] = Math.max(minimums[col]!, cell.minimum)
+    return cell
+  })
+  const measuredHeader = measureRow(header)
+  const measuredRows = rows.map(measureRow)
   const floorTotal = floors.reduce((total, value) => total + value, 0)
   if (available < floorTotal) return fallback()
-
-  const natural = columns.map(cells => Math.max(1, ...cells.flatMap(text => text.split('\n').map(visibleWidth))))
-  const longestWord = (text: string): number => Math.min(
-    30,
-    Math.max(1, ...text.split(/\s+/u).filter(Boolean).map(word => visibleWidth(word))),
-  )
-  let minimums = columns.map((cells, i) => Math.max(floors[i] ?? 1, ...cells.map(longestWord)))
   let minimumTotal = minimums.reduce((total, value) => total + value, 0)
   if (minimumTotal > available) {
     const remaining = available - floorTotal
@@ -486,14 +518,20 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
     }
   }
 
+  const wrapCell = (cell: CellLayout, col: number): string[] => {
+    const width = widths[col] ?? 1
+    if (cell.wrapped?.width === width) return cell.wrapped.parts
+    const parts = wrapTextStable(cell.text, width)
+    if (parts.length <= 8) cell.wrapped = { width, parts }
+    return parts
+  }
   if (widths.some((value, col) => value < Math.min(4, natural[col] ?? 1)
-    || value < 12 && rows.some(row => wrapTextStable(row[col] ?? '', value).length > 8))) return fallback()
+    || value < 12 && measuredRows.some(row => wrapCell(row[col]!, col).length > 8))) return fallback()
 
   const h = BOX.horizontal
   const v = theme.fg('borderMuted', BOX.vertical)
   const join = (left: string, fill: string[], mid: string, right: string): string =>
     theme.fg('borderMuted', left + h + fill.join(h + mid + h) + h + right)
-  const wrapCell = (text: string, col: number): string[] => wrapTextStable(text, widths[col] ?? 1)
   const paintRow = (cells: string[][], emphasize: boolean): string[] => {
     const height = Math.max(1, ...cells.map(parts => parts.length))
     const out: string[] = []
@@ -517,10 +555,10 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
   const fills = widths.map(w => h.repeat(w))
   const lines = [
     join(BOX.topLeft, fills, BOX.teeDown, BOX.topRight),
-    ...paintRow(header.map((cell, i) => wrapCell(cell, i)), true),
+    ...paintRow(measuredHeader.map(wrapCell), true),
     join(BOX.teeRight, fills, BOX.cross, BOX.teeLeft),
   ]
-  const paintedRows = rows.map(row => paintRow(row.map((cell, i) => wrapCell(cell, i)), false))
+  const paintedRows = measuredRows.map(row => paintRow(row.map(wrapCell), false))
   for (let rowIndex = 0; rowIndex < paintedRows.length; rowIndex += 1) {
     const row = paintedRows[rowIndex]!
     appendStrings(lines, row)
@@ -540,7 +578,7 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
  * block-border ink says "this is code" in one column and holds for every
  * wrapped row, so a long line that wraps still reads as part of the block.
  */
-function renderCode(token: Tokens.Code, theme: Theme, width: number, style?: MarkdownStyle): string[] {
+function renderCode(token: Tokens.Code, theme: Theme, width: number, style?: MarkdownStyle, context?: string): string[] {
   const lang = (token.lang ?? '').trim()
   const rows = token.text.split('\n')
   const gutter = width > CODE_GUTTER ? CODE_GUTTER : width > 2 ? 2 : width > 1 ? 1 : 0
@@ -566,12 +604,25 @@ function renderCode(token: Tokens.Code, theme: Theme, width: number, style?: Mar
   } else if (label !== '' && visibleWidth(label) <= inner) {
     lines.push(rail + paintFg(theme, ink(style, 'dim'), label, style))
   }
-  for (let i = 0; i < rows.length; i += 1) {
-    const body = highlighted[i] ?? ''
+  if (context !== undefined && context !== codeContext) {
+    streamingCode.clear()
+    codeContext = context
+  }
+  const reset = theme.colors ? '\x1b[39m' + openBase(theme, style) : ''
+  for (const body of highlighted) {
+    const cached = context === undefined ? undefined : streamingCode.get(body)
+    if (cached !== undefined) {
+      appendStrings(lines, cached)
+      continue
+    }
     // Tabs resolve against the column the rail already occupies.
-    const wrapped = wrapCode(expandTabs(body, 8, gutter), inner)
-    for (const line of wrapped) lines.push(rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line)
-      + (theme.colors ? '\x1b[39m' + openBase(theme, style) : ''))
+    const painted = wrapCode(expandTabs(body, 8, gutter), inner).map(line =>
+      rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line) + reset)
+    appendStrings(lines, painted)
+    if (context !== undefined && body.length <= MAX_ROW_CHARS && painted.length <= 8) {
+      if (streamingCode.size >= MAX_ROW_ENTRIES) streamingCode.clear()
+      streamingCode.set(body, painted)
+    }
   }
   return lines
 }
@@ -842,6 +893,14 @@ function renderTokenList(
   for (const token of tokens) {
     if (context === undefined) {
       appendStrings(target, renderTokens([token], theme, width, 0, style))
+      continue
+    }
+    // Avoid serializing and caching a full growing table or fence at each tick.
+    if (token === tokens.at(-1) && (token.type === 'table' || token.type === 'code')) {
+      const lines = token.type === 'table'
+        ? renderTable(token as Tokens.Table, theme, width, style, true)
+        : renderCode(token as Tokens.Code, theme, width, style, context)
+      appendStrings(target, withStyledLines(theme, style, lines))
       continue
     }
     const byContext = tokenLayouts.get(token)

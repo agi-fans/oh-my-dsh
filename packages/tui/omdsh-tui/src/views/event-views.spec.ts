@@ -1298,6 +1298,15 @@ describe('blockLines', () => {
 })
 
 describe('renderView', () => {
+  it('updates links in a cached transcript when the repository root arrives', () => {
+    const state = { ...initialTranscript(), blocks: [{ kind: 'assistant' as const, text: '[file](src/file.ts)', reasoning: '' }] }
+    const options = { width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: true }
+    const first = renderView(state, { ...options, linkScope: 'cwd', resolveLink: () => 'file:///cwd/src/file.ts' })
+    const next = renderView(state, { ...options, linkScope: 'repo', resolveLink: () => 'file:///repo/src/file.ts' })
+    expect(first.lines.join('')).toContain('file:///cwd/src/file.ts')
+    expect(next.lines.join('')).toContain('file:///repo/src/file.ts')
+  })
+
   it('reuses transcript layout across activity-only state and spinner changes', () => {
     let textReads = 0
     const block = {
@@ -1363,6 +1372,23 @@ describe('renderView', () => {
 
     expect(textReads).toBe(readsAfterInitialLayout)
     expect(second.lines).not.toEqual(first.lines)
+  })
+
+  it('keeps expanded tool rows through spinner ticks and reflows them on resize or replacement', () => {
+    const output = 'payload '.repeat(30) + 'done'
+    const tool = { kind: 'tool' as const, callId: ToolCallId('live'), name: 'bash', args: '{}', status: 'running' as const, output }
+    const state = { ...initialTranscript(), status: 'running' as const, blocks: [tool] }
+    const options = { width: 64, height: 24, colors: false, model: 'm', input: '', inputCursor: 0, toolsExpanded: true }
+    const first = renderView(state, { ...options, spinnerFrame: 0 })
+    const second = renderView(state, { ...options, spinnerFrame: 1 })
+    const narrow = renderView(state, { ...options, width: 32 })
+    const payload = (line: string): boolean => line.includes('payload')
+    expect(first.lines.some(payload)).toBe(true)
+    expect(first.lines.filter(payload)).toEqual(second.lines.filter(payload))
+    expect(narrow.lines.filter(payload).length).toBeGreaterThan(first.lines.filter(payload).length)
+    const replaced = renderView({ ...state, blocks: [{ ...tool, output: 'new result', status: 'ok' }] }, options)
+    expect(replaced.lines.join('\n')).toContain('new result')
+    expect(replaced.lines.some(payload)).toBe(false)
   })
 
   it('separates adjacent outputs from different slash commands', () => {

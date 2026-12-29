@@ -56,36 +56,58 @@ export interface TranscriptSearchMatch {
 
 /** One block's rendered lines, already stripped of SGR. */
 export interface SearchableBlock {
-  block: number
-  lines: readonly string[]
+  readonly block: number
+  readonly lines: readonly string[]
 }
 
-/**
- * Every occurrence the query has across the rendered transcript, in reading order.
- *
- * Occurs more than once per row are all reported: the reader stepping with `n`
- * should visit each one rather than each row.
- */
-export function searchMatches(blocks: readonly SearchableBlock[], query: string): TranscriptSearchMatch[] {
-  const needle = needleOf(query)
-  if (needle === '') return []
-  const matches: TranscriptSearchMatch[] = []
-  for (const { block, lines } of blocks) {
-    for (const [row, line] of lines.entries()) {
-      const lower = line.toLowerCase()
-      const width = visibleWidth(needle)
-      let from = 0
-      for (;;) {
-        const at = lower.indexOf(needle, from)
-        if (at < 0) break
-        matches.push({ block, row, start: visibleWidth(line.slice(0, at)), width })
-        // Advance past this occurrence so overlapping repeats stay distinct and
-        // the scan cannot stall on a zero-width needle.
-        from = at + Math.max(1, needle.length)
-      }
+interface SearchIndex {
+  readonly needle: string
+  readonly matches: readonly TranscriptSearchMatch[]
+  readonly byBlock: ReadonlyMap<number, readonly TranscriptSearchMatch[]>
+}
+
+// Both keys are immutable renderer projections. Retain only the latest query
+// per block and per document, including empty results for unchanged blocks.
+const documentMatches = new WeakMap<readonly SearchableBlock[], SearchIndex>()
+const blockMatches = new WeakMap<SearchableBlock, { needle: string; hits: TranscriptSearchMatch[] }>()
+
+function findInBlock(source: SearchableBlock, needle: string, width: number): TranscriptSearchMatch[] {
+  const cached = blockMatches.get(source)
+  if (cached?.needle === needle) return cached.hits
+  const hits: TranscriptSearchMatch[] = []
+  for (const [row, line] of source.lines.entries()) {
+    const lower = line.toLowerCase()
+    for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length)) {
+      hits.push({ block: source.block, row, start: visibleWidth(line.slice(0, at)), width })
     }
   }
-  return matches
+  blockMatches.set(source, { needle, hits })
+  return hits
+}
+
+/** One ordered list for navigation and the corresponding per-block hits for layout. */
+export function searchIndex(blocks: readonly SearchableBlock[], query: string): SearchIndex {
+  const needle = needleOf(query)
+  const cached = documentMatches.get(blocks)
+  if (cached?.needle === needle) return cached
+  const matches: TranscriptSearchMatch[] = []
+  const byBlock = new Map<number, readonly TranscriptSearchMatch[]>()
+  if (needle !== '') {
+    const width = visibleWidth(needle)
+    for (const source of blocks) {
+      const hits = findInBlock(source, needle, width)
+      if (hits.length === 0) continue
+      byBlock.set(source.block, hits)
+      for (const hit of hits) matches.push(hit)
+    }
+  }
+  const index = { needle, matches, byBlock }
+  documentMatches.set(blocks, index)
+  return index
+}
+
+export function searchMatches(blocks: readonly SearchableBlock[], query: string): readonly TranscriptSearchMatch[] {
+  return searchIndex(blocks, query).matches
 }
 
 /** Rows of one block that carry a hit, for painting. */

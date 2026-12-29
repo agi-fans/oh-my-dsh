@@ -29,6 +29,18 @@ describe('renderInline', () => {
 })
 
 describe('renderMarkdown', () => {
+  it.each([false, true])('reflows growing tables and multiline code exactly like a fresh render (color=%s)', colors => {
+    const theme = createTheme(colors, 'truecolor')
+    const table = '| Left | Right |\n| :--- | ---: |\n| 中文 | [late][id] |\n'
+    const code = '```ts\n\tconst name = "🐳"\n/* comment\n\tconst value = 1'
+    for (const width of [64, 25, 12, 64]) {
+      for (const source of [
+        table, table + '| a much longer column | 🐳 |', table.replace('---:', ':---:'),
+        table + '\n[id]: https://example.com\n', code, code + '\n*/\nconst next = 2', code + '\n*/\n```',
+      ]) expect(renderStreamingMarkdown(source, theme, width)).toEqual(renderMarkdown(source, theme, width))
+    }
+  })
+
   it.each([false, true])('matches a fresh document render at every streaming prefix (color=%s)', colors => {
     const theme = createTheme(colors, 'truecolor')
     const sources = [

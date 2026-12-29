@@ -27,6 +27,20 @@ describe('streaming reveal', () => {
     expect(revealStreamingAssistant(state, 3).blocks.at(-1)).toMatchObject({ reasoning: '想💭', text: 'e\u0301' })
   })
 
+  it('slices around checkpoints after a combining mark or emoji extends the last cluster', () => {
+    const prefix = '字'.repeat(127)
+    for (const text of [prefix + 'e', prefix + 'e\u0301', prefix + '👩', prefix + '👩‍💻', prefix + '👩‍💻' + '🇨🇳🐳'.repeat(70)]) {
+      const clusters = oracleClusters(text)
+      const state = streaming('想💭', text)
+      expect(streamingAssistantUnits(state)).toBe(clusters.length + 2)
+      for (const n of [126, 127, 128, 129, 255, 256, 257]) {
+        expect(revealStreamingAssistant(state, n + 2).blocks[0]).toMatchObject({
+          reasoning: '想💭', text: clusters.slice(0, n).join(''),
+        })
+      }
+    }
+  })
+
   it('catches up in bounded frames and preserves settled state identity', () => {
     expect(nextRevealStep(0)).toBe(3)
     expect(nextRevealStep(80)).toBe(10)
