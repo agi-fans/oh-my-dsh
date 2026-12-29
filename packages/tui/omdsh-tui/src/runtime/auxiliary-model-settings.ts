@@ -131,13 +131,16 @@ function taskSummaryLabel(ctx: Context, task: AuxiliarySlotDescriptor, pref: Ret
   return pref.reasoningEffort === undefined ? target : `${target} · ${pref.reasoningEffort}`
 }
 
-export function auxiliaryModelSettingsEntry(ctx: Context): PluginSettingsEntry[] {
+export function auxiliaryModelSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]): PluginSettingsEntry[] {
   const service = ctx.get('auxiliaryModel')
-  const section = describe(ctx, AUXILIARY_SETTINGS_NS)
-  if (service === undefined || section === undefined) return []
+  if (service === undefined) return []
+  const snapshot = sections ?? ctx.settings.describe({ redactSecrets: true })
+  const byNs = new Map<string, SettingsDescriptor>(snapshot.map(section => [String(section.ns), section]))
+  const section = byNs.get(AUXILIARY_SETTINGS_NS)
+  if (section === undefined) return []
   const shared = readSharedPreference(section)
   const tasks = service.list()
-  const overriddenTasks = tasks.filter(task => readTaskPreference(describe(ctx, task.settingsNs)).hasUserOverride).length
+  const overriddenTasks = tasks.filter(task => readTaskPreference(byNs.get(task.settingsNs)).hasUserOverride).length
   const base = shared.model === 'automatic' ? text(ctx, 'Automatic') : formatRoute(shared.model)
   const summary = overriddenTasks > 0
     ? `${base} · ${text(ctx, overriddenTasks === 1 ? '1 task override' : '{count} task overrides', { count: overriddenTasks })}`

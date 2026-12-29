@@ -658,4 +658,17 @@ describe('streaming markdown prefix reuse', () => {
     expect(unsafe).not.toContain('\x1b[4m')
     expect(stripAnsi(unsafe)).toBe('click (javascript:alert(1))')
   })
+
+  it('matches renderMarkdown while a streaming table grows and widens columns', () => {
+    const theme = createTheme(true, 'truecolor', 'dark')
+    const chunks = [
+      '| Col | Val |\n| --- | --- |\n| a | 1 |',
+      '| Col | Val |\n| --- | --- |\n| a | 1 |\n| b | 2 |',
+      '| Col | Val |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n| much-wider-column | **bold** value 🐳 |',
+      '| Col | Val |\n| --- | --- |\n| a | 1 |\n| b | 2 |\n| much-wider-column | **bold** value 🐳 |\n| c | 3 |',
+    ]
+    for (const table of chunks) {
+      expect(renderStreamingMarkdown(table, theme, 80)).toEqual(renderMarkdown(table, theme, 80))
+    }
+  })
 })

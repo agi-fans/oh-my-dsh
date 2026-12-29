@@ -307,7 +307,7 @@ export function applyStreamChunk(state: TranscriptState, delta: StreamDelta): Tr
   if (chunk.type === 'tool-call-delta') {
     const blocks = editableBlocks(state, false)
     dropRetryNotice(blocks)
-    const index = blocks.findIndex(block => block.kind === 'tool' && block.callId === chunk.id)
+    const index = blocks.findLastIndex(block => block.kind === 'tool' && block.callId === chunk.id)
     const existing = blocks[index]
     if (existing?.kind === 'tool') {
       blocks[index] = {

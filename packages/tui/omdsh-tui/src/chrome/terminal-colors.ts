@@ -212,6 +212,13 @@ const XTERM_256: readonly { index: number; lab: [number, number, number] }[] = (
 })()
 
 const xterm256Cache = new Map<string, number>()
+const XTERM_256_CACHE_MAX = 4096
+
+function rememberXterm256(key: string, value: number): number {
+  if (xterm256Cache.size >= XTERM_256_CACHE_MAX) xterm256Cache.clear()
+  xterm256Cache.set(key, value)
+  return value
+}
 
 /**
  * The xterm-256 entry closest to `color` in Oklab, from the fixed cube and
@@ -245,8 +252,7 @@ export function nearestXterm256Grey(color: Rgb): number {
       best = entry.index
     }
   }
-  xterm256Cache.set(key, best)
-  return best
+  return rememberXterm256(key, best)
 }
 
 export function nearestXterm256(color: Rgb): number {
@@ -263,6 +269,5 @@ export function nearestXterm256(color: Rgb): number {
       best = entry.index
     }
   }
-  xterm256Cache.set(key, best)
-  return best
+  return rememberXterm256(key, best)
 }

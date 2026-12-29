@@ -31,9 +31,11 @@ export const WEB_SETTINGS_FIELDS: Record<string, readonly string[]> = {
   'web-search-deepseek': ['maxUses', 'baseURL', 'apiKey'],
 }
 
-export function webSettingsEntry(ctx: Context) {
-  if (ctx.get('omdshWebProviders') === undefined || describe(ctx, 'web') === undefined) return []
-  const web = object(describe(ctx, 'web')?.value)
+export function webSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]) {
+  if (ctx.get('omdshWebProviders') === undefined) return []
+  const webSection = sections === undefined ? describe(ctx, 'web') : sections.find(section => section.ns === 'web')
+  if (webSection === undefined) return []
+  const web = object(webSection.value)
   const search = string(web.searchProvider)
   const fetch = string(web.fetchProvider)
   const providerName = (id: string): string => id === '' ? text(ctx, 'Automatic') : Object.hasOwn(metadata, id) ? text(ctx, metadata[id]!.label) : id

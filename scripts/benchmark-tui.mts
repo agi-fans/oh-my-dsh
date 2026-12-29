@@ -19,6 +19,7 @@ import type { KeyEvent } from '../packages/tui/omdsh-tui/src/input/keys.ts'
 import { createTheme } from '../packages/tui/omdsh-tui/src/chrome/theme.ts'
 import { documentLayout } from '../packages/tui/omdsh-tui/src/views/document-reader.ts'
 import { renderFileBrowser, type FileBrowserState } from '../packages/tui/omdsh-tui/src/views/file-browser.ts'
+import { rankProjectPaths } from '../packages/tui/omdsh-tui/src/session/project-file-search.ts'
 
 const RUNS = 7
 
@@ -381,4 +382,22 @@ const completeConversation = conversation.flatMap((event, index) => index % 2 ==
   .map((event, index) => ({ ...event, seq: index + 1, time: index + 1 })) as SessionEvent[]
 benchmark('Resume 10,000 turns with lifecycle events', () => {
   replayEvents(completeConversation)
+})
+
+const projectPaths = Array.from({ length: 50_000 }, (_, i) => ({
+  path: `packages/mod-${i % 50}/src/components/feature-${Math.floor(i / 50)}/file-${i}.ts`,
+  directory: false,
+}))
+benchmark('Rank 50,000 project paths for @query', () => {
+  rankProjectPaths(projectPaths, 'tr', 100)
+})
+
+const richState = revealState(richAnswer)
+const richUnits = streamingAssistantUnits(richState)
+benchmark('Animate 20 spinner ticks during reveal', () => {
+  for (let tick = 0; tick < 20; tick += 1) {
+    renderView(revealStreamingAssistant(richState, richUnits - 100), {
+      width: 80, height: 40, model: 'deepseek-v4-pro', input: '', inputCursor: 0, colors: true, spinnerFrame: tick,
+    })
+  }
 })

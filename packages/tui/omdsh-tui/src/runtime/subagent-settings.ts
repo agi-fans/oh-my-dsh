@@ -37,12 +37,14 @@ const routes = (value: unknown): Route[] => Array.isArray(value) ? value.map(rou
 const routeKey = (route: Route): string => encodeURIComponent(JSON.stringify([route.provider, route.model]))
 interface Draft { section: SettingsDescriptor; changes: Map<string, unknown>; error: string }
 
-export function subagentSettingsEntry(ctx: Context) {
-  if (![LIMITS, MODELS].some(ns => describe(ctx, ns) !== undefined)) return []
-  const limitsSection = describe(ctx, LIMITS)
+export function subagentSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]) {
+  const snapshot = sections ?? ctx.settings.describe({ redactSecrets: true })
+  const limitsSection = snapshot.find(section => section.ns === LIMITS)
+  const modelsSection = snapshot.find(section => section.ns === MODELS)
+  if (limitsSection === undefined && modelsSection === undefined) return []
   const limits = object(limitsSection?.value)
   const limitsSchema = limitsSection === undefined ? undefined : new z(limitsSection.schema as Partial<z>)
-  const model = object(describe(ctx, MODELS)?.value)
+  const model = object(modelsSection?.value)
   const depth = typeof limits.maxDepth === 'number' ? limits.maxDepth : limitsSchema?.dict?.maxDepth?.meta.default ?? 1
   const count = typeof limits.maxActiveSubagents === 'number' ? limits.maxActiveSubagents : limitsSchema?.dict?.maxActiveSubagents?.meta.default ?? 4
   const allowlist = model.enabled === true && routes(model.allowedModels).length > 0

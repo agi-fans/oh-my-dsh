@@ -8,11 +8,13 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
-- Made the loading animation smoother in full motion mode. Reduced motion keeps its previous speed.
-- Sped up search and result navigation in long sessions. Large tool outputs, streaming code blocks, tables, and long replies also refresh more smoothly.
+- Made the loading animation smoother in full motion mode, unified the spinner and streaming reveal timers into one paced frame clock, reused unchanged streaming reveal projections, and moved running-tool spinner animation out of the transcript body cache so animation ticks no longer re-render streaming Markdown or tool output.
+- Sped up search and result navigation in long sessions, large tool outputs, Trajectory record navigation, horizontal panning in the document reader, and `@` project file search across large repositories.
+- Incrementalized streaming Markdown prefix lexing, streaming code-block highlighting, streaming table lexing and row painting, and long-session transcript framing, cached welcome header and keybinding hints, and loaded Prism grammars and Mermaid rendering on demand.
 
 ### Fixed
 
+- Stopped syncing plugin settings entries on session, model, and command updates while `/settings` is closed, and collapsed repeated `settings.describe()` snapshots inside `pluginSettingsEntries()` into one call, removing multi-second pre-request stalls and mid-animation freezes caused by synchronous profile YAML reloads on every turn update.
 - Moved Git checks into the background so startup, directory changes, turn completion, and `@` suggestions no longer pause typing or the loading animation while Git runs.
 
 ## [0.35.0] - 2026-12-28

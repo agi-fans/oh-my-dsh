@@ -46,9 +46,11 @@ function llm(ctx: Context) {
 }
 const errorText = (error: unknown): string => error instanceof Error ? error.message : String(error)
 
-export function modelSettingsEntry(ctx: Context) {
+export function modelSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]) {
   const service = ctx.get('llm') as { listProviders?: () => readonly unknown[] } | undefined
-  if (service === undefined || !ctx.settings.describe({ redactSecrets: true }).some(section => NAMESPACES.includes(section.ns))) return []
+  if (service === undefined) return []
+  const snapshot = sections ?? ctx.settings.describe({ redactSecrets: true })
+  if (!snapshot.some(section => NAMESPACES.includes(section.ns))) return []
   let providers: number | undefined
   try { providers = service.listProviders?.().length } catch { providers = undefined }
   const summary = providers === undefined ? text(ctx, 'Configure')

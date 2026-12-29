@@ -49,8 +49,10 @@ function readSystemInputPolicy(section: SettingsDescriptor, access: CuaAccess | 
   }
 }
 
-export function cuaSettingsEntry(ctx: Context): PluginSettingsEntry[] {
-  const section = describe(ctx)
+export function cuaSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]): PluginSettingsEntry[] {
+  const section = sections === undefined
+    ? describe(ctx)
+    : sections.find(item => item.ns === CUA_SETTINGS_NS)
   if (section === undefined) return []
   const enabled = readEnabled(section)
   const access = ctx.get('cuaAccess')

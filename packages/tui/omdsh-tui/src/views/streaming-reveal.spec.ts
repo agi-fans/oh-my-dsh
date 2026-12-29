@@ -47,6 +47,16 @@ describe('streaming reveal', () => {
     const settled = initialTranscript()
     expect(revealStreamingAssistant(settled, 1)).toBe(settled)
   })
+
+  it('reuses the projected state identity when revealed count has not advanced', () => {
+    const state = streaming('thinking', 'hello world')
+    const first = revealStreamingAssistant(state, 10)
+    const second = revealStreamingAssistant(state, 10)
+    const third = revealStreamingAssistant(state, 11)
+    expect(second).toBe(first)
+    expect(second.blocks).toBe(first.blocks)
+    expect(third).not.toBe(first)
+  })
 })
 
 describe('streaming reveal cost', () => {

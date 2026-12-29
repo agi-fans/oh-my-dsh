@@ -105,6 +105,30 @@ it('changes the animation cadence during work and stops when motion is off', asy
   }
 })
 
+it('coalesces spinner updates onto the active streaming reveal clock instead of writing extra interleaved frames', async () => {
+  vi.useFakeTimers()
+  const term = new FakeTerminal()
+  const tui = new LocalTui(term, 'm', false)
+  try {
+    tui.event(ev('turn/start', { turn: 1 }, 1))
+    const timersWithSpinner = vi.getTimerCount()
+    tui.streamDelta({ turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: 'a'.repeat(120) } })
+    // Coalesced onto the single frame clock rather than adding a separate reveal timer.
+    expect(vi.getTimerCount()).toBe(timersWithSpinner)
+    const before = term.writes
+    // Advance 3 reveal frames; without coalescing, a separate 60ms spinner timer
+    // would interleave an extra write.
+    await vi.advanceTimersToNextTimerAsync()
+    await vi.advanceTimersToNextTimerAsync()
+    await vi.advanceTimersToNextTimerAsync()
+    expect(term.writes - before).toBe(3)
+    expect(term.captured).toContain(SPINNER[1])
+  } finally {
+    await tui.dispose()
+    vi.useRealTimers()
+  }
+})
+
 it('cancels stale workspace probes on directory changes and disposal', async () => {
   const old = Promise.withResolvers<projectContext.ProjectContext>()
   const resolve = vi.spyOn(projectContext, 'resolveProjectContext').mockReturnValueOnce(old.promise)
@@ -426,4 +450,32 @@ describe('a run the reader stopped', () => {
       expect(term.visible().join('\n')).toContain('Worked for')
     } finally { tui.dispose() }
   })
+})
+
+it('skips reading plugin settings on session/model/command updates while /settings is closed', async () => {
+  const term = new ScrollingTerminal(80, 24)
+  const tui = new LocalTui(term, 'm', false)
+  const entries = vi.fn(() => [])
+  const unbindPlugin = tui.bindPluginSettings({ entries, edit: async () => {} })
+  const unbindAgent = tui.bindAgentBehaviorSettings({ get: () => ({ language: 'auto' }), update: async () => {}, watch: () => () => {} })
+  const input = tui.readline()
+  try {
+    tui.setModel('deepseek-chat', 'high')
+    tui.setCommands([{ name: 'model', description: 'Choose model' }])
+    tui.setSession({ id: 'session-1', recent: [] })
+    const clearGoal = tui.setGoalHandler(async () => {})
+    clearGoal()
+    unbindAgent()
+    expect(entries).not.toHaveBeenCalled()
+
+    // Opening /settings reads plugin entries, and live updates refresh them while open.
+    press(term, '/settings\r')
+    expect(entries).toHaveBeenCalledTimes(1)
+    tui.setSession({ id: 'session-1', title: 'Renamed', recent: [] })
+    expect(entries).toHaveBeenCalledTimes(2)
+  } finally {
+    await unbindPlugin()
+    await tui.dispose()
+    await input
+  }
 })

@@ -79,20 +79,42 @@ function revealText(text: string, units: number): string {
   return text
 }
 
+const projectedCache = new WeakMap<TranscriptState, { readonly visible: number; readonly result: TranscriptState }>()
+
+/** Slice only the visible reasoning and prose of the trailing streaming block. */
+export function revealedAssistantSlice(
+  state: TranscriptState,
+  revealed: number,
+): { readonly reasoning: string; readonly text: string } | undefined {
+  const block = state.blocks.at(-1)
+  if (block?.kind !== 'assistant' || !block.streaming) return undefined
+  const reasoningUnits = revealUnitCount(block.reasoning)
+  const visible = Math.max(0, Math.floor(revealed))
+  return {
+    reasoning: revealText(block.reasoning, visible),
+    text: revealText(block.text, Math.max(0, visible - reasoningUnits)),
+  }
+}
+
 /**
  * Return a render-only transcript projection with the latest assistant stream
  * limited to `revealed` graphemes. Earlier and settled blocks retain identity.
  */
 export function revealStreamingAssistant(state: TranscriptState, revealed: number): TranscriptState {
+  const visible = Math.max(0, Math.floor(revealed))
+  const cached = projectedCache.get(state)
+  if (cached !== undefined && cached.visible === visible) return cached.result
   const block = state.blocks.at(-1)
   if (block?.kind !== 'assistant' || !block.streaming) return state
   const reasoningUnits = revealUnitCount(block.reasoning)
-  const visible = Math.max(0, Math.floor(revealed))
   const reasoning = revealText(block.reasoning, visible)
   const text = revealText(block.text, Math.max(0, visible - reasoningUnits))
-  if (reasoning === block.reasoning && text === block.text) return state
-  return {
-    ...state,
-    blocks: [...state.blocks.slice(0, -1), { ...block, reasoning, text }],
-  }
+  const result = reasoning === block.reasoning && text === block.text
+    ? state
+    : {
+      ...state,
+      blocks: [...state.blocks.slice(0, -1), { ...block, reasoning, text }],
+    }
+  projectedCache.set(state, { visible, result })
+  return result
 }

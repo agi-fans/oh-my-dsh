@@ -385,4 +385,27 @@ describe('the render cache and a turn that finished while the blocks stayed', ()
     const second = { ...first, turnSpans: { 1: { start: 0, end: 600_000 } } }
     expect(screen(second)).toContain('Worked for 10m 0s')
   })
+
+  it('animates a running tool row without busting the transcript body cache', () => {
+    const events: string[] = []
+    const cache = createTranscriptRenderCache(event => events.push(event))
+    const running: TranscriptState = {
+      ...initialTranscript(),
+      turn: 1,
+      status: 'running',
+      blocks: [
+        { kind: 'user', text: 'run' },
+        { kind: 'tool', callId: ToolCallId('c1'), name: 'bash', args: '{"command":"sleep 5"}', status: 'running', output: 'working', turn: 1 },
+      ],
+    }
+    const frame0 = renderView(running, {
+      width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: true, spinnerFrame: 0, renderCache: cache,
+    })
+    const frame1 = renderView(running, {
+      width: 80, height: 24, model: 'm', input: '', inputCursor: 0, colors: true, spinnerFrame: 1, renderCache: cache,
+    })
+    expect(events).toEqual(['full', 'hit'])
+    expect(frame0.lines.map(stripAnsi).join('\n')).toContain('⠋')
+    expect(frame1.lines.map(stripAnsi).join('\n')).toContain('⠙')
+  })
 })

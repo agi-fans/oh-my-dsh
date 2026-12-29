@@ -97,6 +97,8 @@ export function documentLineRow(source: TuiDocumentSource, line: number): number
   return at < 0 ? undefined : at
 }
 
+const LAYOUT_CACHE_MAX = 32
+
 /** Wrap once per source, theme, and width; scrolling only slices these rows. */
 export function documentLayout(source: TuiDocumentSource, theme: Theme, width: number, options: { wordWrap?: boolean; column?: number } = {}): DocumentLayout {
   let cache = layouts.get(source)
@@ -105,7 +107,11 @@ export function documentLayout(source: TuiDocumentSource, theme: Theme, width: n
   const themeKey = theme.key
   const key = `${width}:${themeKey}:${wordWrap}:${options.column ?? 0}`
   const cached = cache.get(key)
-  if (cached !== undefined) return cached
+  if (cached !== undefined) {
+    cache.delete(key)
+    cache.set(key, cached)
+    return cached
+  }
   const model = documentModel(source)
   const digits = model.digits
   /*
@@ -142,6 +148,13 @@ export function documentLayout(source: TuiDocumentSource, theme: Theme, width: n
     const number = model.numbers[at] ?? {}
     return `${String(number.next ?? number.old ?? '').padStart(digits)} `
   }
+  const storeLayout = (layout: DocumentLayout): DocumentLayout => {
+    while (cache.size >= LAYOUT_CACHE_MAX) {
+      cache.delete(cache.keys().next().value!)
+    }
+    cache.set(key, layout)
+    return layout
+  }
   if (!wordWrap) {
     const retained = new Map<number, string>()
     const rows: DocumentRowSource = {
@@ -164,10 +177,7 @@ export function documentLayout(source: TuiDocumentSource, theme: Theme, width: n
         return result
       },
     }
-    const layout = { rows, starts: model.indices, sourceRows: model.indices, gutterWidth: showNumbers ? gutterWidth : 0, wordWrap, column, maxColumn }
-    if (cache.size >= 2) cache.clear()
-    cache.set(key, layout)
-    return layout
+    return storeLayout({ rows, starts: model.indices, sourceRows: model.indices, gutterWidth: showNumbers ? gutterWidth : 0, wordWrap, column, maxColumn })
   }
   const rows: string[] = [], starts: number[] = [], sourceRows: number[] = []
   for (const [at, line] of painted.entries()) {
@@ -182,10 +192,7 @@ export function documentLayout(source: TuiDocumentSource, theme: Theme, width: n
       sourceRows.push(at)
     }
   }
-  const layout = { rows, starts, sourceRows, gutterWidth: showNumbers ? gutterWidth : 0, wordWrap, column, maxColumn }
-  if (cache.size >= 2) cache.clear()
-  cache.set(key, layout)
-  return layout
+  return storeLayout({ rows, starts, sourceRows, gutterWidth: showNumbers ? gutterWidth : 0, wordWrap, column, maxColumn })
 }
 
 export function documentStart(layout: DocumentLayout, position: TuiDocumentPosition): number {

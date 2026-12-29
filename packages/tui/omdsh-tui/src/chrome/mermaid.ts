@@ -1,7 +1,21 @@
-import { render, type MermaidArt, type Role } from 'lovely-mermaid'
+import { createRequire } from 'node:module'
+import type { MermaidArt, Role } from 'lovely-mermaid'
 import { ink, paintFg, type MarkdownStyle } from './md-style.ts'
 import type { Theme, ThemeColor } from './theme.ts'
 import { visibleWidth } from './width.ts'
+
+const requireFromHere = createRequire(import.meta.url)
+let mermaidRender: ((source: string) => MermaidArt | null) | undefined
+
+/** Override the lazy Mermaid renderer in unit tests; pass `undefined` to restore default loading. */
+export function setMermaidRenderer(renderer: ((source: string) => MermaidArt | null) | undefined): void {
+  mermaidRender = renderer
+}
+
+function renderMermaidDiagram(source: string): MermaidArt | null {
+  mermaidRender ??= (requireFromHere('lovely-mermaid') as typeof import('lovely-mermaid')).render
+  return mermaidRender(source)
+}
 
 export const MERMAID_MODES = ['auto', 'source'] as const
 export type MermaidMode = typeof MERMAID_MODES[number]
@@ -23,7 +37,7 @@ function diagram(source: string): Art | undefined {
   }
   let art: Art | undefined
   try {
-    const rendered = render(source)
+    const rendered = renderMermaidDiagram(source)
     // Best-effort parsing and size caps can drop meaningful statements.
     if (rendered !== null && rendered.warnings.length === 0
       && rendered.plain.length > 0 && rendered.plain.length <= 256

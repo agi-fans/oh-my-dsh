@@ -229,10 +229,13 @@ export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
   const s = (text: string, values?: Readonly<Record<string, string | number>>): string => scoped(language, text, values)
-  const cuaEntries = cuaSettingsEntry(ctx)
-  const webEntries = webSettingsEntry(ctx)
-  const subagentEntries = subagentSettingsEntry(ctx)
-  const entries: PluginSettingsEntry[] = ctx.settings.describe({ redactSecrets: true }).flatMap(section => {
+  // `ctx.settings.describe()` re-reads and composes profile overlays synchronously;
+  // snapshot once and share across every settings-entry builder.
+  const sections = ctx.settings.describe({ redactSecrets: true })
+  const cuaEntries = cuaSettingsEntry(ctx, sections)
+  const webEntries = webSettingsEntry(ctx, sections)
+  const subagentEntries = subagentSettingsEntry(ctx, sections)
+  const entries: PluginSettingsEntry[] = sections.flatMap(section => {
     const fields = configFields(new z(section.schema as Partial<z>))
     const ns = String(section.ns), cuaOwned = cuaEntries.length > 0 && Object.hasOwn(CUA_SETTINGS_FIELDS, ns), webOwned = webEntries.length > 0 && Object.hasOwn(WEB_SETTINGS_FIELDS, ns)
     const subagentOwned = subagentEntries.length > 0 && Object.hasOwn(SUBAGENT_SETTINGS_FIELDS, ns)
@@ -269,7 +272,7 @@ export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })
-  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx), ...modelSettingsEntry(ctx), ...mcpSettingsEntry(ctx), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
+  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx, sections), ...modelSettingsEntry(ctx, sections), ...mcpSettingsEntry(ctx, sections), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */

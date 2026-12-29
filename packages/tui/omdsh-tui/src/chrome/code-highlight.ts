@@ -1,32 +1,46 @@
 /** Whole-block Prism tokenization painted with terminal theme colors before wrapping. */
 
-import Prism from 'prismjs'
-import 'prismjs/components/prism-typescript.js'
-import 'prismjs/components/prism-jsx.js'
-import 'prismjs/components/prism-tsx.js'
-import 'prismjs/components/prism-json.js'
-import 'prismjs/components/prism-json5.js'
-import 'prismjs/components/prism-python.js'
-import 'prismjs/components/prism-bash.js'
-import 'prismjs/components/prism-rust.js'
-import 'prismjs/components/prism-go.js'
-import 'prismjs/components/prism-java.js'
-import 'prismjs/components/prism-c.js'
-import 'prismjs/components/prism-cpp.js'
-import 'prismjs/components/prism-csharp.js'
-import 'prismjs/components/prism-powershell.js'
-import 'prismjs/components/prism-yaml.js'
-import 'prismjs/components/prism-toml.js'
-import 'prismjs/components/prism-ini.js'
-import 'prismjs/components/prism-sql.js'
-import 'prismjs/components/prism-docker.js'
-import 'prismjs/components/prism-makefile.js'
-import 'prismjs/components/prism-diff.js'
-import 'prismjs/components/prism-ruby.js'
-import 'prismjs/components/prism-kotlin.js'
-import 'prismjs/components/prism-swift.js'
+import { createRequire } from 'node:module'
+import type PrismType from 'prismjs'
 import { ink, paintBase, paintFg, type MarkdownStyle } from './md-style.ts'
 import type { Theme, ThemeColor } from './theme.ts'
+
+const requireFromHere = createRequire(import.meta.url)
+let prismInstance: typeof PrismType | undefined
+const loadedComponents = new Set<string>()
+
+const GRAMMAR_COMPONENTS: Readonly<Record<string, readonly string[]>> = {
+  ts: ['prism-typescript.js'],
+  typescript: ['prism-typescript.js'],
+  jsx: ['prism-jsx.js'],
+  tsx: ['prism-jsx.js', 'prism-typescript.js', 'prism-tsx.js'],
+  json: ['prism-json.js'],
+  json5: ['prism-json.js', 'prism-json5.js'],
+  python: ['prism-python.js'],
+  bash: ['prism-bash.js'],
+  rust: ['prism-rust.js'],
+  go: ['prism-go.js'],
+  java: ['prism-java.js'],
+  c: ['prism-c.js'],
+  cpp: ['prism-c.js', 'prism-cpp.js'],
+  csharp: ['prism-csharp.js'],
+  powershell: ['prism-powershell.js'],
+  yaml: ['prism-yaml.js'],
+  toml: ['prism-toml.js'],
+  ini: ['prism-ini.js'],
+  sql: ['prism-sql.js'],
+  docker: ['prism-docker.js'],
+  makefile: ['prism-makefile.js'],
+  diff: ['prism-diff.js'],
+  ruby: ['prism-ruby.js'],
+  kotlin: ['prism-kotlin.js'],
+  swift: ['prism-swift.js'],
+}
+
+function loadPrism(): typeof PrismType {
+  prismInstance ??= requireFromHere('prismjs') as typeof PrismType
+  return prismInstance
+}
 
 /** Canonical id for a supported language, or `undefined` when unrecognized. */
 export type LanguageId = string
@@ -48,11 +62,20 @@ const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
   'c#': 'csharp', 'c++': 'cpp', pwsh: 'powershell', ps1: 'powershell', dockerfile: 'docker', patch: 'diff',
 }
 
-function grammarFor(lang: string): Prism.Grammar | undefined {
+function grammarFor(lang: string): PrismType.Grammar | undefined {
+  if (lang === '') return undefined
+  const Prism = loadPrism()
+  if (!Object.hasOwn(Prism.languages, lang) && Object.hasOwn(GRAMMAR_COMPONENTS, lang)) {
+    for (const component of GRAMMAR_COMPONENTS[lang]!) {
+      if (loadedComponents.has(component)) continue
+      loadedComponents.add(component)
+      requireFromHere(`prismjs/components/${component}`)
+    }
+  }
   // Languages also contains utility functions; own object entries are grammars.
   if (!Object.hasOwn(Prism.languages, lang)) return undefined
   const grammar = Prism.languages[lang]
-  return typeof grammar === 'object' ? grammar as Prism.Grammar : undefined
+  return typeof grammar === 'object' ? grammar as PrismType.Grammar : undefined
 }
 
 const PATH_EXTENSION = /\.([^.]+)$/u
@@ -127,41 +150,54 @@ const TOKEN_COLORS: Readonly<Record<string, ThemeColor>> = {
 const CODE_FALLBACK_INK: ThemeColor = 'mdCodeBlock'
 
 /** Split token leaves at line boundaries before painting, so SGR never bleeds between rows. */
-function tokenizeLines(lines: readonly string[], grammar: Prism.Grammar, theme: Theme, style?: MarkdownStyle): string[] {
+function tokenizeLines(
+  lines: readonly string[],
+  grammar: PrismType.Grammar,
+  theme: Theme,
+  style?: MarkdownStyle,
+): { painted: string[]; groundStarts: boolean[] } {
+  const Prism = loadPrism()
   const result = ['']
-  const append = (text: string, color: ThemeColor | undefined): void => {
+  const groundStarts = [true]
+  const append = (text: string, color: ThemeColor | undefined, topLevel: boolean): void => {
     if (!text.includes('\n')) {
       result[result.length - 1] += color === undefined ? paintBase(theme, text, style) : paintFg(theme, ink(style, color), text, style)
       return
     }
     const pieces = text.split('\n')
     for (let i = 0; i < pieces.length; i += 1) {
-      if (i > 0) result.push('')
+      if (i > 0) {
+        result.push('')
+        groundStarts.push(topLevel)
+      }
       const at = result.length - 1
       const value = pieces[i] ?? ''
       result[at] += color === undefined ? paintBase(theme, value, style) : paintFg(theme, ink(style, color), value, style)
     }
   }
-  const visit = (value: string | Prism.Token | (string | Prism.Token)[], color?: ThemeColor): void => {
-    if (typeof value === 'string') { append(value, color); return }
-    if (Array.isArray(value)) { for (const token of value) visit(token, color); return }
+  const visit = (value: string | PrismType.Token | (string | PrismType.Token)[], color: ThemeColor | undefined, topLevel: boolean): void => {
+    if (typeof value === 'string') { append(value, color, topLevel); return }
+    if (Array.isArray(value)) { for (const token of value) visit(token, color, topLevel); return }
     const aliases = typeof value.alias === 'string' ? [value.alias] : value.alias ?? []
     const tokenColor = TOKEN_COLORS[value.type]
       ?? aliases.map(alias => TOKEN_COLORS[alias]).find(color => color !== undefined)
       ?? color
       ?? CODE_FALLBACK_INK
-    visit(value.content, tokenColor)
+    visit(value.content, tokenColor, false)
   }
-  visit(Prism.tokenize(lines.join('\n'), grammar))
-  if (result.length === lines.length) return result
+  visit(Prism.tokenize(lines.join('\n'), grammar), undefined, true)
+  if (result.length === lines.length) return { painted: result, groundStarts }
   // Preserve the batch contract even if an input row contains embedded newlines.
   let cursor = 0
-  return lines.map(line => {
+  const alignedGround: boolean[] = []
+  const aligned = lines.map(line => {
     const count = line.split('\n').length
+    alignedGround.push(groundStarts[cursor] === true)
     const painted = result.slice(cursor, cursor + count).join('\n')
     cursor += count
     return painted
   })
+  return { painted: aligned, groundStarts: alignedGround }
 }
 
 /** Maximum cached highlight results before the oldest entry is evicted. */
@@ -185,10 +221,25 @@ const highlightCache = new Map<string, CacheEntry>()
 
 let cacheTotalChars = 0
 
+interface StreamingHighlightState {
+  readonly scopeKey: string
+  readonly lines: readonly string[]
+  readonly painted: readonly string[]
+  readonly groundStarts: readonly boolean[]
+  readonly sourceChars: number
+}
+
+// A closing delimiter in an appended suffix could pair with an earlier unclosed
+// opener and retroactively turn earlier lines into a multiline comment/string.
+const MULTILINE_CLOSER_RE = /\*\/|`|'''|"""|-->|=end|#>/u
+
+let lastStreamingHighlight: StreamingHighlightState | undefined
+
 /** Drop every cached highlight result. Intended for tests and hot reloads. */
 export function clearHighlightCache(): void {
   highlightCache.clear()
   cacheTotalChars = 0
+  lastStreamingHighlight = undefined
 }
 
 /** Number of cached highlight results. Intended for tests. */
@@ -265,6 +316,84 @@ const COMMAND_TOOLS: ReadonlySet<string> = new Set(['bash', 'shell', 'pwsh', 'ex
  * Blocks larger than the per-entry cap are highlighted but bypass the cache,
  * and the total retained source is bounded by an aggregate character budget.
  */
+/**
+ * Highlight a growing code block incrementally when only trailing lines changed
+ * and no multiline closing delimiter can retroactively alter the stable prefix.
+ */
+export function highlightStreamingCodeLines(
+  lines: readonly string[],
+  language: string,
+  theme: Theme,
+  style?: MarkdownStyle,
+): { painted: readonly string[]; reusedPrefix: number } {
+  const lang = normalizeLanguage(language)
+  const grammar = grammarFor(lang)
+  if (!theme.colors || grammar === undefined) {
+    return {
+      painted: lines.map(line => paintFg(theme, ink(style, 'mdCodeBlock'), line, style)),
+      reusedPrefix: 0,
+    }
+  }
+  let sourceChars = Math.max(0, lines.length - 1)
+  for (let i = 0; i < lines.length; i += 1) sourceChars += lines[i]!.length
+  if (sourceChars > HIGHLIGHT_MAX_SOURCE_CHARS) {
+    return {
+      painted: lines.map(line => paintFg(theme, ink(style, 'mdCodeBlock'), line, style)),
+      reusedPrefix: 0,
+    }
+  }
+  const scopeKey = `${themeFingerprint(theme)}\0${styleKey(style)}\0${lang}`
+  const prev = lastStreamingHighlight
+  if (prev !== undefined && prev.scopeKey === scopeKey && lines.length >= prev.lines.length && prev.lines.length > 0) {
+    let shared = 0
+    while (shared < prev.lines.length && prev.lines[shared] === lines[shared]) shared += 1
+    if (shared === prev.lines.length && lines.length === prev.lines.length) {
+      return { painted: prev.painted, reusedPrefix: prev.painted.length }
+    }
+    // Check whether the newly added or modified tail contains any multiline closer.
+    let mayCloseMultiline = false
+    for (let i = shared; i < lines.length; i += 1) {
+      if (MULTILINE_CLOSER_RE.test(lines[i]!)) { mayCloseMultiline = true; break }
+    }
+    if (!mayCloseMultiline) {
+      let checkpoint = shared
+      while (checkpoint > 0 && prev.groundStarts[checkpoint] !== true) checkpoint -= 1
+      if (checkpoint > 0) {
+        try {
+          const tail = tokenizeLines(lines.slice(checkpoint), grammar, theme, style)
+          const painted = prev.painted.slice(0, checkpoint)
+          for (let i = 0; i < tail.painted.length; i += 1) painted.push(tail.painted[i]!)
+          const groundStarts = prev.groundStarts.slice(0, checkpoint)
+          for (let i = 0; i < tail.groundStarts.length; i += 1) groundStarts.push(tail.groundStarts[i]!)
+          lastStreamingHighlight = { scopeKey, lines: lines.slice(), painted, groundStarts, sourceChars }
+          return { painted, reusedPrefix: checkpoint }
+        } catch {
+          return {
+            painted: lines.map(line => paintFg(theme, ink(style, 'mdCodeBlock'), line, style)),
+            reusedPrefix: 0,
+          }
+        }
+      }
+    }
+  }
+  try {
+    const full = tokenizeLines(lines, grammar, theme, style)
+    lastStreamingHighlight = {
+      scopeKey,
+      lines: lines.slice(),
+      painted: full.painted,
+      groundStarts: full.groundStarts,
+      sourceChars,
+    }
+    return { painted: full.painted, reusedPrefix: 0 }
+  } catch {
+    return {
+      painted: lines.map(line => paintFg(theme, ink(style, 'mdCodeBlock'), line, style)),
+      reusedPrefix: 0,
+    }
+  }
+}
+
 export function highlightCodeLines(
   lines: readonly string[],
   language: string,
@@ -287,7 +416,7 @@ export function highlightCodeLines(
     return [...cached.result]
   }
   let result: string[]
-  try { result = tokenizeLines(lines, grammar, theme, style) }
+  try { result = tokenizeLines(lines, grammar, theme, style).painted }
   catch { return lines.map(line => paintFg(theme, ink(style, 'mdCodeBlock'), line, style)) }
   if (source.length > HIGHLIGHT_CACHE_MAX_ENTRY_CHARS) return result
   const entry: CacheEntry = { result, sourceChars: source.length }

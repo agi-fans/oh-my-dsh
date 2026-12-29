@@ -6,7 +6,7 @@
 
 import { Lexer, Marked, type Token, type Tokens, type TokenizerAndRendererExtension, type TokenizerObject } from 'marked'
 import { BOX, SYMBOL, type Theme } from './theme.ts'
-import { highlightCodeLines, normalizeLanguage } from './code-highlight.ts'
+import { highlightCodeLines, highlightStreamingCodeLines, normalizeLanguage } from './code-highlight.ts'
 import { mathLayout } from './math.ts'
 import { mermaidResult } from './mermaid.ts'
 import { ink, openBase, paintBase, paintBold, paintFg, paintItalic, paintStrike, type MarkdownStyle } from './md-style.ts'
@@ -433,6 +433,49 @@ let codeContext: string | undefined
 const MAX_ROW_ENTRIES = 8192
 const MAX_ROW_CHARS = 512
 
+interface StreamingTableCache {
+  readonly context: string
+  readonly resolveLink: MarkdownStyle['resolveLink']
+  readonly headerTexts: readonly string[]
+  readonly align: readonly (string | null)[]
+  readonly rowTexts: readonly (readonly string[])[]
+  readonly measuredHeader: readonly CellLayout[]
+  readonly measuredRows: readonly (readonly CellLayout[])[]
+  readonly widths: readonly number[] | undefined
+  readonly headerPainted: readonly string[] | undefined
+  readonly paintedRows: readonly (readonly string[])[] | undefined
+}
+
+let lastStreamingTable: StreamingTableCache | undefined
+
+interface StreamingCodeBlockCache {
+  readonly context: string
+  readonly lang: string
+  readonly inner: number
+  readonly gutter: number
+  readonly headerLines: readonly string[]
+  readonly wrappedByLine: readonly (readonly string[])[]
+  readonly totalWrapped: number
+}
+
+let lastStreamingCodeBlock: StreamingCodeBlockCache | undefined
+
+function sameTexts(left: readonly string[], right: readonly Tokens.TableCell[]): boolean {
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]!.text) return false
+  }
+  return true
+}
+
+function sameNumbers(left: readonly number[], right: readonly number[]): boolean {
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i += 1) {
+    if (left[i] !== right[i]) return false
+  }
+  return true
+}
+
 function measureCell(text: string, streaming: boolean): CellLayout {
   const cached = streaming ? streamingCells.get(text) : undefined
   if (cached !== undefined) return cached
@@ -450,36 +493,79 @@ function measureCell(text: string, streaming: boolean): CellLayout {
   return layout
 }
 
-function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: MarkdownStyle, streaming = false): string[] {
-  const renderCell = (cell: Tokens.TableCell): string => expandTabs(renderInlineTokens(cell.tokens, theme, style), 8, 0)
-  const header = token.header.map(renderCell)
-  const rows = token.rows.map(row => row.map(renderCell))
-  const cols = header.length
+function renderTable(
+  token: Tokens.Table,
+  theme: Theme,
+  width: number,
+  style?: MarkdownStyle,
+  streaming = false,
+  tableContext?: string,
+): string[] {
+  const cols = token.header.length
   if (cols === 0) return []
+  const renderCell = (cell: Tokens.TableCell): string => expandTabs(renderInlineTokens(cell.tokens, theme, style), 8, 0)
   const borderOverhead = 3 * cols + 1
   const available = width - borderOverhead
+
+  const reuseTable = streaming && tableContext !== undefined
+    && lastStreamingTable !== undefined
+    && lastStreamingTable.context === tableContext
+    && lastStreamingTable.resolveLink === style?.resolveLink
+    && lastStreamingTable.align.length === token.align.length
+    && lastStreamingTable.align.every((value, i) => value === token.align[i])
+    && sameTexts(lastStreamingTable.headerTexts, token.header)
+    ? lastStreamingTable
+    : undefined
+
+  let sharedRows = 0
+  if (reuseTable !== undefined) {
+    const limit = Math.min(reuseTable.rowTexts.length, token.rows.length)
+    while (sharedRows < limit && sameTexts(reuseTable.rowTexts[sharedRows]!, token.rows[sharedRows]!)) {
+      sharedRows += 1
+    }
+  }
+
+  const measuredHeader: CellLayout[] = reuseTable !== undefined
+    ? [...reuseTable.measuredHeader]
+    : token.header.map(cell => measureCell(renderCell(cell), streaming))
+
+  const measuredRows: CellLayout[][] = new Array(token.rows.length)
+  for (let r = 0; r < sharedRows; r += 1) {
+    measuredRows[r] = reuseTable!.measuredRows[r] as CellLayout[]
+  }
+  for (let r = sharedRows; r < token.rows.length; r += 1) {
+    const row = token.rows[r]!
+    const layouts: CellLayout[] = new Array(row.length)
+    for (let c = 0; c < row.length; c += 1) {
+      layouts[c] = measureCell(renderCell(row[c]!), streaming)
+    }
+    measuredRows[r] = layouts
+  }
+
   const fallback = (): string[] => {
-    if (rows.length === 0 || width < 8) return wrapTextStable(theme.fg('dim', token.raw.trimEnd()), width)
-    return rows.flatMap((row, at) => [
+    if (measuredRows.length === 0 || width < 8) return wrapTextStable(theme.fg('dim', token.raw.trimEnd()), width)
+    return measuredRows.flatMap((row, at) => [
       ...(at === 0 ? [] : ['']),
-      ...header.flatMap((key, col) => wrapTextStable(theme.bold(key || `Column ${col + 1}`) + ': ' + (row[col] ?? ''), width)),
+      ...measuredHeader.flatMap((key, col) => wrapTextStable(theme.bold(key.text || `Column ${col + 1}`) + ': ' + (row[col]?.text ?? ''), width)),
     ])
   }
   if (available < cols) return fallback()
 
   // A wide grapheme cannot be split into a one-cell column.
-  const floors = header.map(() => 1)
-  const natural = header.map(() => 1)
-  let minimums = header.map(() => 1)
-  const measureRow = (row: string[]): CellLayout[] => row.map((text, col) => {
-    const cell = measureCell(text, streaming)
-    floors[col] = Math.max(floors[col]!, cell.floor)
-    natural[col] = Math.max(natural[col]!, cell.natural)
-    minimums[col] = Math.max(minimums[col]!, cell.minimum)
-    return cell
-  })
-  const measuredHeader = measureRow(header)
-  const measuredRows = rows.map(measureRow)
+  const floors = new Array<number>(cols).fill(1)
+  const natural = new Array<number>(cols).fill(1)
+  let minimums = new Array<number>(cols).fill(1)
+  const accumulate = (row: readonly CellLayout[]): void => {
+    for (let col = 0; col < cols; col += 1) {
+      const cell = row[col]
+      if (cell === undefined) continue
+      if (cell.floor > floors[col]!) floors[col] = cell.floor
+      if (cell.natural > natural[col]!) natural[col] = cell.natural
+      if (cell.minimum > minimums[col]!) minimums[col] = cell.minimum
+    }
+  }
+  accumulate(measuredHeader)
+  for (let r = 0; r < measuredRows.length; r += 1) accumulate(measuredRows[r]!)
   const floorTotal = floors.reduce((total, value) => total + value, 0)
   if (available < floorTotal) return fallback()
   let minimumTotal = minimums.reduce((total, value) => total + value, 0)
@@ -519,14 +605,24 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
   }
 
   const wrapCell = (cell: CellLayout, col: number): string[] => {
-    const width = widths[col] ?? 1
-    if (cell.wrapped?.width === width) return cell.wrapped.parts
-    const parts = wrapTextStable(cell.text, width)
-    if (parts.length <= 8) cell.wrapped = { width, parts }
+    const colWidth = widths[col] ?? 1
+    if (cell.wrapped?.width === colWidth) return cell.wrapped.parts
+    const parts = wrapTextStable(cell.text, colWidth)
+    if (parts.length <= 8) cell.wrapped = { width: colWidth, parts }
     return parts
   }
-  if (widths.some((value, col) => value < Math.min(4, natural[col] ?? 1)
-    || value < 12 && measuredRows.some(row => wrapCell(row[col]!, col).length > 8))) return fallback()
+  const reusePainted = reuseTable !== undefined
+    && reuseTable.widths !== undefined
+    && reuseTable.paintedRows !== undefined
+    && sameNumbers(reuseTable.widths, widths)
+  const checkStart = reusePainted ? sharedRows : 0
+  if (widths.some((value, col) => value < Math.min(4, natural[col] ?? 1))) return fallback()
+  for (let col = 0; col < cols; col += 1) {
+    if ((widths[col] ?? 1) >= 12) continue
+    for (let r = checkStart; r < measuredRows.length; r += 1) {
+      if (wrapCell(measuredRows[r]![col]!, col).length > 8) return fallback()
+    }
+  }
 
   const h = BOX.horizontal
   const v = theme.fg('borderMuted', BOX.vertical)
@@ -536,16 +632,16 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
     const height = Math.max(1, ...cells.map(parts => parts.length))
     const out: string[] = []
     for (let row = 0; row < height; row += 1) {
-      const parts = cells.map((parts, i) => {
-        const text = parts[row] ?? ''
+      const parts = cells.map((cellParts, i) => {
+        const text = cellParts[row] ?? ''
         const gap = Math.max(0, (widths[i] ?? 1) - visibleWidth(text))
         const align = token.align[i]
         const left = align === 'right' ? gap : align === 'center' ? Math.floor(gap / 2) : 0
-        const ink = emphasize ? theme.bold(text) : text
+        const rowInk = emphasize ? theme.bold(text) : text
         // Each wrapped cell ends before padding and borders; the next segment
         // reopens its own style and hyperlink instead of inheriting a neighbor.
         const reset = theme.colors ? '\x1b[22;23;24;27;29;39m\x1b]8;;\x07' : ''
-        return ' '.repeat(left) + ink + reset + ' '.repeat(gap - left)
+        return ' '.repeat(left) + rowInk + reset + ' '.repeat(gap - left)
       })
       out.push(v + ' ' + parts.join(' ' + v + ' ') + ' ' + v)
     }
@@ -553,17 +649,52 @@ function renderTable(token: Tokens.Table, theme: Theme, width: number, style?: M
   }
 
   const fills = widths.map(w => h.repeat(w))
+  const midRule = join(BOX.teeRight, fills, BOX.cross, BOX.teeLeft)
+  const headerPainted = reusePainted && reuseTable!.headerPainted !== undefined
+    ? reuseTable!.headerPainted
+    : paintRow(measuredHeader.map(wrapCell), true)
+  const paintedRows: (readonly string[])[] = new Array(measuredRows.length)
+  if (reusePainted) {
+    for (let r = 0; r < sharedRows; r += 1) paintedRows[r] = reuseTable!.paintedRows![r]!
+    for (let r = sharedRows; r < measuredRows.length; r += 1) {
+      paintedRows[r] = paintRow(measuredRows[r]!.map(wrapCell), false)
+    }
+  } else {
+    for (let r = 0; r < measuredRows.length; r += 1) {
+      paintedRows[r] = paintRow(measuredRows[r]!.map(wrapCell), false)
+    }
+  }
+
+  if (streaming && tableContext !== undefined) {
+    const rowTexts: (readonly string[])[] = new Array(token.rows.length)
+    for (let r = 0; r < sharedRows; r += 1) rowTexts[r] = reuseTable!.rowTexts[r]!
+    for (let r = sharedRows; r < token.rows.length; r += 1) {
+      rowTexts[r] = token.rows[r]!.map(cell => cell.text)
+    }
+    lastStreamingTable = {
+      context: tableContext,
+      resolveLink: style?.resolveLink,
+      headerTexts: reuseTable !== undefined ? reuseTable.headerTexts : token.header.map(cell => cell.text),
+      align: [...token.align],
+      rowTexts,
+      measuredHeader,
+      measuredRows,
+      widths,
+      headerPainted,
+      paintedRows,
+    }
+  }
+
   const lines = [
     join(BOX.topLeft, fills, BOX.teeDown, BOX.topRight),
-    ...paintRow(measuredHeader.map(wrapCell), true),
-    join(BOX.teeRight, fills, BOX.cross, BOX.teeLeft),
+    ...headerPainted,
+    midRule,
   ]
-  const paintedRows = measuredRows.map(row => paintRow(row.map(wrapCell), false))
   for (let rowIndex = 0; rowIndex < paintedRows.length; rowIndex += 1) {
     const row = paintedRows[rowIndex]!
     appendStrings(lines, row)
     if (rowIndex < paintedRows.length - 1 && (row.length > 1 || paintedRows[rowIndex + 1]!.length > 1)) {
-      lines.push(join(BOX.teeRight, fills, BOX.cross, BOX.teeLeft))
+      lines.push(midRule)
     }
   }
   lines.push(join(BOX.bottomLeft, fills, BOX.teeUp, BOX.bottomRight))
@@ -593,36 +724,72 @@ function renderCode(token: Tokens.Code, theme: Theme, width: number, style?: Mar
       mermaidNote = `diagram needs ${result.requiredWidth} cols (${result.availableWidth} available)`
     }
   }
-  const highlighted = highlightCodeLines(rows, lang, theme, style)
+  const streamResult = context !== undefined
+    ? highlightStreamingCodeLines(rows, lang, theme, style)
+    : undefined
+  const highlighted = streamResult !== undefined
+    ? streamResult.painted
+    : highlightCodeLines(rows, lang, theme, style)
   const label = normalizeLanguage(lang).replace(/[^a-z0-9#+.-]/gu, '')
-  const lines: string[] = []
+  const headerLines: string[] = []
   if (mermaidNote !== undefined) {
     const header = label !== '' && visibleWidth(`${label} · ${mermaidNote}`) <= inner ? `${label} · ${mermaidNote}` : mermaidNote
     for (const line of wrapStyled(paintFg(theme, ink(style, 'dim'), header, style), inner)) {
-      lines.push(rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line))
+      headerLines.push(rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line))
     }
   } else if (label !== '' && visibleWidth(label) <= inner) {
-    lines.push(rail + paintFg(theme, ink(style, 'dim'), label, style))
+    headerLines.push(rail + paintFg(theme, ink(style, 'dim'), label, style))
   }
   if (context !== undefined && context !== codeContext) {
     streamingCode.clear()
     codeContext = context
   }
   const reset = theme.colors ? '\x1b[39m' + openBase(theme, style) : ''
-  for (const body of highlighted) {
+  const lines: string[] = [...headerLines]
+  const prevCode = context !== undefined
+    && streamResult !== undefined
+    && streamResult.reusedPrefix > 0
+    && lastStreamingCodeBlock !== undefined
+    && lastStreamingCodeBlock.context === context
+    && lastStreamingCodeBlock.lang === lang
+    && lastStreamingCodeBlock.inner === inner
+    && lastStreamingCodeBlock.gutter === gutter
+    && lastStreamingCodeBlock.headerLines.length === headerLines.length
+    && lastStreamingCodeBlock.headerLines.every((line, i) => line === headerLines[i])
+    && streamResult.reusedPrefix <= lastStreamingCodeBlock.wrappedByLine.length
+    ? lastStreamingCodeBlock
+    : undefined
+  const reusedCount = prevCode === undefined ? 0 : streamResult!.reusedPrefix
+  const wrappedByLine: (readonly string[])[] | undefined = context !== undefined ? new Array(highlighted.length) : undefined
+  let totalWrapped = 0
+  for (let i = 0; i < reusedCount; i += 1) {
+    const cached = prevCode!.wrappedByLine[i]!
+    wrappedByLine![i] = cached
+    appendStrings(lines, cached)
+    totalWrapped += cached.length
+  }
+  for (let i = reusedCount; i < highlighted.length; i += 1) {
+    const body = highlighted[i]!
     const cached = context === undefined ? undefined : streamingCode.get(body)
     if (cached !== undefined) {
+      if (wrappedByLine !== undefined) wrappedByLine[i] = cached
       appendStrings(lines, cached)
+      totalWrapped += cached.length
       continue
     }
     // Tabs resolve against the column the rail already occupies.
     const painted = wrapCode(expandTabs(body, 8, gutter), inner).map(line =>
       rail + (visibleWidth(line) > inner ? sliceCells(line, 0, inner) : line) + reset)
+    if (wrappedByLine !== undefined) wrappedByLine[i] = painted
     appendStrings(lines, painted)
+    totalWrapped += painted.length
     if (context !== undefined && body.length <= MAX_ROW_CHARS && painted.length <= 8) {
       if (streamingCode.size >= MAX_ROW_ENTRIES) streamingCode.clear()
       streamingCode.set(body, painted)
     }
+  }
+  if (context !== undefined && wrappedByLine !== undefined) {
+    lastStreamingCodeBlock = { context, lang, inner, gutter, headerLines, wrappedByLine, totalWrapped }
   }
   return lines
 }
@@ -787,13 +954,125 @@ interface LexerInternals {
   state?: { inLink?: boolean; inRawBlock?: boolean }
 }
 
+interface StreamingTableLexCache {
+  readonly hasMath: boolean
+  readonly tablePrefix: string
+  readonly headerSepPrefix: string
+  readonly tableToken: Tokens.Table
+  readonly rowsBeforeLast: readonly Tokens.TableCell[][]
+}
+
 interface StreamingLexEntry {
   readonly hasMath: boolean
+  readonly resolveLink: MarkdownStyle['resolveLink']
   readonly reusable: Map<string, Token>
+  readonly prefixSource?: string
+  readonly prefixLines?: readonly string[]
+  readonly tailTable?: StreamingTableLexCache
 }
 
 const streamingLexCache = new Map<string, StreamingLexEntry>()
 const MAX_STREAMING_LEXES = 4
+
+function extractStreamingTableLex(
+  source: string,
+  tokens: readonly Token[],
+  hasMath: boolean,
+): StreamingTableLexCache | undefined {
+  if (tokens.length !== 1) return undefined
+  const token = tokens[0]!
+  if (token.type !== 'table' || token.raw !== source) return undefined
+  const table = token as Tokens.Table
+  if (table.rows.length < 2) return undefined
+  const firstNl = source.indexOf('\n')
+  if (firstNl < 0) return undefined
+  const secondNl = source.indexOf('\n', firstNl + 1)
+  if (secondNl < 0) return undefined
+  const lastNl = source.lastIndexOf('\n')
+  if (lastNl <= secondNl) return undefined
+  return {
+    hasMath,
+    tablePrefix: source.slice(0, lastNl + 1),
+    headerSepPrefix: source.slice(0, secondNl + 1),
+    tableToken: table,
+    rowsBeforeLast: table.rows.slice(0, -1),
+  }
+}
+
+/**
+ * Incrementally lex a growing GFM table when only trailing row lines were
+ * appended after the last complete newline boundary.
+ */
+function lexGrowingTableTail(
+  tailSource: string,
+  instance: Marked,
+  hasMath: boolean,
+  cached: StreamingTableLexCache | undefined,
+): { token: Tokens.Table; nextCache: StreamingTableLexCache | undefined } | undefined {
+  if (cached === undefined || cached.hasMath !== hasMath) return undefined
+  if (!tailSource.startsWith(cached.tablePrefix)) return undefined
+  const suffix = tailSource.slice(cached.tablePrefix.length)
+  if (suffix === '' || suffix.includes('\n\n')) return undefined
+  // Reject non-table endings (trailing blank line or link reference definition).
+  if (/^[ \t]*\[/mu.test(suffix)) return undefined
+  const miniSource = cached.headerSepPrefix + suffix
+  const miniLex = lexReusingInline(miniSource, instance, undefined)
+  if (miniLex.reusable === undefined || miniLex.tokens.length !== 1) return undefined
+  const first = miniLex.tokens[0]!
+  if (first.type !== 'table' || first.raw !== miniSource) return undefined
+  const miniTable = first as Tokens.Table
+  if (miniTable.header.length !== cached.tableToken.header.length || miniTable.rows.length === 0) return undefined
+  const rows = [...cached.rowsBeforeLast, ...miniTable.rows]
+  const merged: Tokens.Table = { ...cached.tableToken, raw: tailSource, rows }
+  const nextCache = miniTable.rows.length > 1
+    ? extractStreamingTableLex(tailSource, [merged], hasMath) ?? cached
+    : cached
+  return { token: merged, nextCache }
+}
+
+function isSealedBlock(token: Token): boolean {
+  switch (token.type) {
+    case 'paragraph':
+    case 'heading':
+    case 'hr':
+    case 'table':
+      return true
+    case 'code':
+      return closedFence(token.raw)
+    case 'math':
+      return isMathToken(token) && token.pending !== true
+    default:
+      return false
+  }
+}
+
+/**
+ * Find the latest top-level block boundary where earlier blocks cannot merge
+ * with or be altered by appended text (provided no link definitions appear and
+ * no open HTML link/raw-block state crosses the boundary).
+ */
+function safePrefixSplit(tokens: readonly Token[], clearAfter: readonly boolean[]): number {
+  for (let i = tokens.length - 1; i >= 2; i -= 1) {
+    if (tokens[i]!.type === 'space') continue
+    if (tokens[i - 1]!.type !== 'space') continue
+    if (clearAfter[i - 2] === true && clearAfter[i - 1] === true && isSealedBlock(tokens[i - 2]!)) return i
+  }
+  return 0
+}
+
+function prefixSourceOf(source: string, tokens: readonly Token[], split: number): string | undefined {
+  if (split <= 0) return undefined
+  let length = 0
+  for (let i = 0; i < split; i += 1) length += tokens[i]!.raw.length
+  if (length === 0 || length >= source.length) return undefined
+  let pos = 0
+  for (let i = 0; i < split; i += 1) {
+    const raw = tokens[i]!.raw
+    if (!source.startsWith(raw, pos)) return undefined
+    pos += raw.length
+  }
+  return source.slice(0, length)
+}
 
 function hasLinkDefinitions(tokens: ReturnType<Marked['lexer']>): boolean {
   for (const _ in tokens.links) return true
@@ -834,11 +1113,11 @@ function lexReusingInline(
   source: string,
   instance: Marked,
   previous: ReadonlyMap<string, Token> | undefined,
-): { tokens: ReturnType<Marked['lexer']>; reusable: Map<string, Token> | undefined } {
+): { tokens: ReturnType<Marked['lexer']>; reusable: Map<string, Token> | undefined; safeSplit: number } {
   const lexer = new Lexer(instance.defaults)
   const internals = lexer as unknown as LexerInternals
   if (!Array.isArray(internals.inlineQueue) || internals.state === undefined) {
-    return { tokens: instance.lexer(source), reusable: undefined }
+    return { tokens: instance.lexer(source), reusable: undefined, safeSplit: 0 }
   }
   const tokens = lexer.tokens
   lexer.blockTokens(source, tokens)
@@ -846,6 +1125,7 @@ function lexReusingInline(
   const queue = internals.inlineQueue
   const state = internals.state
   const inlineStateClear = (): boolean => state.inLink !== true && state.inRawBlock !== true
+  const clearAfter = new Array<boolean>(tokens.length).fill(false)
   let next = 0
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]!
@@ -862,12 +1142,18 @@ function lexReusingInline(
       for (let q = next; q < end; q += 1) lexer.inlineTokens(queue[q]!.src, queue[q]!.tokens)
     }
     next = end
-    if (reusable !== undefined && clearBefore && !isLast && inlineStateClear()) {
+    const clearNow = inlineStateClear()
+    clearAfter[i] = clearBefore && clearNow
+    if (reusable !== undefined && clearBefore && !isLast && clearNow) {
       reusable.set(tokens[i]!.raw, tokens[i]!)
     }
   }
   for (; next < queue.length; next += 1) lexer.inlineTokens(queue[next]!.src, queue[next]!.tokens)
-  return { tokens, reusable }
+  return {
+    tokens,
+    reusable,
+    safeSplit: reusable === undefined ? 0 : safePrefixSplit(tokens, clearAfter),
+  }
 }
 
 function trimBlankEdges(lines: string[]): string[] {
@@ -889,6 +1175,7 @@ function renderTokenList(
   style: MarkdownStyle | undefined,
   context: string | undefined,
   target: string[],
+  hasLinks = false,
 ): void {
   for (const token of tokens) {
     if (context === undefined) {
@@ -898,7 +1185,7 @@ function renderTokenList(
     // Avoid serializing and caching a full growing table or fence at each tick.
     if (token === tokens.at(-1) && (token.type === 'table' || token.type === 'code')) {
       const lines = token.type === 'table'
-        ? renderTable(token as Tokens.Table, theme, width, style, true)
+        ? renderTable(token as Tokens.Table, theme, width, style, true, hasLinks ? undefined : context)
         : renderCode(token as Tokens.Code, theme, width, style, context)
       appendStrings(target, withStyledLines(theme, style, lines))
       continue
@@ -970,10 +1257,90 @@ function renderDocument(source: string, theme: Theme, width: number, style: Mark
   }
   const context = JSON.stringify([theme.key, width, style])
   const cached = streamingLexCache.get(context)
-  const previous = cached !== undefined && cached.hasMath === hasMath ? cached.reusable : undefined
+  const validCache = cached !== undefined && cached.hasMath === hasMath && cached.resolveLink === style?.resolveLink
+    ? cached
+    : undefined
+
+  // Fast incremental path: when the growing document still begins with a
+  // previously sealed, link-definition-free prefix, lex and render only the tail.
+  if (validCache?.prefixSource !== undefined && validCache.prefixLines !== undefined
+    && prepared.startsWith(validCache.prefixSource)) {
+    const tailSource = prepared.slice(validCache.prefixSource.length)
+    const growingTable = lexGrowingTableTail(tailSource, instance, hasMath, validCache.tailTable)
+    if (growingTable !== undefined) {
+      const lines = validCache.prefixLines.slice()
+      renderTokenList([growingTable.token], theme, width, style, context, lines, false)
+      setStreamingLex(context, { ...validCache, ...(growingTable.nextCache === undefined ? {} : { tailTable: growingTable.nextCache }) })
+      return trimBlankEdges(lines)
+    }
+    const tailLexed = lexReusingInline(tailSource, instance, undefined)
+    if (tailLexed.reusable !== undefined) {
+      const tailTokens = tailLexed.tokens
+      const tailPrefix = prefixSourceOf(tailSource, tailTokens, tailLexed.safeSplit)
+      const lines = validCache.prefixLines.slice()
+      if (tailPrefix !== undefined) {
+        renderTokenList(tailTokens.slice(0, tailLexed.safeSplit), theme, width, style, context, lines, false)
+        const nextPrefixLines = lines.slice()
+        const nextPrefixSource = validCache.prefixSource + tailPrefix
+        const remainingTokens = tailTokens.slice(tailLexed.safeSplit)
+        const remainingSource = tailSource.slice(tailPrefix.length)
+        const tailTable = extractStreamingTableLex(remainingSource, remainingTokens, hasMath)
+        renderTokenList(remainingTokens, theme, width, style, context, lines, false)
+        setStreamingLex(context, {
+          hasMath,
+          resolveLink: style?.resolveLink,
+          reusable: validCache.reusable,
+          prefixSource: nextPrefixSource,
+          prefixLines: nextPrefixLines,
+          ...(tailTable === undefined ? {} : { tailTable }),
+        })
+      } else {
+        const tailTable = extractStreamingTableLex(tailSource, tailTokens, hasMath)
+        renderTokenList(tailTokens, theme, width, style, context, lines, false)
+        // Refresh LRU recency.
+        setStreamingLex(context, { ...validCache, ...(tailTable === undefined ? {} : { tailTable }) })
+      }
+      return trimBlankEdges(lines)
+    }
+  }
+
+  // Whole-document growing single table (no sealed prefix yet).
+  if (validCache?.prefixSource === undefined && validCache?.tailTable !== undefined) {
+    const growingTable = lexGrowingTableTail(prepared, instance, hasMath, validCache.tailTable)
+    if (growingTable !== undefined) {
+      const lines: string[] = []
+      renderTokenList([growingTable.token], theme, width, style, context, lines, false)
+      setStreamingLex(context, { ...validCache, ...(growingTable.nextCache === undefined ? {} : { tailTable: growingTable.nextCache }) })
+      return trimBlankEdges(lines)
+    }
+  }
+
+  const previous = validCache?.reusable
   const lexed = lexReusingInline(prepared, instance, previous)
-  setStreamingLex(context, lexed.reusable === undefined ? undefined : { hasMath, reusable: lexed.reusable })
+  const hasLinks = lexed.reusable === undefined
+  const split = hasLinks ? 0 : lexed.safeSplit
+  const prefixSource = hasLinks ? undefined : prefixSourceOf(prepared, lexed.tokens, split)
   const lines: string[] = []
-  renderTokenList(lexed.tokens, theme, width, style, context, lines)
+  let prefixLines: readonly string[] | undefined
+  let tailTable: StreamingTableLexCache | undefined
+  if (prefixSource !== undefined) {
+    renderTokenList(lexed.tokens.slice(0, split), theme, width, style, context, lines, false)
+    prefixLines = lines.slice()
+    const remainingTokens = lexed.tokens.slice(split)
+    tailTable = extractStreamingTableLex(prepared.slice(prefixSource.length), remainingTokens, hasMath)
+    renderTokenList(remainingTokens, theme, width, style, context, lines, false)
+  } else {
+    if (!hasLinks) tailTable = extractStreamingTableLex(prepared, lexed.tokens, hasMath)
+    renderTokenList(lexed.tokens, theme, width, style, context, lines, hasLinks)
+  }
+  setStreamingLex(context, lexed.reusable === undefined
+    ? undefined
+    : {
+      hasMath,
+      resolveLink: style?.resolveLink,
+      reusable: lexed.reusable,
+      ...(prefixSource !== undefined && prefixLines !== undefined ? { prefixSource, prefixLines } : {}),
+      ...(tailTable === undefined ? {} : { tailTable }),
+    })
   return trimBlankEdges(lines)
 }

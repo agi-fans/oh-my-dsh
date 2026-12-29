@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as lovely from 'lovely-mermaid'
-import { mermaidLines, mermaidResult } from './mermaid.ts'
+import { mermaidLines, mermaidResult, setMermaidRenderer } from './mermaid.ts'
 import { createTheme } from './theme.ts'
 import { stripAnsi } from './width.ts'
 import { oracleWidth } from './width.oracle.ts'
@@ -8,12 +8,7 @@ import { oracleWidth } from './width.oracle.ts'
 const theme = createTheme(false)
 const draw = (source: string, width = 160) => mermaidLines(source, theme, width)
 
-vi.mock('lovely-mermaid', async importOriginal => {
-  const actual = await importOriginal<typeof import('lovely-mermaid')>()
-  return { ...actual, render: vi.fn(actual.render) }
-})
-
-beforeEach(() => { vi.mocked(lovely.render).mockClear() })
+afterEach(() => { setMermaidRenderer(undefined) })
 
 describe('terminal Mermaid diagrams', () => {
   it('draws branches, labels and nested groups as connected boxes', () => {
@@ -86,7 +81,8 @@ describe('terminal Mermaid diagrams', () => {
   })
 
   it('reuses geometry across widths and themes', () => {
-    const spy = vi.mocked(lovely.render)
+    const spy = vi.fn(lovely.render)
+    setMermaidRenderer(spy)
     const source = 'graph TD\nA[Cached geometry] --> B[End]'
     expect(draw(source)).toBeDefined()
     expect(draw(source, 1)).toBeUndefined()
@@ -95,7 +91,8 @@ describe('terminal Mermaid diagrams', () => {
   })
 
   it('contains renderer failures and caches a source fallback', () => {
-    const spy = vi.mocked(lovely.render).mockImplementationOnce(() => { throw new Error('layout failure') })
+    const spy = vi.fn(() => { throw new Error('layout failure') })
+    setMermaidRenderer(spy)
     const source = 'graph TD\nA[Failed geometry]'
     expect(draw(source)).toBeUndefined()
     expect(draw(source)).toBeUndefined()

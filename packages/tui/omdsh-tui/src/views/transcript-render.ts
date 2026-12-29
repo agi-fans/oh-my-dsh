@@ -330,11 +330,26 @@ function shortPath(path: string, width: number): string {
 const assistantRowCache = new Map<string, { row: string; size: number }>()
 let assistantRowChars = 0
 const ASSISTANT_ROW_CACHE_CHARS = 1024 * 1024
+let lastStreamingPadded: {
+  readonly width: number
+  readonly paddingX: number
+  readonly source: readonly string[]
+  readonly padded: readonly string[]
+} | undefined
 
 function assistantContentLines(lines: readonly string[], width: number, paddingX: number, streaming = false): string[] {
   const margin = ' '.repeat(paddingX)
   if (!streaming) return lines.map(line => padToWidth(margin + line + margin, width))
-  return lines.map(line => {
+  let shared = 0
+  if (lastStreamingPadded !== undefined
+    && lastStreamingPadded.width === width
+    && lastStreamingPadded.paddingX === paddingX) {
+    const limit = Math.min(lastStreamingPadded.source.length, lines.length)
+    while (shared < limit && lastStreamingPadded.source[shared] === lines[shared]) shared += 1
+  }
+  const out: string[] = shared > 0 ? lastStreamingPadded!.padded.slice(0, shared) : []
+  for (let i = shared; i < lines.length; i += 1) {
+    const line = lines[i]!
     const key = `${width}:${paddingX}:${line}`
     const cached = assistantRowCache.get(key)
     if (cached !== undefined) {
@@ -342,7 +357,8 @@ function assistantContentLines(lines: readonly string[], width: number, paddingX
         assistantRowCache.delete(key)
         assistantRowCache.set(key, cached)
       }
-      return cached.row
+      out.push(cached.row)
+      continue
     }
     const row = padToWidth(margin + line + margin, width)
     const size = key.length + row.length
@@ -355,8 +371,10 @@ function assistantContentLines(lines: readonly string[], width: number, paddingX
       assistantRowCache.set(key, { row, size })
       assistantRowChars += size
     }
-    return row
-  })
+    out.push(row)
+  }
+  lastStreamingPadded = { width, paddingX, source: lines, padded: out }
+  return out
 }
 
 function lockThinkingLine(line: string, theme: Theme): string {
@@ -922,12 +940,12 @@ function groupMemberLines(
   const thinkingOpen = options.hideThinking === false
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
   const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
-  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, block.kind === 'tool' && block.status === 'running' ? context.spinnerFrame : 0, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
+  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
   const cached = groupMemberCache.get(block)
   let lines: readonly string[]
   if (cached?.signature === signature) lines = cached.lines
   else {
-    lines = block.kind === 'tool' ? toolDisclosureLines(block, theme, width, full, options.toolDetailsKey, context.spinnerFrame, raw, ptcSummary)
+    lines = block.kind === 'tool' ? toolDisclosureLines(block, theme, width, full, options.toolDetailsKey, -1, raw, ptcSummary)
       : block.kind === 'assistant' ? thoughtOnly
         ? reasoningDisclosureLines(block, theme, width, thinkingOpen, options.mathMode)
         : blockLines(block, theme, width, {
@@ -1099,7 +1117,7 @@ export function blockLines(
   theme: Theme,
   width: number,
   { toolsExpanded = false, omitReasoning = false, toolDetailsKey = 'Alt+O', mathMode = 'auto', mermaidMode = 'auto',
-    resolveLink, linkScope,
+    resolveLink, linkScope, spinnerFrame = 0,
     hideThinking = false, thinkingOpen = false, processDisclosure = false, rawTool = false, expandedOutput = false, outputExpandKey = 'Ctrl+O' }: {
     expandedOutput?: boolean
     /** Key that opens a folded command result; it is not the per-call detail key. */
@@ -1111,6 +1129,7 @@ export function blockLines(
     mermaidMode?: import('../chrome/mermaid.ts').MermaidMode
     resolveLink?: (href: string) => string | undefined
     linkScope?: string
+    spinnerFrame?: number
     hideThinking?: boolean
     thinkingOpen?: boolean
     processDisclosure?: boolean
@@ -1146,7 +1165,7 @@ export function blockLines(
     return lines
   }
   if (block.kind === 'tool') {
-    return processDisclosure ? toolDisclosureLines(block, theme, width, toolsExpanded, toolDetailsKey, 0, rawTool)
+    return processDisclosure ? toolDisclosureLines(block, theme, width, toolsExpanded, toolDetailsKey, spinnerFrame, rawTool)
       : toolBlockLines(block, theme, width, toolsExpanded ? 'full' : 'preview', toolDetailsKey)
   }
   if (block.kind === 'workspace') return workspaceBlockLines(block, theme, width, toolsExpanded)
@@ -1385,16 +1404,25 @@ function cachedVisibleWidth(line: string): number {
   return width
 }
 
+let lastFittedFrame: { readonly width: number; readonly lines: readonly string[] } | undefined
+
 function fitFrame(lines: string[], width: number, stablePrefix = 0): string[] {
   let fitted: string[] | undefined
-  const start = Math.max(0, Math.min(lines.length, stablePrefix))
+  let start = Math.max(0, Math.min(lines.length, stablePrefix))
+  if (lastFittedFrame !== undefined && lastFittedFrame.width === width) {
+    const prev = lastFittedFrame.lines
+    const limit = Math.min(lines.length, prev.length)
+    while (start < limit && lines[start] === prev[start]) start += 1
+  }
   for (let index = start; index < lines.length; index += 1) {
     const line = lines[index]!
     if (cachedVisibleWidth(line) <= width) continue
     fitted ??= lines.slice()
     fitted[index] = truncateToWidth(line, width)
   }
-  return fitted ?? lines
+  const result = fitted ?? lines
+  lastFittedFrame = { width, lines: result }
+  return result
 }
 
 interface StickyHeaderTemplate {
@@ -1409,8 +1437,14 @@ interface TranscriptBodyCheckpoint {
   startBlock: number
   lines: number
   disclosures: number
+  runningSpinnerRows: number
   fileRegions: number
   foldMarks: number
+  foldShapePrefix: string
+  groups: number
+  userTemplates: number
+  lastUserBlockIndex: number
+  toolTemplates: number
   previousBlock: Block | undefined
   liveFrom: number | undefined
 }
@@ -1421,8 +1455,16 @@ interface TranscriptBodyCache {
   state: TranscriptState
   /** Prefix state before the last rendered unit. */
   checkpoint: TranscriptBodyCheckpoint | undefined
-  disclosures: readonly TranscriptDisclosure[]
+  groups: readonly ProcessGroup[]
+  ptcSummaries: ReadonlyMap<string, PtcSubcallSummary>
+  userTemplates: readonly StickyHeaderTemplate[]
+  lastUserBlockIndex: number
+  toolTemplates: readonly StickyHeaderTemplate[]
   fileRegions: readonly TranscriptFileRegion[]
+  disclosures: readonly TranscriptDisclosure[]
+  runningSpinnerRows: readonly number[]
+  shiftedDisclosuresCache?: { offset: number; items: readonly TranscriptDisclosure[] }
+  shiftedFileRegionsCache?: { offset: number; items: readonly TranscriptFileRegion[] }
   mathMode: import('../chrome/math.ts').MathMode | undefined
   mermaidMode: import('../chrome/mermaid.ts').MermaidMode | undefined
   toolDetailsKey: string | undefined
@@ -1435,7 +1477,6 @@ interface TranscriptBodyCache {
   themeName: ThemeName
   terminalKey: string
   linkScope: string | undefined
-  spinnerFrame: number
   toolsExpanded: boolean
   expandedTools: string
   rawTools: string
@@ -1566,13 +1607,14 @@ function cachedBlockLines(
     && cached.expandedOutput === (options.expandedOutputs?.has(block) === true)) return cached.lines
   const toolDetails = block.kind === 'tool' && options.expandedTools?.has(block.callId) === true
   const lines = block.kind === 'tool' && toolDetails
-    ? toolDisclosureLines(block, theme, options.width, true, options.toolDetailsKey, 0, rawTool)
+    ? toolDisclosureLines(block, theme, options.width, true, options.toolDetailsKey, -1, rawTool)
     : blockLines(
       block, theme, options.width, {
         toolsExpanded: expanded,
         rawTool,
         processDisclosure: true,
         omitReasoning,
+        spinnerFrame: -1,
         toolDetailsKey: options.toolDetailsKey ?? 'Alt+O',
         mathMode: options.mathMode ?? 'auto',
         mermaidMode: options.mermaidMode ?? 'auto',
@@ -1759,25 +1801,12 @@ function isLiveBlock(block: Block): boolean {
  * search, focus, and the row offsets keep addressing real blocks, and a group
  * that is still growing cannot invalidate anything a reader already saw.
  */
-export function processGroups(blocks: readonly Block[]): ProcessGroup[] {
+export function processGroups(blocks: readonly Block[], baseIndex = 0): ProcessGroup[] {
   const groups: ProcessGroup[] = []
   let start = -1
   let segmentTurn: number | undefined
   const flush = (end: number): void => {
     if (start < 0) return
-    // The turn's answer is the stretch's last reply, and process work can
-    // settle after it: a background job finishes, a retry is reported, both
-    // reported as process blocks precisely so they join the run instead of
-    // splitting it. Those trailing blocks are the run's work but not its
-    // conclusion, so the run ends at the answer and they follow it as rows of
-    // their own. Reading only the stretch's last block mistook them for the
-    // answer's absence and folded the answer itself into the run, where a
-    // folded standard transcript hid the whole reply.
-    //
-    // The last reply wins, not the first one met going back: a turn's earlier
-    // replies were written on the way and belong to the run, so scanning back
-    // from the end and taking the first reply would fold the one reply the
-    // model wrote mid-turn and leave the real answer outside it.
     let answer: number | undefined
     for (let at = start; at < end; at += 1) {
       const block = blocks[at]
@@ -1793,11 +1822,6 @@ export function processGroups(blocks: readonly Block[]): ProcessGroup[] {
       let calls = 0
       let failures = 0
       let live = false
-      // The whole stretch counts, not just the part before the answer: a
-      // background job that settles behind the reply is still work this run
-      // did, and a failed call among them is still a failure. Stopping at the
-      // answer left the header saying fewer calls than the reader could see,
-      // and said nothing about a call that failed after it.
       for (let at = start; at < end; at += 1) {
         const block = blocks[at]!
         if (isLiveBlock(block)) live = true
@@ -1808,18 +1832,15 @@ export function processGroups(blocks: readonly Block[]): ProcessGroup[] {
       }
       const turn = segmentTurn ?? (blocks[end]?.kind === 'workspace' ? (blocks[end] as WorkspaceBlock).turn : undefined)
       groups.push({
-        start,
-        until: end,
-        ...(answerIndex === undefined ? {} : { answer: answerIndex }),
-        // The run took this step's thought as its last row, so its words are
-        // painted without it. A separate flag rather than a second index: the
-        // block is always the answer.
+        start: baseIndex + start,
+        until: baseIndex + end,
+        ...(answerIndex === undefined ? {} : { answer: baseIndex + answerIndex }),
         tookThought: absorbs !== undefined,
         calls,
         failures,
         live,
         ...(turn === undefined ? {} : { turn }),
-        key: blockIdentity(blocks[start]!, start),
+        key: blockIdentity(blocks[start]!, baseIndex + start),
       })
     }
     start = -1
@@ -1839,9 +1860,27 @@ export function processGroups(blocks: readonly Block[]): ProcessGroup[] {
   return groups
 }
 
+function applyLiveTurnGroupFlags(
+  groups: ProcessGroup[],
+  state: TranscriptState,
+): ProcessGroup[] {
+  if (state.status === 'idle') return groups
+  const last = state.blocks.length
+  return groups.map(group => {
+    const trailing = group.until === last
+      || (group.until === last - 1 && state.blocks[group.until]?.kind === 'assistant')
+    const current = (group.turn === state.turn || (state.turn === 0 && trailing))
+      && state.turnSpans?.[state.turn]?.end === undefined
+    return (current || (group.turn === undefined && trailing)) && !group.live ? { ...group, live: true } : group
+  })
+}
+
+const turnGroupsCache = new WeakMap<TranscriptState, ProcessGroup[]>()
+
 /** A rendered transcript body and what the host needs to aim at and freeze it. */
 interface TranscriptBody {
   disclosures: readonly TranscriptDisclosure[]
+  runningSpinnerRows: readonly number[]
   fileRegions: readonly TranscriptFileRegion[]
   lines: readonly string[]
   blockStarts: readonly number[]
@@ -1857,6 +1896,8 @@ interface TranscriptBody {
   occurrences: readonly TranscriptSearchMatch[]
   matches: ReadonlyMap<number, readonly TranscriptSearchMatch[]>
   resolveStickyHeaders: (offset: number, bodyLength: number) => readonly { start: number; end: number; text: string }[]
+  shiftedDisclosures: (offset: number) => readonly TranscriptDisclosure[]
+  shiftedFileRegions: (offset: number) => readonly TranscriptFileRegion[]
 }
 
 /**
@@ -1870,26 +1911,41 @@ interface TranscriptBody {
  * renderer paints, so the two cannot disagree about what is folded.
  */
 export function turnGroups(state: TranscriptState): ProcessGroup[] {
-  const groups = processGroups(state.blocks)
-  if (state.status === 'idle') return groups
-  const last = state.blocks.length
-  return groups.map(group => {
-    // `until` is the stretch's true end, including work that settled after the
-    // answer; comparing `end` would call a run with trailing work settled
-    // before the transcript's tail, and it would fold while the turn ran.
-    const trailing = group.until === last
-      || (group.until === last - 1 && state.blocks[group.until]?.kind === 'assistant')
-    const current = (group.turn === state.turn || (state.turn === 0 && trailing))
-      && state.turnSpans?.[state.turn]?.end === undefined
-    return (current || (group.turn === undefined && trailing)) && !group.live ? { ...group, live: true } : group
-  })
+  const cached = turnGroupsCache.get(state)
+  if (cached !== undefined) return cached
+  const result = applyLiveTurnGroupFlags(processGroups(state.blocks), state)
+  turnGroupsCache.set(state, result)
+  return result
+}
+
+function shiftedDisclosuresFor(entry: TranscriptBodyCache, offset: number): readonly TranscriptDisclosure[] {
+  if (offset === 0) return entry.disclosures
+  if (entry.shiftedDisclosuresCache?.offset === offset) return entry.shiftedDisclosuresCache.items
+  const items = entry.disclosures.map(target => ({
+    ...target,
+    row: offset + target.row,
+    ...(target.detailEnd === undefined ? {} : { detailEnd: offset + target.detailEnd }),
+  }))
+  entry.shiftedDisclosuresCache = { offset, items }
+  return items
+}
+
+function shiftedFileRegionsFor(entry: TranscriptBodyCache, offset: number): readonly TranscriptFileRegion[] {
+  if (offset === 0) return entry.fileRegions
+  if (entry.shiftedFileRegionsCache?.offset === offset) return entry.shiftedFileRegionsCache.items
+  const items = entry.fileRegions.map(region => ({
+    ...region,
+    start: offset + region.start,
+    end: offset + region.end,
+  }))
+  entry.shiftedFileRegionsCache = { offset, items }
+  return items
 }
 
 function renderTranscriptBody(
   state: TranscriptState,
   options: ViewOptions,
   theme: Theme,
-  spinnerFrame: number,
 ): TranscriptBody {
   const toolsExpanded = options.toolsExpanded === true
   const expandedTools = [...(options.expandedTools ?? [])].sort().join('\0')
@@ -1905,9 +1961,6 @@ function renderTranscriptBody(
     : state.blocks.flatMap((block, index) => options.expandedOutputs?.has(block) ? [index] : []).join(',')
   const themeName = options.themeName ?? 'dark'
   const depth = colorDepthOf(options)
-  const animatedSpinnerFrame = blockMeta(state.blocks).hasRunningTool
-    ? spinnerFrame
-    : -1
   const search = options.transcriptSearch
   const searchResult = search === undefined || search.query.trim() === ''
     ? undefined : searchIndex(renderedBlocks(state, options), search.query)
@@ -1930,7 +1983,6 @@ function renderTranscriptBody(
     && entry.themeName === themeName
     && entry.terminalKey === terminalKey(options)
     && entry.linkScope === options.linkScope
-    && entry.spinnerFrame === animatedSpinnerFrame
     && entry.mathMode === options.mathMode
     && entry.mermaidMode === options.mermaidMode
     && entry.toolsExpanded === toolsExpanded
@@ -1951,6 +2003,7 @@ function renderTranscriptBody(
   const fromCache = (entry: TranscriptBodyCache): TranscriptBody => ({
     lines: entry.lines,
     disclosures: entry.disclosures,
+    runningSpinnerRows: entry.runningSpinnerRows,
     fileRegions: entry.fileRegions,
     blockStarts: entry.blockStarts,
     blockDrawStarts: entry.blockDrawStarts,
@@ -1960,6 +2013,8 @@ function renderTranscriptBody(
     matches,
     occurrences,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
+    shiftedDisclosures: offset => shiftedDisclosuresFor(entry, offset),
+    shiftedFileRegions: offset => shiftedFileRegionsFor(entry, offset),
   })
   const cached = transcriptBodyCache.get(state.blocks)
   if (cached !== undefined && cacheMatches(cached)) {
@@ -1985,6 +2040,7 @@ function renderTranscriptBody(
     && (options.expandedOutputs?.size ?? 0) === 0
   let resume: { entry: TranscriptBodyCache; checkpoint: TranscriptBodyCheckpoint } | undefined
   let resumeGroups: ProcessGroup[] | undefined
+  let resumeTailGroupStart = 0
   const prior = cacheSlot !== undefined ? cacheSlot.entry : isolatedWithoutSlot ? undefined : lastTranscriptBody
   const sameStoppedTurns = prior !== undefined && (prior.state.stoppedTurns === state.stoppedTurns
     || (prior.state.stoppedTurns !== undefined && state.stoppedTurns !== undefined
@@ -1994,29 +2050,44 @@ function renderTranscriptBody(
     && cacheMatches(prior) && prior.state.status === state.status && prior.state.turn === state.turn
     && prior.state.turnSpans === state.turnSpans && sameStoppedTurns
     && state.status !== 'idle' && state.turnSpans?.[state.turn]?.end === undefined) {
+    const checkpoint = prior.checkpoint
     const shared = Math.min(prior.blocks.length, state.blocks.length)
+    // Fast boundary check before scanning the unchanged prefix.
+    const prefixBoundaryMatches = checkpoint.startBlock === 0
+      || (checkpoint.startBlock <= shared && prior.blocks[checkpoint.startBlock - 1] === state.blocks[checkpoint.startBlock - 1])
     let changedAt = 0
-    while (changedAt < shared && prior.blocks[changedAt] === state.blocks[changedAt]) changedAt += 1
-    if (changedAt === shared && prior.blocks.length === state.blocks.length) {
+    if (prefixBoundaryMatches) {
+      while (changedAt < shared && prior.blocks[changedAt] === state.blocks[changedAt]) changedAt += 1
+    }
+    if (prefixBoundaryMatches && changedAt === shared && prior.blocks.length === state.blocks.length) {
       rememberCache(prior)
       emitCache('hit')
       return fromCache(prior)
     }
-    const checkpoint = prior.checkpoint
-    if (changedAt >= checkpoint.startBlock && state.blocks.length >= checkpoint.startBlock) {
+    if (prefixBoundaryMatches && changedAt >= checkpoint.startBlock && state.blocks.length >= checkpoint.startBlock) {
       let endedTurn = false
       for (let at = checkpoint.startBlock; at < state.blocks.length; at += 1) {
         const turn = blockTurn(state.blocks[at]!)
         if (turn !== undefined && state.turnSpans?.[turn]?.end !== undefined) { endedTurn = true; break }
       }
       if (!endedTurn && !ptcPrefixTouched(prior.blocks, state.blocks, checkpoint.startBlock)) {
-        // A trailing change can make an earlier process run absorb the new block;
-        // resuming inside that group would paint its prefix rows twice.
-        const groups = turnGroups(state)
-        const crossesGroup = groups.some(group => group.start < checkpoint.startBlock && group.until > checkpoint.startBlock)
+        // Compute only the trailing stretch of groups instead of re-grouping
+        // the entire settled history on every streaming frame.
+        let groupTailStart = checkpoint.startBlock
+        while (groupTailStart > 0 && isProcessBlock(state.blocks[groupTailStart - 1]!)) groupTailStart -= 1
+        const tailGroups = applyLiveTurnGroupFlags(
+          processGroups(state.blocks.slice(groupTailStart), groupTailStart),
+          state,
+        )
+        const crossesGroup = tailGroups.some(group => group.start < checkpoint.startBlock && group.until > checkpoint.startBlock)
         if (!crossesGroup) {
+          let prefixGroupCount = checkpoint.groups
+          while (prefixGroupCount > 0 && prior.groups[prefixGroupCount - 1]!.until > groupTailStart) prefixGroupCount -= 1
+          const mergedGroups = prior.groups.slice(0, prefixGroupCount)
+          appendAll(mergedGroups, tailGroups)
           resume = { entry: prior, checkpoint }
-          resumeGroups = groups
+          resumeGroups = mergedGroups
+          resumeTailGroupStart = prefixGroupCount
         }
       }
     }
@@ -2025,9 +2096,11 @@ function renderTranscriptBody(
   let lines: string[] = []
   let fileRegions: TranscriptFileRegion[] = []
   let disclosures: TranscriptDisclosure[] = []
+  let runningSpinnerRows: number[] = []
   const disclosureByBlock = new Map<number, TranscriptDisclosure>()
   const disclosureAt = (index: number, row: number): void => {
     const block = state.blocks[index]!
+    if (block.kind === 'tool' && block.status === 'running') runningSpinnerRows.push(row)
     if (block.kind !== 'tool' && !(block.kind === 'assistant' && block.reasoning.trim() !== '')) return
     const column = block.kind === 'tool' && block.parentCallId !== undefined ? 4 : 2
     if (options.width < column + 4) return
@@ -2058,6 +2131,7 @@ function renderTranscriptBody(
     lines = entry.lines.slice(0, checkpoint.lines)
     fileRegions = entry.fileRegions.slice(0, checkpoint.fileRegions)
     disclosures = entry.disclosures.slice(0, checkpoint.disclosures)
+    runningSpinnerRows = entry.runningSpinnerRows.slice(0, checkpoint.runningSpinnerRows)
     blockStarts = entry.blockStarts.slice(0, checkpoint.startBlock)
     blockDrawStarts = entry.blockDrawStarts.slice(0, checkpoint.startBlock)
     previous = checkpoint.previousBlock
@@ -2068,7 +2142,8 @@ function renderTranscriptBody(
   // why anything a reader can address — a search match, the focused block — has
   // to force its own group open.
   const groups = resumeGroups ?? turnGroups(state)
-  const groupOf = new Int32Array(state.blocks.length).fill(-1)
+  const startBlock = resume?.checkpoint.startBlock ?? 0
+  const groupOf = new Int32Array(Math.max(0, state.blocks.length - startBlock)).fill(-1)
   const openGroups = new Set<number>()
   const absorbed = new Set<number>()
   // Thoughts a search hit has to show in full, beyond what the reader opened.
@@ -2083,14 +2158,18 @@ function renderTranscriptBody(
   // navigation offset below may point elsewhere; the mark must not follow it.
   const drawnThoughts = new Map<number, number | undefined>()
   const lastOfTurn = new Map<number, number>()
-  groups.forEach((group, index) => {
-    for (let at = group.start; at < group.until; at += 1) groupOf[at] = index
+  for (let index = resume === undefined ? 0 : resumeTailGroupStart; index < groups.length; index += 1) {
+    const group = groups[index]!
+    for (let at = Math.max(startBlock, group.start); at < group.until; at += 1) groupOf[at - startBlock] = index
     // The turn's answer is painted below the run, not inside it. Leaving it
     // claimed here would route the reply through the run's body and drop it
     // from a folded transcript, which is what a reader most needs to see.
-    if (group.answer !== undefined && group.answer !== group.start) groupOf[group.answer] = -1
+    if (group.answer !== undefined && group.answer !== group.start && group.answer >= startBlock) {
+      groupOf[group.answer - startBlock] = -1
+    }
     if (group.tookThought && group.answer !== undefined) absorbed.add(group.answer)
     if (group.turn !== undefined) lastOfTurn.set(group.turn, index)
+    if (resume !== undefined) continue
     let groupHasMatch = false
     if (matches.size > 0) {
       for (let at = group.start; at < group.until; at += 1) {
@@ -2104,7 +2183,7 @@ function renderTranscriptBody(
       || options.focusBlock !== undefined
         && options.focusBlock >= group.start && options.focusBlock < group.until
     if (asked) openGroups.add(index)
-  })
+  }
   // Every surface that is open, keyed and placed, so the host can tell where a
   // change of shape starts. Global switches reshape from the top.
   const foldMarks: FoldMark[] = resume === undefined ? [] : resume.entry.foldMarks.slice(0, resume.checkpoint.foldMarks)
@@ -2116,12 +2195,22 @@ function renderTranscriptBody(
     if (!showFileChanges) foldMarks.push({ key: 'hide-file-changes', row: 0 })
   }
   let liveFrom: number | undefined = resume?.checkpoint.liveFrom
-  const ptcSummaries = ptcSubcallSummary(state.blocks)
+  let ptcSummaries: ReadonlyMap<string, PtcSubcallSummary>
+  if (resume !== undefined) {
+    let tailHasSubcall = false
+    for (let at = startBlock; at < state.blocks.length; at += 1) {
+      const b = state.blocks[at]!
+      if (b.kind === 'tool' && b.parentCallId !== undefined) { tailHasSubcall = true; break }
+    }
+    ptcSummaries = tailHasSubcall ? ptcSubcallSummary(state.blocks) : resume.entry.ptcSummaries
+  } else {
+    ptcSummaries = ptcSubcallSummary(state.blocks)
+  }
   const context: GroupRenderContext = {
     blocks: state.blocks, theme, themeName, depth, width: options.width,
     matches, options: { ...options, expandedReasoning: openedThoughts, expandedOutputs: searchOutputs },
     openedThoughts,
-    spinnerFrame,
+    spinnerFrame: -1,
     ptcSummaries,
   }
   // Only a turn's last run is summarized by how long the turn took; an earlier
@@ -2132,14 +2221,32 @@ function renderTranscriptBody(
     const span = state.turnSpans?.[group.turn]
     return span?.end === undefined ? undefined : formatElapsed(span.end - span.start)
   }
+  let nextGroupCount = resume === undefined ? 0 : resumeTailGroupStart
+  let foldShapeBuilt = resume === undefined ? '' : resume.checkpoint.foldShapePrefix
+  let foldMarksJoined = resume === undefined ? 0 : resume.checkpoint.foldMarks
+  const syncFoldShape = (): string => {
+    while (foldMarksJoined < foldMarks.length) {
+      const key = foldMarks[foldMarksJoined]!.key
+      foldShapeBuilt = foldShapeBuilt === '' ? key : foldShapeBuilt + '\u0001' + key
+      foldMarksJoined += 1
+    }
+    return foldShapeBuilt
+  }
   let lastCheckpoint: TranscriptBodyCheckpoint | undefined
-  for (let index = resume?.checkpoint.startBlock ?? 0; index < state.blocks.length; index += 1) {
+  for (let index = startBlock; index < state.blocks.length; index += 1) {
+    while (nextGroupCount < groups.length && groups[nextGroupCount]!.until <= index) nextGroupCount += 1
     lastCheckpoint = {
       startBlock: index,
       lines: lines.length,
       disclosures: disclosures.length,
+      runningSpinnerRows: runningSpinnerRows.length,
       fileRegions: fileRegions.length,
       foldMarks: foldMarks.length,
+      foldShapePrefix: syncFoldShape(),
+      groups: nextGroupCount,
+      userTemplates: 0,
+      lastUserBlockIndex: -1,
+      toolTemplates: 0,
       previousBlock: previous,
       liveFrom,
     }
@@ -2149,7 +2256,7 @@ function renderTranscriptBody(
       blockDrawStarts[index] = lines.length
       continue
     }
-    const groupIndex = groupOf[index] ?? -1
+    const groupIndex = groupOf[index - startBlock] ?? -1
     if (groupIndex >= 0) {
       // A run is painted whole by its first block: the header, then its rows
       // when open. A collapsed run still shows the rows that failed, because a
@@ -2195,7 +2302,7 @@ function renderTranscriptBody(
             && !(member.kind === 'notice' && member.level === 'error')) continue
           if (reply && lines.length > 0) lines.push('')
           offsets.set(at, lines.length - bodyRow)
-          const rows = member.kind === 'tool' ? toolRowLine(member, theme, options.width, spinnerFrame, false, ptcSummaries.get(member.callId))
+          const rows = member.kind === 'tool' ? toolRowLine(member, theme, options.width, -1, false, ptcSummaries.get(member.callId))
             : reply ? cachedBlockLines(member, options, theme, themeName, depth, toolsExpanded, true) : groupMemberLines(at, context)
           if (member.kind === 'tool') disclosureAt(at, lines.length)
           regionsAt(at, lines.length, rows.length)
@@ -2251,7 +2358,7 @@ function renderTranscriptBody(
           || (trailing?.kind === 'tool' && trailing.status === 'error')
         if (group.live || opened || failed) {
           const rows = !group.live && !opened && trailing?.kind === 'tool'
-            ? toolRowLine(trailing, theme, options.width, spinnerFrame, false, ptcSummaries.get(trailing.callId))
+            ? toolRowLine(trailing, theme, options.width, -1, false, ptcSummaries.get(trailing.callId))
             : groupMemberLines(at, context)
           if (rows.length > 0 && lines.length > 0 && (!compactProcessRow(at, context) || !compactProcessRow(at - 1, context))) lines.push('')
           offsets.set(at, lines.length - bodyRow)
@@ -2345,14 +2452,42 @@ function renderTranscriptBody(
     lines[selectedTool.row] = padToWidth(truncateToWidth(content, selectedTool.actionColumn - 1), selectedTool.actionColumn)
       + theme.fg('accent', '[···]') + '  '
   }
-  const stickyTemplates = buildStickyHeaderTemplates(state.blocks, blockStarts, lines, disclosures, theme, options.width)
-  const foldShape = foldMarks.map(mark => mark.key).join('\u0001')
+  const stickyBuilt = buildStickyHeaderTemplates(
+    state.blocks,
+    blockStarts,
+    lines,
+    disclosures,
+    theme,
+    options.width,
+    resume === undefined ? undefined : {
+      startBlock,
+      disclosureStart: resume.checkpoint.disclosures,
+      userTemplates: resume.entry.userTemplates.slice(0, resume.checkpoint.userTemplates),
+      lastUserBlockIndex: resume.checkpoint.lastUserBlockIndex,
+      toolTemplates: resume.entry.toolTemplates.slice(0, resume.checkpoint.toolTemplates),
+    },
+    lastCheckpoint?.startBlock,
+    lastCheckpoint?.disclosures,
+  )
+  if (lastCheckpoint !== undefined) {
+    lastCheckpoint.userTemplates = stickyBuilt.checkpointUserTemplates
+    lastCheckpoint.lastUserBlockIndex = stickyBuilt.checkpointLastUserBlockIndex
+    lastCheckpoint.toolTemplates = stickyBuilt.checkpointToolTemplates
+  }
+  const stickyTemplates = stickyBuilt.templates
+  const foldShape = syncFoldShape()
   const entry: TranscriptBodyCache = {
     blocks: state.blocks,
     state,
     checkpoint: lastCheckpoint,
+    groups,
+    ptcSummaries,
+    userTemplates: stickyBuilt.userTemplates,
+    lastUserBlockIndex: stickyBuilt.lastUserBlockIndex,
+    toolTemplates: stickyBuilt.toolTemplates,
     fileRegions,
     disclosures,
+    runningSpinnerRows,
     mathMode: options.mathMode,
     mermaidMode: options.mermaidMode,
     toolDetailsKey: options.toolDetailsKey,
@@ -2364,7 +2499,6 @@ function renderTranscriptBody(
     themeName,
     terminalKey: terminalKey(options),
     linkScope: options.linkScope,
-    spinnerFrame: animatedSpinnerFrame,
     toolsExpanded,
     expandedTools,
     rawTools,
@@ -2389,8 +2523,10 @@ function renderTranscriptBody(
   rememberCache(entry)
   emitCache(resume === undefined ? 'full' : 'resume')
   return {
-    lines, blockStarts, blockDrawStarts, fileRegions, disclosures, foldShape, foldMarks, liveFrom, occurrences, matches,
+    lines, blockStarts, blockDrawStarts, fileRegions, disclosures, runningSpinnerRows, foldShape, foldMarks, liveFrom, occurrences, matches,
     resolveStickyHeaders: (offset, bodyLength) => resolveStickyHeaders(entry, offset, bodyLength),
+    shiftedDisclosures: offset => shiftedDisclosuresFor(entry, offset),
+    shiftedFileRegions: offset => shiftedFileRegionsFor(entry, offset),
   }
 }
 
@@ -2403,18 +2539,47 @@ function buildStickyHeaderTemplates(
   disclosures: readonly TranscriptDisclosure[],
   theme: Theme,
   width: number,
-): StickyHeaderTemplate[] {
-  const templates: StickyHeaderTemplate[] = []
+  prefix?: {
+    startBlock: number
+    disclosureStart: number
+    userTemplates: StickyHeaderTemplate[]
+    lastUserBlockIndex: number
+    toolTemplates: StickyHeaderTemplate[]
+  },
+  checkpointBlock?: number,
+  checkpointDisclosures?: number,
+): {
+  templates: StickyHeaderTemplate[]
+  userTemplates: StickyHeaderTemplate[]
+  lastUserBlockIndex: number
+  toolTemplates: StickyHeaderTemplate[]
+  checkpointUserTemplates: number
+  checkpointLastUserBlockIndex: number
+  checkpointToolTemplates: number
+} {
+  const userTemplates: StickyHeaderTemplate[] = prefix === undefined ? [] : prefix.userTemplates
+  let lastUserBlockIndex = prefix === undefined ? -1 : prefix.lastUserBlockIndex
+  const startBlock = prefix?.startBlock ?? 0
+  if (prefix !== undefined && lastUserBlockIndex >= 0 && lastUserBlockIndex === startBlock - 1 && userTemplates.length > 0) {
+    const prev = userTemplates[userTemplates.length - 1]!
+    userTemplates[userTemplates.length - 1] = { ...prev, start: blockStarts[startBlock] ?? lines.length }
+  }
   const padding = width > 4 ? 2 : 0
   const padStr = ' '.repeat(padding)
   const labelBudget = Math.max(1, width - padding * 2)
   const labelKey = `${width}\u0000${theme.key}`
-  for (let at = 0; at < blocks.length; at += 1) {
+  let checkpointUserTemplates = userTemplates.length
+  let checkpointLastUserBlockIndex = lastUserBlockIndex
+  for (let at = startBlock; at < blocks.length; at += 1) {
+    if (at === checkpointBlock) {
+      checkpointUserTemplates = userTemplates.length
+      checkpointLastUserBlockIndex = lastUserBlockIndex
+    }
     const block = blocks[at]!
     if (block.kind !== 'user') continue
-    const previous = templates.at(-1)
+    const previous = userTemplates.at(-1)
     if (previous !== undefined) {
-      templates[templates.length - 1] = { ...previous, end: blockStarts[at]! }
+      userTemplates[userTemplates.length - 1] = { ...previous, end: blockStarts[at]! }
     }
     const cachedLabel = stickyLabelCache.get(block)
     let labelText = cachedLabel?.text
@@ -2423,28 +2588,43 @@ function buildStickyHeaderTemplates(
       labelText = paintSurface(theme, 'userMessageBg', 'userMessageText', padToWidth(padStr + label, width))
       stickyLabelCache.set(block, { key: labelKey, text: labelText })
     }
-    templates.push({
+    userTemplates.push({
       start: blockStarts[at + 1] ?? lines.length,
       end: undefined,
       text: labelText!,
     })
+    lastUserBlockIndex = at
   }
   // Tool context takes precedence in the existing single pinned row. Only
   // painted detail spans participate; folded calls and following replies do not.
-  for (const target of disclosures) {
+  const toolTemplates: StickyHeaderTemplate[] = prefix === undefined ? [] : prefix.toolTemplates
+  const disclosureStart = prefix?.disclosureStart ?? 0
+  let checkpointToolTemplates = toolTemplates.length
+  for (let i = disclosureStart; i < disclosures.length; i += 1) {
+    if (i === checkpointDisclosures) checkpointToolTemplates = toolTemplates.length
+    const target = disclosures[i]!
     if (target.detailEnd === undefined) continue
     const block = blocks[target.block]
     if (block?.kind !== 'tool') continue
     const title = lines[target.row]!
     const titleStart = block.parentCallId === undefined ? 4 : 6
     const label = sliceCells(title, titleStart, (target.actionColumn ?? width) - titleStart).trimEnd()
-    templates.push({
+    toolTemplates.push({
       start: target.row + 1,
       end: target.detailEnd,
       text: paintSurface(theme, 'toolAltBg', 'toolOutput', padToWidth(truncateToWidth('  ' + label, width), width)),
     })
   }
-  return templates
+  const templates = toolTemplates.length === 0 ? userTemplates : [...userTemplates, ...toolTemplates]
+  return {
+    templates,
+    userTemplates,
+    lastUserBlockIndex,
+    toolTemplates,
+    checkpointUserTemplates,
+    checkpointLastUserBlockIndex,
+    checkpointToolTemplates,
+  }
 }
 
 function resolveStickyHeaders(
@@ -3014,6 +3194,118 @@ export function renderQueuedSubmissions(
  * @param options - terminal geometry and input state.
  * @returns the frame to hand to a renderer.
  */
+function windowBodyParts(
+  welcome: readonly string[],
+  hasSeparator: boolean,
+  transcriptLines: readonly string[],
+  budget: number,
+  start: number,
+  theme: Theme,
+): TranscriptScroll & { lines: string[] } {
+  const sep = hasSeparator ? 1 : 0
+  const transcriptOffset = welcome.length + sep
+  const len = transcriptOffset + transcriptLines.length
+  const slice = (from: number, to: number): string[] => {
+    const clampedFrom = Math.max(0, Math.min(len, from))
+    const clampedTo = Math.max(clampedFrom, Math.min(len, to))
+    const out: string[] = []
+    if (clampedFrom < welcome.length) {
+      const end = Math.min(welcome.length, clampedTo)
+      for (let i = clampedFrom; i < end; i += 1) out.push(welcome[i]!)
+    }
+    if (hasSeparator && clampedFrom <= welcome.length && clampedTo > welcome.length) {
+      out.push('')
+    }
+    if (clampedTo > transcriptOffset) {
+      const tFrom = Math.max(0, clampedFrom - transcriptOffset)
+      const tTo = clampedTo - transcriptOffset
+      for (let i = tFrom; i < tTo; i += 1) out.push(transcriptLines[i]!)
+    }
+    return out
+  }
+  if (budget <= 0) {
+    return { lines: [], start: 0, maxStart: 0, budget, hiddenAbove: len, hiddenBelow: 0, documentRows: null }
+  }
+  if (len <= budget) {
+    return {
+      lines: slice(0, len), start: 0, maxStart: 0, budget, hiddenAbove: 0, hiddenBelow: 0,
+      documentRows: { documentStart: 0, documentEnd: len, frameStart: 0 },
+    }
+  }
+  const maxStart = Math.max(0, len - (budget - 1))
+  const s = Number.isFinite(start) ? Math.max(0, Math.min(Math.trunc(start), maxStart)) : maxStart
+  const atTail = s >= maxStart
+  const atTop = s <= 0
+  if (budget === 1) {
+    const label = atTail
+      ? earlierLabel(len)
+      : atTop
+        ? laterLabel(len)
+        : '… ↑ ' + s + ' · ↓ ' + (len - s) + ' ⟨Pg↑/Pg↓⟩'
+    return {
+      lines: [theme.fg('dim', label)],
+      start: s,
+      maxStart,
+      budget,
+      hiddenAbove: atTail ? len : s,
+      hiddenBelow: atTail ? 0 : len - s,
+      documentRows: null,
+    }
+  }
+  if (atTail) {
+    const take = budget - 1
+    const hiddenAbove = len - take
+    return {
+      lines: [theme.fg('dim', earlierLabel(hiddenAbove)), ...slice(hiddenAbove, len)],
+      documentRows: { documentStart: hiddenAbove, documentEnd: len, frameStart: 1 },
+      start: hiddenAbove,
+      maxStart,
+      budget,
+      hiddenAbove,
+      hiddenBelow: 0,
+    }
+  }
+  if (atTop) {
+    const take = budget - 1
+    const hiddenBelow = len - take
+    return {
+      lines: [...slice(0, take), theme.fg('dim', laterLabel(hiddenBelow))],
+      documentRows: { documentStart: 0, documentEnd: take, frameStart: 0 },
+      start: 0,
+      maxStart,
+      budget,
+      hiddenAbove: 0,
+      hiddenBelow,
+    }
+  }
+  if (budget === 2) {
+    return {
+      lines: [theme.fg('dim', earlierLabel(s)), slice(s, s + 1)[0] ?? ''],
+      documentRows: { documentStart: s, documentEnd: s + 1, frameStart: 1 },
+      start: s,
+      maxStart,
+      budget,
+      hiddenAbove: s,
+      hiddenBelow: len - s - 1,
+    }
+  }
+  const take = budget - 2
+  const hiddenBelow = len - s - take
+  return {
+    lines: [
+      theme.fg('dim', earlierLabel(s)),
+      ...slice(s, s + take),
+      theme.fg('dim', laterLabel(hiddenBelow)),
+    ],
+    documentRows: { documentStart: s, documentEnd: s + take, frameStart: 1 },
+    start: s,
+    maxStart,
+    budget,
+    hiddenAbove: s,
+    hiddenBelow,
+  }
+}
+
 export function renderView(state: TranscriptState, options: ViewOptions): Frame {
   const theme = createTheme(
     options.colors === true,
@@ -3073,14 +3365,10 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     appName: options.displayName ?? appName,
   }, theme)
 
-  const transcript = renderTranscriptBody(state, options, theme, spinnerFrame)
-  const body: string[] = [...welcome]
-  let transcriptStart = body.length
-  if (transcript.lines.length > 0) {
-    if (body.length > 0) body.push('')
-    transcriptStart = body.length
-    appendAll(body, transcript.lines)
-  }
+  const transcript = renderTranscriptBody(state, options, theme)
+  const hasWelcomeSeparator = welcome.length > 0 && transcript.lines.length > 0
+  const transcriptStart = welcome.length + (hasWelcomeSeparator ? 1 : 0)
+  const bodyLength = transcriptStart + transcript.lines.length
 
   // The activity is drawn inside the composer frame rather than as its own row.
   // A separate row cost a line, read as another component, and moved when the
@@ -3348,16 +3636,43 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   // when the turn ends — so none of it may freeze into history until it
   // settles, the same way a running call's rows may not.
   const livePinned = transcript.liveFrom !== undefined
-    || state.blocks.some(block => block.kind === 'tool' && block.status === 'running')
+    || blockMeta(state.blocks).hasRunningTool
   const windowed = isFollowing
     ? undefined
-    : windowTranscript(body, budget, requestedStart, theme)
-  const visible = windowed?.lines ?? body
-
-  const lines: string[] = [...visible]
+    : windowBodyParts(welcome, hasWelcomeSeparator, transcript.lines, budget, requestedStart, theme)
+  const lines: string[] = windowed === undefined
+    ? (() => {
+      const out: string[] = [...welcome]
+      if (hasWelcomeSeparator) out.push('')
+      appendAll(out, transcript.lines)
+      return out
+    })()
+    : [...windowed.lines]
+  const visibleLength = lines.length
+  // Paint running-tool spinner glyphs onto the visible frame without putting
+  // animation phase into the cached transcript body.
+  if (transcript.runningSpinnerRows.length > 0 && spinnerFrame >= 0) {
+    const glyph = SPINNER[spinnerFrame % SPINNER.length] ?? SYMBOL.running
+    const from = theme.fg('accent', SYMBOL.running)
+    const to = theme.fg('accent', glyph)
+    if (from !== to) {
+      const range = windowed === undefined
+        ? { documentStart: 0, documentEnd: bodyLength, frameStart: 0 }
+        : windowed.documentRows
+      if (range != null) {
+        for (const bodyRow of transcript.runningSpinnerRows) {
+          const docRow = transcriptStart + bodyRow
+          if (docRow < range.documentStart || docRow >= range.documentEnd) continue
+          const frameRow = range.frameStart + (docRow - range.documentStart)
+          const current = lines[frameRow]
+          if (current !== undefined) lines[frameRow] = current.replace(from, to)
+        }
+      }
+    }
+  }
   if (transcript.matches.size > 0) {
     const range = windowed === undefined
-      ? { documentStart: Math.max(0, body.length - budget), documentEnd: body.length, frameStart: Math.max(0, body.length - budget) }
+      ? { documentStart: Math.max(0, bodyLength - budget), documentEnd: bodyLength, frameStart: Math.max(0, bodyLength - budget) }
       : windowed.documentRows
     if (range != null) paintSearchWindow(lines, transcript, range.documentStart - transcriptStart,
       range.documentEnd - transcriptStart, range.frameStart, theme)
@@ -3367,7 +3682,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   const jumpText = truncateToWidth('↓ Latest · End', width)
   const jumpColumn = Math.max(0, Math.floor((width - visibleWidth(jumpText)) / 2))
   const jumpToLatest = showJump ? { row: lines.length, column: jumpColumn, width: visibleWidth(jumpText) } : undefined
-  if (visible.length > 0) lines.push(showJump
+  if (visibleLength > 0) lines.push(showJump
     ? ' '.repeat(jumpColumn) + theme.fg('muted', jumpText) : '')
   const bottomRows = aside.length + working.length + goal.length + timeline.length + questions.length + inspect.length + subagents.length + todos.length + queuedSubmissions.length + turnError.length + inputLines.length + autocomplete.length + statusFooter.length
   const fill = Math.max(0, height - lines.length - bottomRows)
@@ -3443,7 +3758,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
   // that is a known range, not a frame that failed to report one, and treating
   // it as "no body" would clear the record on every ordinary follow frame.
   const windowRange: DocumentRows | null | undefined = windowed === undefined
-    ? (body.length === 0 ? null : { documentStart: 0, documentEnd: body.length + topPad, frameStart: 0 })
+    ? (bodyLength === 0 ? null : { documentStart: 0, documentEnd: bodyLength + topPad, frameStart: 0 })
     : topPad > 0 && windowed.documentRows !== null && windowed.documentRows !== undefined
       ? { ...windowed.documentRows, documentEnd: windowed.documentRows.documentEnd + topPad }
       : windowed.documentRows
@@ -3451,7 +3766,7 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     ? null
     : windowRange
   const stickyHeaders = !hasOverlay && budget >= 3
-    ? transcript.resolveStickyHeaders(transcriptStart + topPad, body.length)
+    ? transcript.resolveStickyHeaders(transcriptStart + topPad, bodyLength)
     : []
   const selectionActions: NonNullable<Frame['selectionActions']>[number][] = []
   if (!hasOverlay && editor !== undefined) {
@@ -3501,16 +3816,15 @@ export function renderView(state: TranscriptState, options: ViewOptions): Frame 
     ...(liveStart === 0 ? { transientSurface: hasOverlay ? 'overlay' as const : 'scroll' as const } : {}),
     transcript: {
       ...(windowed ?? {
-        start: (body.length > budget ? body.length - Math.max(1, budget - 1) : 0),
-        maxStart: (body.length > budget ? body.length - Math.max(1, budget - 1) : 0),
+        start: (bodyLength > budget ? bodyLength - Math.max(1, budget - 1) : 0),
+        maxStart: (bodyLength > budget ? bodyLength - Math.max(1, budget - 1) : 0),
         budget,
-        hiddenAbove: (body.length > budget ? body.length - Math.max(1, budget - 1) : 0),
+        hiddenAbove: (bodyLength > budget ? bodyLength - Math.max(1, budget - 1) : 0),
         hiddenBelow: 0,
       }),
       blockStarts: transcript.blockStarts,
-      disclosures: transcript.disclosures.map(target => ({ ...target, row: transcriptStart + topPad + target.row,
-        ...(target.detailEnd === undefined ? {} : { detailEnd: transcriptStart + topPad + target.detailEnd }) })),
-      fileRegions: transcript.fileRegions.map(region => ({ ...region, start: transcriptStart + topPad + region.start, end: transcriptStart + topPad + region.end })),
+      disclosures: transcript.shiftedDisclosures(transcriptStart + topPad),
+      fileRegions: transcript.shiftedFileRegions(transcriptStart + topPad),
       blockDrawStarts: transcript.blockDrawStarts,
       foldShape: transcript.foldShape,
       foldMarks: transcript.foldMarks,

@@ -249,6 +249,8 @@ export function visibleWidth(text: string): number {
 
 /** Split `text` into ANSI vs printable runs. */
 export function splitAnsi(text: string): { ansi: boolean; value: string }[] {
+  if (text === '') return []
+  if (!text.includes('\x1b')) return [{ ansi: false, value: text }]
   const parts: { ansi: boolean; value: string }[] = []
   let last = 0
   for (const match of text.matchAll(ANSI_RE)) {
@@ -266,6 +268,7 @@ export function splitAnsi(text: string): { ansi: boolean; value: string }[] {
  * `initialColumn` is the screen column where the text will begin.
  */
 export function expandTabs(text: string, tabWidth = 8, initialColumn = 0): string {
+  if (!text.includes('\t')) return text
   const size = Math.max(1, Math.trunc(tabWidth))
   let column = Math.max(0, Math.trunc(initialColumn))
   let out = ''

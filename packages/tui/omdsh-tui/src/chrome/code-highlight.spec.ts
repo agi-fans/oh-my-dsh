@@ -4,6 +4,7 @@ import {
   highlightCacheSize,
   highlightCacheTotalChars,
   highlightCodeLines,
+  highlightStreamingCodeLines,
   isSupportedLanguage,
   languageFromPath,
   highlightToolText,
@@ -268,6 +269,25 @@ describe('tool payload highlighting', () => {
     expect(toolPayloadLanguage('bash')).toBe('bash')
     expect(toolPayloadLanguage('write', 'src/a.ts')).toBe('ts')
     expect(toolPayloadLanguage('read', 'notes.md')).toBeUndefined()
+  })
+
+  it('highlights streaming code incrementally and stays exact across multiline comments and template literals', () => {
+    const theme = createTheme(true, 'truecolor', 'dark')
+    const stages = [
+      ['const a = 1', 'const b = 2'],
+      ['const a = 1', 'const b = 2', '/* open comment'],
+      ['const a = 1', 'const b = 2', '/* open comment', 'const stillComment = 3'],
+      ['const a = 1', 'const b = 2', '/* open comment', 'const stillComment = 3', '*/', 'const after = `tpl'],
+      ['const a = 1', 'const b = 2', '/* open comment', 'const stillComment = 3', '*/', 'const after = `tpl', 'line 2`', 'const done = true'],
+    ]
+    for (const lines of stages) {
+      const streamed = highlightStreamingCodeLines(lines, 'ts', theme)
+      expect(streamed.painted).toEqual(highlightCodeLines(lines, 'ts', theme))
+    }
+    const appended = [...stages.at(-1)!, 'const extra = 42']
+    const reused = highlightStreamingCodeLines(appended, 'ts', theme)
+    expect(reused.reusedPrefix).toBeGreaterThan(0)
+    expect(reused.painted).toEqual(highlightCodeLines(appended, 'ts', theme))
   })
 })
 

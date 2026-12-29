@@ -38,7 +38,7 @@ export interface TrajectoryRecord {
   /** Exact tool arguments; the event envelope stays in payload. */
   input?: string
   /** Original result event, including non-text content and error metadata. */
-  rawResult?: string
+  rawResult?: string | undefined
   resultRecorded?: boolean
   result: string
   schema: string
@@ -231,9 +231,136 @@ export function trajectoryClick(state: TrajectoryState, width: number, height: n
   return column < 4 ? toggleGroup({ ...next, details: state.details }) : next
 }
 
+const UNSET = Symbol('unset')
+
+class LazyTrajectoryRecord implements TrajectoryRecord {
+  id: string
+  index: number
+  seq: number
+  type: string
+  kind: TrajectoryKind
+  turn: number | null
+  step: number | null
+  label: string
+  name: string
+  summary: string
+  thinking: string
+  input?: string
+  resultRecorded?: boolean
+  result: string
+  status: 'running' | 'ok' | 'warning' | 'error' | 'retry'
+  startedAt: number | null
+  durationMs: number | null
+  ttftMs: number | null
+  inputTokens: number | null
+  outputTokens: number | null
+  parentCallId: string | null
+
+  #payloadRaw: unknown
+  #payloadVal: string | typeof UNSET = UNSET
+  #payloadResolver: (() => string) | undefined
+  #rawResultRaw: unknown = UNSET
+  #rawResultVal: string | undefined | typeof UNSET = UNSET
+  #schemaVal: string | typeof UNSET = ''
+  #schemaResolver: (() => string) | undefined
+
+  constructor(
+    id: string,
+    seq: number,
+    type: string,
+    kind: TrajectoryKind,
+    turn: number | null,
+    step: number | null,
+    label: string,
+    summary: string,
+    startedAt: number | null,
+    payloadRaw: unknown,
+  ) {
+    this.id = id
+    this.index = 0
+    this.seq = seq
+    this.type = type
+    this.kind = kind
+    this.turn = turn
+    this.step = step
+    this.label = label
+    this.name = ''
+    this.summary = summary
+    this.thinking = ''
+    this.result = ''
+    this.status = 'ok'
+    this.startedAt = startedAt
+    this.durationMs = null
+    this.ttftMs = null
+    this.inputTokens = null
+    this.outputTokens = null
+    this.parentCallId = null
+    this.#payloadRaw = payloadRaw
+  }
+
+  get payload(): string {
+    if (this.#payloadVal !== UNSET) return this.#payloadVal
+    const resolved = this.#payloadResolver !== undefined ? this.#payloadResolver() : json(this.#payloadRaw)
+    this.#payloadVal = resolved
+    this.#payloadRaw = undefined
+    this.#payloadResolver = undefined
+    return resolved
+  }
+
+  set payload(value: string) {
+    this.#payloadVal = value
+    this.#payloadRaw = undefined
+    this.#payloadResolver = undefined
+  }
+
+  setLazyPayloadResolver(resolver: () => string): void {
+    this.#payloadVal = UNSET
+    this.#payloadRaw = undefined
+    this.#payloadResolver = resolver
+  }
+
+  get rawResult(): string | undefined {
+    if (this.#rawResultVal !== UNSET) return this.#rawResultVal
+    if (this.#rawResultRaw === UNSET) return undefined
+    const resolved = json(this.#rawResultRaw)
+    this.#rawResultVal = resolved
+    this.#rawResultRaw = UNSET
+    return resolved
+  }
+
+  set rawResult(value: string | undefined) {
+    this.#rawResultVal = value
+    this.#rawResultRaw = UNSET
+  }
+
+  setLazyRawResult(raw: unknown): void {
+    this.#rawResultRaw = raw
+    this.#rawResultVal = UNSET
+  }
+
+  get schema(): string {
+    if (this.#schemaVal !== UNSET) return this.#schemaVal
+    const resolved = this.#schemaResolver !== undefined ? this.#schemaResolver() : ''
+    this.#schemaVal = resolved
+    this.#schemaResolver = undefined
+    return resolved
+  }
+
+  set schema(value: string) {
+    this.#schemaVal = value
+    this.#schemaResolver = undefined
+  }
+
+  setLazySchemaResolver(resolver: () => string): void {
+    this.#schemaVal = UNSET
+    this.#schemaResolver = resolver
+  }
+}
+
 /** Incremental projection. Opening a long session is O(events); live updates are O(1). */
 export class TrajectoryLedger {
   readonly records: TrajectoryRecord[] = []
+  readonly #byId = new Map<string, TrajectoryRecord>()
   /** Searchable text per record; every in-place text mutation invalidates it. */
   readonly #textCache = new WeakMap<TrajectoryRecord, string>()
   readonly #fieldCache = new WeakMap<TrajectoryRecord, readonly string[]>()
@@ -243,13 +370,41 @@ export class TrajectoryLedger {
   readonly #stepFirstToken = new Map<string, number>()
   readonly #assistantByStep = new Map<string, number>()
   readonly #toolByCallId = new Map<string, number>()
+  readonly #runningToolIndexes = new Set<number>()
   readonly #compactionById = new Map<string, number>()
-  #requestHeader = ''
-  readonly #schemas = new Map<string, string>()
+  #requestHeaderData: unknown = undefined
+  #requestHeaderString: string | undefined
+  readonly #schemas = new Map<string, unknown>()
+  readonly #schemaStrings = new Map<string, string>()
   #version = 0
 
   constructor(events: readonly SessionEvent[] = []) {
     for (const event of events) this.append(event)
+  }
+
+  /** O(1) lookup of a record by id. */
+  recordById(id: string | null): TrajectoryRecord | undefined {
+    return id === null ? undefined : this.#byId.get(id)
+  }
+
+  #schemaFor(name: string): string {
+    const cached = this.#schemaStrings.get(name)
+    if (cached !== undefined) return cached
+    const raw = this.#schemas.get(name)
+    if (raw === undefined) return ''
+    const encoded = json(raw)
+    this.#schemaStrings.set(name, encoded)
+    return encoded
+  }
+
+  #hasRequestHeader(): boolean {
+    return this.#requestHeaderData !== undefined
+  }
+
+  #requestHeader(): string {
+    if (this.#requestHeaderData === undefined) return ''
+    this.#requestHeaderString ??= json(this.#requestHeaderData)
+    return this.#requestHeaderString
   }
 
   /** Lowercased searchable fields for one record (cached per record object). */
@@ -291,37 +446,29 @@ export class TrajectoryLedger {
     this.#version += 1
   }
 
-  #push(record: Omit<TrajectoryRecord, 'index'>): number {
+  #push(record: LazyTrajectoryRecord): number {
     const index = this.records.length
-    this.records.push({ ...record, index: index + 1 })
+    record.index = index + 1
+    this.records.push(record)
+    this.#byId.set(record.id, record)
     this.#version += 1
     return index
   }
 
-  #base(event: SessionEvent, kind: TrajectoryKind, label: string, summary: string, data: JsonObject): Omit<TrajectoryRecord, 'index'> {
+  #base(event: SessionEvent, kind: TrajectoryKind, label: string, summary: string, data: JsonObject): LazyTrajectoryRecord {
     const place = location(data, this.#turn, this.#step)
-    return {
-      id: `${event.seq}:${event.type}`,
-      seq: event.seq,
-      type: event.type,
+    return new LazyTrajectoryRecord(
+      `${event.seq}:${event.type}`,
+      event.seq,
+      event.type,
       kind,
-      turn: place.turn,
-      step: place.step,
+      place.turn,
+      place.step,
       label,
-      name: '',
       summary,
-      thinking: '',
-      payload: json(event.data),
-      result: '',
-      schema: '',
-      status: 'ok',
-      startedAt: event.time,
-      durationMs: null,
-      ttftMs: null,
-      inputTokens: null,
-      outputTokens: null,
-      parentCallId: null,
-    }
+      event.time,
+      event.data,
+    )
   }
 
   append(event: SessionEvent): void {
@@ -342,15 +489,17 @@ export class TrajectoryLedger {
       return
     }
     if (eventType === 'request/header') {
-      this.#requestHeader = json(event.data)
+      this.#requestHeaderData = event.data
+      this.#requestHeaderString = undefined
       this.#schemas.clear()
+      this.#schemaStrings.clear()
       const prompt = object(data['header']) ?? object(data['prompt'])
       const tools = prompt?.['tools']
       if (Array.isArray(tools)) {
         for (const tool of tools) {
           const row = object(tool)
           const name = string(row?.['name'])
-          if (name !== undefined) this.#schemas.set(name, json(tool))
+          if (name !== undefined) this.#schemas.set(name, tool)
         }
       }
       return
@@ -385,7 +534,11 @@ export class TrajectoryLedger {
       if (existing === undefined) {
         const record = this.#base(event, 'assistant', 'ASSISTANT', compact(text || reasoning, 'Model response'), data)
         record.id = `assistant:${key}`
-        record.payload = this.#requestHeader || record.payload
+        if (this.#hasRequestHeader()) {
+          const headerData = this.#requestHeaderData
+          record.setLazyPayloadResolver(() =>
+            this.#requestHeaderData === headerData ? this.#requestHeader() : json(headerData))
+        }
         record.result = text
         record.thinking = reasoning
         record.status = data['interrupted'] === true ? 'error' : 'ok'
@@ -427,8 +580,14 @@ export class TrajectoryLedger {
       record.name = name
       record.status = 'running'
       record.parentCallId = parentCallId
-      record.schema = this.#schemas.get(name) ?? ''
-      this.#toolByCallId.set(callId, this.#push(record))
+      if (this.#schemas.has(name)) {
+        const schemaRaw = this.#schemas.get(name)
+        record.setLazySchemaResolver(() =>
+          this.#schemas.get(name) === schemaRaw ? this.#schemaFor(name) : json(schemaRaw))
+      }
+      const pushedIndex = this.#push(record)
+      this.#toolByCallId.set(callId, pushedIndex)
+      this.#runningToolIndexes.add(pushedIndex)
       return
     }
     if (eventType === 'tool/result' || eventType === 'tool/ptc-dispatch') {
@@ -458,9 +617,11 @@ export class TrajectoryLedger {
       const content = message?.['content'] ?? data['content'] ?? data['result'] ?? data['output']
       const error = object(data['error'])
       record.result = contentText(content)
-      record.rawResult = json(event.data)
+      if (record instanceof LazyTrajectoryRecord) record.setLazyRawResult(event.data)
+      else record.rawResult = json(event.data)
       record.resultRecorded = true
       record.status = message?.['isError'] === true || data['isError'] === true || data['error'] === true || error !== undefined ? 'error' : 'ok'
+      this.#runningToolIndexes.delete(index)
       if (record.result === '' && record.status === 'error') {
         record.result = [string(error?.['name']), string(error?.['code']), string(error?.['reason'])].filter(Boolean).join(' · ') || 'Tool failed'
       }
@@ -545,10 +706,12 @@ export class TrajectoryLedger {
       const reason = object(data['reason'])
       const reasonKind = string(reason?.['kind'])
       if (reasonKind === undefined || reasonKind === 'completed') return
-      for (const call of this.records) {
-        if (isCall(call) && call.turn === place.turn && call.status === 'running') {
+      for (const index of this.#runningToolIndexes) {
+        const call = this.records[index]
+        if (call !== undefined && isCall(call) && call.turn === place.turn && call.status === 'running') {
           this.#invalidateText(call)
           call.status = 'warning'
+          this.#runningToolIndexes.delete(index)
         }
       }
       const isError = reasonKind === 'error' || reasonKind === 'aborted'
@@ -691,31 +854,73 @@ function isCall(record: TrajectoryRecord): boolean {
   return record.kind === 'tool' || record.kind === 'subtool'
 }
 
+interface VisibleCacheEntry {
+  readonly version: number
+  readonly query: string
+  readonly errorsOnly: boolean
+  readonly callsCollapsed: boolean
+  readonly collapsedTurns: ReadonlySet<number>
+  readonly expandedGroups: ReadonlySet<string> | undefined
+  readonly records: TrajectoryRecord[]
+}
+
+const visibleCache = new WeakMap<TrajectoryLedger, VisibleCacheEntry>()
+
 export function trajectoryVisibleRecords(state: TrajectoryState): TrajectoryRecord[] {
   const query = state.query.trim().toLocaleLowerCase()
-  const firstInCollapsed = new Set<number>()
-  const groups = recordGroups(state.ledger)
-  const byId = new Map(state.ledger.records.map(record => [record.id, record]))
-  return state.ledger.records.filter((record) => {
-    if (query !== '') return state.ledger.recordMatches(record, query)
-    if (state.errorsOnly) return ['error', 'warning', 'retry'].includes(record.status)
-    if (state.callsCollapsed && isCall(record)) return false
-    if (record.turn !== null && state.collapsedTurns.has(record.turn)) {
-      if (firstInCollapsed.has(record.turn)) return false
-      firstInCollapsed.add(record.turn)
-    }
-    const head = groups.owner.get(record.id)
-    if (head !== undefined && head !== record.id && !state.expandedGroups?.has(head)) return false
-    let parent = record.parentCallId === null ? undefined : `tool:${record.parentCallId}`
-    const seen = new Set<string>()
-    while (parent !== undefined && byId.has(parent) && !seen.has(parent)) {
-      if (!state.expandedGroups?.has(parent)) return false
-      seen.add(parent)
-      const next = byId.get(parent)?.parentCallId
-      parent = next == null ? undefined : `tool:${next}`
-    }
-    return true
+  const errorsOnly = state.errorsOnly === true
+  const cached = visibleCache.get(state.ledger)
+  if (cached !== undefined
+    && cached.version === state.ledger.version
+    && cached.query === query
+    && cached.errorsOnly === errorsOnly
+    && cached.callsCollapsed === state.callsCollapsed
+    && cached.collapsedTurns === state.collapsedTurns
+    && cached.expandedGroups === state.expandedGroups) {
+    return cached.records
+  }
+  let records: TrajectoryRecord[]
+  if (query !== '') {
+    const { counts } = trajectorySearch(state)
+    records = state.ledger.records.filter(record => counts.has(record.id))
+  } else {
+    const firstInCollapsed = new Set<number>()
+    const groups = recordGroups(state.ledger)
+    const ledger = state.ledger
+    records = ledger.records.filter((record) => {
+      if (errorsOnly) return record.status === 'error' || record.status === 'warning' || record.status === 'retry'
+      if (state.callsCollapsed && isCall(record)) return false
+      if (record.turn !== null && state.collapsedTurns.has(record.turn)) {
+        if (firstInCollapsed.has(record.turn)) return false
+        firstInCollapsed.add(record.turn)
+      }
+      const head = groups.owner.get(record.id)
+      if (head !== undefined && head !== record.id && !state.expandedGroups?.has(head)) return false
+      let parent = record.parentCallId === null ? undefined : `tool:${record.parentCallId}`
+      if (parent !== undefined) {
+        const seen = new Set<string>()
+        let parentRecord = ledger.recordById(parent)
+        while (parent !== undefined && parentRecord !== undefined && !seen.has(parent)) {
+          if (!state.expandedGroups?.has(parent)) return false
+          seen.add(parent)
+          const next = parentRecord.parentCallId
+          parent = next == null ? undefined : `tool:${next}`
+          parentRecord = parent === undefined ? undefined : ledger.recordById(parent)
+        }
+      }
+      return true
+    })
+  }
+  visibleCache.set(state.ledger, {
+    version: state.ledger.version,
+    query,
+    errorsOnly,
+    callsCollapsed: state.callsCollapsed,
+    collapsedTurns: state.collapsedTurns,
+    expandedGroups: state.expandedGroups,
+    records,
   })
+  return records
 }
 
 /** Totals for one turn, counted over the whole ledger rather than the visible rows. */
@@ -848,6 +1053,7 @@ function trajectoryRows(state: TrajectoryState): TrajectoryRow[] {
 export interface TrajectorySearchResult {
   readonly matches: readonly SearchMatch[]
   readonly counts: ReadonlyMap<string, number>
+  readonly byRecord: ReadonlyMap<string, readonly SearchMatch[]>
 }
 
 interface SearchCacheEntry {
@@ -857,7 +1063,7 @@ interface SearchCacheEntry {
 }
 
 /** Shared result for the empty query, which matches nothing by definition. */
-const EMPTY_SEARCH: TrajectorySearchResult = { matches: [], counts: new Map() }
+const EMPTY_SEARCH: TrajectorySearchResult = { matches: [], counts: new Map(), byRecord: new Map() }
 
 /**
  * Cached by ledger identity, so an entry dies with its ledger, and validated by
@@ -876,9 +1082,10 @@ export function trajectorySearch(state: TrajectoryState): TrajectorySearchResult
   if (cached !== undefined && cached.version === state.ledger.version && cached.query === query) return cached.result
   const matches: SearchMatch[] = []
   const counts = new Map<string, number>()
+  const byRecord = new Map<string, SearchMatch[]>()
   for (const record of state.ledger.records) {
     const lowerFields = state.ledger.normalizedFields(record)
-    let total = 0
+    let recordList: SearchMatch[] | undefined
     for (let fieldIndex = 0; fieldIndex < SEARCH_FIELDS.length; fieldIndex += 1) {
       const field = SEARCH_FIELDS[fieldIndex]
       if (field === undefined) continue
@@ -887,11 +1094,13 @@ export function trajectorySearch(state: TrajectoryState): TrajectorySearchResult
       const original = record[field] ?? ''
       // Case folding can expand code points (e.g. U+0130); only then are the
       // lowercase offsets valid against the original text.
-      const offsetsExact = Array.from(lower).length === Array.from(original).length
+      const offsetsExact = lower.length === original.length || Array.from(lower).length === Array.from(original).length
       if (!offsetsExact) {
         if (lower.includes(query)) {
-          matches.push({ record, field, offset: 0, length: original.length })
-          total += 1
+          const hit: SearchMatch = { record, field, offset: 0, length: original.length }
+          matches.push(hit)
+          recordList ??= []
+          recordList.push(hit)
         }
         continue
       }
@@ -899,36 +1108,60 @@ export function trajectorySearch(state: TrajectoryState): TrajectorySearchResult
       for (;;) {
         const at = lower.indexOf(query, from)
         if (at < 0) break
-        matches.push({ record, field, offset: at, length: query.length })
-        total += 1
+        const hit: SearchMatch = { record, field, offset: at, length: query.length }
+        matches.push(hit)
+        recordList ??= []
+        recordList.push(hit)
         from = at + Math.max(1, query.length)
       }
     }
-    if (total > 0) counts.set(record.id, total)
+    if (recordList !== undefined) {
+      counts.set(record.id, recordList.length)
+      byRecord.set(record.id, recordList)
+    }
   }
-  const result: TrajectorySearchResult = { matches, counts }
+  const result: TrajectorySearchResult = { matches, counts, byRecord }
   searchCache.set(state.ledger, { version: state.ledger.version, query, result })
   return result
 }
 
 /** Reveal the selected record without discarding unrelated folds. */
 function revealRecord(state: TrajectoryState, record: TrajectoryRecord): TrajectoryState {
-  const expanded = new Set(state.expandedGroups)
   const groups = recordGroups(state.ledger)
   const head = groups.owner.get(record.id)
-  if (head !== undefined) expanded.add(head)
-  const byId = new Map(state.ledger.records.map(row => [row.id, row]))
-  let parent = record.parentCallId
-  const seen = new Set<string>()
-  while (parent !== null && !seen.has(parent)) {
-    seen.add(parent)
-    expanded.add(`tool:${parent}`)
-    parent = byId.get(`tool:${parent}`)?.parentCallId ?? null
+  let expanded = state.expandedGroups
+  const ensureExpanded = (id: string): void => {
+    if (expanded?.has(id) === true) return
+    if (expanded === state.expandedGroups) expanded = new Set(state.expandedGroups)
+    ;(expanded as Set<string>).add(id)
   }
-  const turns = new Set(state.collapsedTurns)
-  if (record.turn !== null) turns.delete(record.turn)
-  return { ...state, expandedGroups: expanded, collapsedTurns: turns, errorsOnly: false,
-    callsCollapsed: isCall(record) ? false : state.callsCollapsed, selectedId: record.id, following: false, detailScroll: 0 }
+  if (head !== undefined) ensureExpanded(head)
+  let parent: string | null = record.parentCallId
+  if (parent !== null) {
+    const seen = new Set<string>()
+    while (parent !== null && !seen.has(parent)) {
+      seen.add(parent)
+      const parentId: string = `tool:${parent}`
+      ensureExpanded(parentId)
+      parent = state.ledger.recordById(parentId)?.parentCallId ?? null
+    }
+  }
+  let turns = state.collapsedTurns
+  if (record.turn !== null && turns.has(record.turn)) {
+    const nextTurns = new Set(turns)
+    nextTurns.delete(record.turn)
+    turns = nextTurns
+  }
+  return {
+    ...state,
+    ...(expanded === undefined ? {} : { expandedGroups: expanded }),
+    collapsedTurns: turns,
+    errorsOnly: false,
+    callsCollapsed: isCall(record) ? false : state.callsCollapsed,
+    selectedId: record.id,
+    following: false,
+    detailScroll: 0,
+  }
 }
 
 function retainVisibleSelection(state: TrajectoryState): TrajectoryState {
@@ -1094,7 +1327,7 @@ export function applyTrajectoryEvent(
     if (lower === 'n' && state.query !== '') return { state: moveMatch(state, event.value === 'N' ? -1 : 1) }
     if (lower === 'c') return { state: retainVisibleSelection({ ...state, callsCollapsed: !state.callsCollapsed, following: false }) }
     if (lower === 't') {
-      const selected = state.ledger.records.find(record => record.id === state.selectedId)
+      const selected = state.ledger.recordById(state.selectedId)
       if (selected?.turn === null || selected?.turn === undefined) return { state }
       const collapsed = new Set(state.collapsedTurns)
       if (collapsed.has(selected.turn)) collapsed.delete(selected.turn)
@@ -1357,7 +1590,7 @@ function graphemeStart(text: string, cursor: number): number {
 }
 
 function selectedRecord(state: TrajectoryState): TrajectoryRecord | undefined {
-  return state.ledger.records.find(record => record.id === state.selectedId)
+  return state.ledger.recordById(state.selectedId)
 }
 
 /**
@@ -1439,14 +1672,8 @@ function ledgerRows(state: TrajectoryState, theme: Theme, width: number, height:
   if (!rows.some(row => row.kind === 'record')) {
     return [theme.fg('dim', state.query === '' ? state.errorsOnly ? '  No problems recorded.' : '  No trajectory records.' : '  No matching trajectory records.')]
   }
-  const { matches, counts } = trajectorySearch(state)
+  const { matches, counts, byRecord: highlighted } = trajectorySearch(state)
   const focused = state.searchFocus === null ? undefined : matches[state.searchFocus]
-  const highlighted = new Map<string, SearchMatch[]>()
-  for (const match of matches) {
-    const list = highlighted.get(match.record.id) ?? []
-    list.push(match)
-    highlighted.set(match.record.id, list)
-  }
   const groups = recordGroups(state.ledger)
   const selectedIndex = Math.max(0, rows.findIndex(row => row.kind === 'record' && row.id === state.selectedId))
   const start = Math.max(0, Math.min(Math.max(0, rows.length - height), selectedIndex - Math.floor(height / 2)))

@@ -104,4 +104,14 @@ describe('project file search', () => {
     expect(paths).not.toContain('ignored/secret.ts')
     expect(paths.every(entry => !/(^|\/)\.git(\/|$)/u.test(entry))).toBe(true)
   })
+
+  it('returns the exact top-K ranked paths when truncating large match sets', () => {
+    const entries = Array.from({ length: 500 }, (_, i) => ({
+      path: i % 10 === 0 ? `dir-${i}/` : `packages/mod-${i % 7}/src/item-${i}.ts`,
+      directory: i % 10 === 0,
+    }))
+    const top10 = rankProjectPaths(entries, 'item', 10)
+    const all = rankProjectPaths(entries, 'item', entries.length)
+    expect(top10).toEqual(all.slice(0, 10))
+  })
 })

@@ -504,4 +504,31 @@ describe('plugin configuration', () => {
     await operation
     await h.ctx.fiber.dispose()
   })
+
+  it('snapshots settings.describe() once per pluginSettingsEntries() call across all dedicated panels', async () => {
+    const h = await harness([])
+    h.describe.mockImplementation(() => [
+      { ns: 'ui-cua', schema: z.object({ enabled: z.boolean() }).toJSON(), revision: 1, value: { enabled: false }, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'web', schema: z.object({ searchProvider: z.string(), fetchProvider: z.string() }).toJSON(), revision: 1, value: {}, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'subagent', schema: z.object({ maxDepth: z.number(), maxActiveSubagents: z.number() }).toJSON(), revision: 1, value: { maxDepth: 1, maxActiveSubagents: 4 }, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'subagent-model-selection-settings', schema: z.object({ enabled: z.boolean() }).toJSON(), revision: 1, value: { enabled: false }, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'auxiliary-model', schema: z.object({ model: z.string() }).toJSON(), revision: 1, value: { model: 'automatic' }, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'session-title-llm', schema: z.object({ model: z.string() }).toJSON(), revision: 1, value: {}, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'llm-deepseek', schema: z.object({}).toJSON(), revision: 1, value: {}, base: {}, user: {}, applies: 'live', autoGenerate: true },
+      { ns: 'mcp-manager', schema: z.object({}).toJSON(), revision: 1, value: {}, base: {}, user: {}, applies: 'live', autoGenerate: true },
+    ])
+    h.ctx.provide('omdshWebProviders', { list: () => [] } as never)
+    h.ctx.provide('auxiliaryModel', { list: () => [{ id: 'title', settingsNs: 'session-title-llm', defaultModel: 'auxiliary', label: 'Session title' }] } as never)
+    h.ctx.provide('llm', { listProviders: () => [{ id: 'deepseek' }] } as never)
+    try {
+      const entries = config.pluginSettingsEntries(h.ctx)
+      expect(entries.some(entry => entry.id === 'cua:settings')).toBe(true)
+      expect(entries.some(entry => entry.id === 'web:settings')).toBe(true)
+      expect(entries.some(entry => entry.id === 'subagents:settings')).toBe(true)
+      expect(entries.some(entry => entry.id === 'models:auxiliary')).toBe(true)
+      expect(entries.some(entry => entry.id === 'models:providers')).toBe(true)
+      expect(entries.some(entry => entry.id === 'mcp:servers')).toBe(true)
+      expect(h.describe).toHaveBeenCalledTimes(1)
+    } finally { await h.ctx.fiber.dispose() }
+  })
 })

@@ -197,6 +197,7 @@ import {
 } from '../views/transcript-search.ts'
 import {
   nextRevealStep,
+  revealedAssistantSlice,
   revealStreamingAssistant,
   streamingAssistantKey,
   streamingAssistantUnits,
@@ -417,6 +418,8 @@ function firstReshapedRow(before: readonly FoldMark[], after: readonly FoldMark[
   return Number.isFinite(row) ? row : 0
 }
 
+const BUILTIN_COMMAND_NAMES = new Set(BUILTIN_SLASH_COMMANDS.flatMap((command) => [command.name, ...(command.aliases ?? [])]))
+
 /** Scan only lines that can actually sit inside the live viewport when checking OSC 8 links. */
 function hasVisibleHyperlink(frame: Frame, height: number): boolean {
   const start = (frame.liveStart ?? 0) > 0 ? Math.max(0, frame.lines.length - height) : 0
@@ -586,13 +589,38 @@ export class LocalTui implements TuiService {
   #pwd: string
   #linkResolver: { scope: string; resolve: (href: string) => string | undefined } | undefined
   #spinner = 0
-  #tick: ReturnType<typeof setInterval> | null = null
-  #revealTick: ReturnType<typeof setTimeout> | null = null
+  #frameTimer: ReturnType<typeof setTimeout> | null = null
+  #spinnerScheduled = false
+  #spinnerRemainingMs = 0
+  #revealScheduled = false
   #reveal: { key: string; revealed: number } | undefined
+  #cachedKeyHints: {
+    keybindings: Record<string, TuiAction>
+    protocol: string | undefined
+    modifiedCount: number
+    alternateSendKey: string
+    toolDetailsKey: string
+    turnDetailsKey: string
+    steerKey: string
+    queueKey: string
+    toolActionsKey: string
+  } | undefined
+  #streamOrigin: { root: TranscriptState; current: TranscriptState } | undefined
+  #revealProjection: {
+    originRoot: TranscriptState
+    key: string
+    revealed: number
+    reasoning: string
+    text: string
+    projected: TranscriptState
+  } | undefined
   #scrollStart = 0
   #maxStart = 0
   #scrollBudget = 0
   #blockStarts: readonly number[] = []
+  #blockStartsSource: readonly number[] | undefined
+  #blockStartsBodyRow = 0
+  #cachedCommands: readonly SlashCommand[] | undefined
   /** Last frame's {@link TranscriptScroll.foldShape}, to notice a fold change. */
   #foldShape: string | undefined
   /** Last frame's open surfaces, to find where a fold change starts. */
@@ -1137,7 +1165,20 @@ export class LocalTui implements TuiService {
    */
   streamDelta(delta: StreamDelta): void {
     if (this.#disposed) return
-    this.#state = applyStreamChunk(this.#state, delta)
+    const previous = this.#state
+    const next = applyStreamChunk(previous, delta)
+    this.#state = next
+    const textualAppend = (delta.chunk.type === 'text-delta' || delta.chunk.type === 'reasoning-delta')
+      && previous.blocks.length === next.blocks.length
+      && next.blocks.length > 0
+      && previous.blocks[previous.blocks.length - 1]?.kind === 'assistant'
+      && next.blocks[next.blocks.length - 1]?.kind === 'assistant'
+    if (textualAppend) {
+      const root = this.#streamOrigin?.current === previous ? this.#streamOrigin.root : previous
+      this.#streamOrigin = { root, current: next }
+    } else {
+      this.#streamOrigin = undefined
+    }
     const smoothStream = this.#syncStreamingReveal(delta)
     this.#syncTick()
     if (this.#tty) {
@@ -1286,6 +1327,7 @@ export class LocalTui implements TuiService {
   setCommands(commands: readonly TuiCommand[]): void {
     if (this.#disposed) return
     this.#runtimeCommands = commands.map(command => ({ ...command }))
+    this.#cachedCommands = undefined
     this.#syncSettingsActions()
     this.#refreshAutocomplete()
     if (this.#tty) this.#render()
@@ -2094,7 +2136,7 @@ export class LocalTui implements TuiService {
       this.#updateAgentBehavior = undefined
       this.#agentBehavior = undefined
       this.#agentBehaviorPending = false
-      this.#rebuildSettings(this.#pluginSettings?.entries() ?? [])
+      if (this.#settings !== null) this.#rebuildSettings(this.#pluginSettings?.entries() ?? [])
       if (this.#tty && !this.#disposed) this.#render()
     }
   }
@@ -2586,10 +2628,95 @@ export class LocalTui implements TuiService {
     return undefined
   }
 
+  #spinnerIntervalMs(): number {
+    return this.#framePacer.nextDelayMs(this.#motion === 'full' ? 60 : 80, 160)
+  }
+
+  #revealIntervalMs(): number {
+    return this.#framePacer.nextDelayMs(STREAMING_REVEAL_MS, 100)
+  }
+
+  #stopFrameTimer(): void {
+    if (this.#frameTimer === null) return
+    clearTimeout(this.#frameTimer)
+    this.#frameTimer = null
+  }
+
+  #scheduleFrameClock(): void {
+    if (!this.#tty || this.#disposed) {
+      this.#stopFrameTimer()
+      return
+    }
+    if (!this.#revealScheduled && !this.#spinnerScheduled) {
+      this.#stopFrameTimer()
+      return
+    }
+    // While streaming reveal is active, coalesce spinner advances onto the
+    // single reveal clock so two independent timers never interleave uneven frames.
+    const delay = this.#revealScheduled
+      ? this.#revealIntervalMs()
+      : Math.max(0, this.#spinnerRemainingMs)
+    this.#stopFrameTimer()
+    this.#frameTimer = setTimeout(() => {
+      this.#frameTimer = null
+      this.#onFrameClock(delay)
+    }, delay)
+    this.#frameTimer.unref?.()
+  }
+
+  #onFrameClock(elapsedMs: number): void {
+    if (!this.#tty || this.#disposed) return
+    let revealedWork = false
+    let spinnerAdvanced = false
+
+    if (this.#revealScheduled) {
+      this.#revealScheduled = false
+      const reveal = this.#reveal
+      if (reveal === undefined || streamingAssistantKey(this.#state) !== reveal.key) {
+        this.#reveal = undefined
+      } else {
+        const total = streamingAssistantUnits(this.#state)
+        const backlog = Math.max(0, total - reveal.revealed)
+        if (backlog > 0) {
+          reveal.revealed = Math.min(total, reveal.revealed + nextRevealStep(backlog))
+          revealedWork = true
+          if (reveal.revealed < total) this.#revealScheduled = true
+        }
+      }
+    }
+
+    if (this.#busy() && this.#motion !== 'off') {
+      if (!this.#spinnerScheduled) {
+        this.#spinnerScheduled = true
+        this.#spinnerRemainingMs = this.#spinnerIntervalMs()
+      } else {
+        this.#spinnerRemainingMs -= elapsedMs
+        if (this.#spinnerRemainingMs <= 0) {
+          this.#spinner += 1
+          spinnerAdvanced = true
+          this.#spinnerRemainingMs = this.#spinnerIntervalMs()
+        }
+      }
+    } else {
+      this.#spinnerScheduled = false
+      this.#spinnerRemainingMs = 0
+    }
+
+    if (revealedWork) {
+      this.#renderContentFrame()
+      if (spinnerAdvanced) this.#spinnerRemainingMs = this.#spinnerIntervalMs()
+    } else if (spinnerAdvanced) {
+      this.#render()
+    }
+
+    this.#scheduleFrameClock()
+  }
+
   #stopTick(): void {
-    if (this.#tick === null) return
-    clearInterval(this.#tick)
-    this.#tick = null
+    if (!this.#spinnerScheduled) return
+    this.#spinnerScheduled = false
+    this.#spinnerRemainingMs = 0
+    this.#scheduleFrameClock()
   }
 
   #syncTick(): void {
@@ -2598,12 +2725,41 @@ export class LocalTui implements TuiService {
       this.#stopTick()
       return
     }
-    if (this.#tick !== null) return
-    this.#tick = setInterval(() => {
-      this.#spinner += 1
-      this.#render()
-    }, this.#motion === 'full' ? 60 : 80)
-    this.#tick.unref?.()
+    if (this.#spinnerScheduled) return
+    this.#spinnerScheduled = true
+    this.#spinnerRemainingMs = this.#spinnerIntervalMs()
+    if (!this.#revealScheduled) this.#scheduleFrameClock()
+  }
+
+  #projectedRevealState(): TranscriptState {
+    const reveal = this.#reveal
+    if (reveal === undefined) {
+      this.#revealProjection = undefined
+      return this.#state
+    }
+    const originRoot = this.#streamOrigin?.current === this.#state ? this.#streamOrigin.root : this.#state
+    const cached = this.#revealProjection
+    if (cached !== undefined && cached.originRoot === originRoot && cached.key === reveal.key && cached.revealed === reveal.revealed) {
+      const slice = revealedAssistantSlice(this.#state, reveal.revealed)
+      if (slice !== undefined && slice.reasoning === cached.reasoning && slice.text === cached.text) {
+        return cached.projected
+      }
+    }
+    const projected = revealStreamingAssistant(this.#state, reveal.revealed)
+    const last = projected.blocks.at(-1)
+    if (last?.kind === 'assistant' && last.streaming) {
+      this.#revealProjection = {
+        originRoot,
+        key: reveal.key,
+        revealed: reveal.revealed,
+        reasoning: last.reasoning,
+        text: last.text,
+        projected,
+      }
+    } else {
+      this.#revealProjection = undefined
+    }
+    return projected
   }
 
   #syncStreamingReveal(delta: StreamDelta | undefined): boolean {
@@ -2621,30 +2777,46 @@ export class LocalTui implements TuiService {
   }
 
   #startRevealTick(): void {
-    if (!this.#tty || this.#disposed || this.#revealTick !== null) return
-    const delay = this.#framePacer.nextDelayMs(STREAMING_REVEAL_MS, 100)
-    this.#revealTick = setTimeout(() => {
-      this.#revealTick = null
-      if (this.#disposed) return
-      const reveal = this.#reveal
-      if (reveal === undefined || streamingAssistantKey(this.#state) !== reveal.key) {
-        this.#reveal = undefined
-        return
-      }
-      const total = streamingAssistantUnits(this.#state)
-      const backlog = Math.max(0, total - reveal.revealed)
-      if (backlog === 0) return
-      reveal.revealed = Math.min(total, reveal.revealed + nextRevealStep(backlog))
-      this.#renderContentFrame()
-      if (reveal.revealed < total) this.#startRevealTick()
-    }, delay)
-    this.#revealTick.unref?.()
+    if (!this.#tty || this.#disposed || this.#revealScheduled) return
+    this.#revealScheduled = true
+    this.#scheduleFrameClock()
   }
 
   #stopRevealTick(): void {
-    if (this.#revealTick === null) return
-    clearTimeout(this.#revealTick)
-    this.#revealTick = null
+    if (!this.#revealScheduled) return
+    this.#revealScheduled = false
+    this.#scheduleFrameClock()
+  }
+
+  #keyHints() {
+    const protocol = this.#session.keyboardProtocol
+    const modifiedCount = this.#receivedModifiedEnter.size
+    const cached = this.#cachedKeyHints
+    if (cached !== undefined
+      && cached.keybindings === this.#keybindings
+      && cached.protocol === protocol
+      && cached.modifiedCount === modifiedCount) {
+      return cached
+    }
+    const filtered: Record<string, TuiAction> = {}
+    for (const key in this.#keybindings) {
+      if (key === 'super+enter' && !this.#receivedModifiedEnter.has(key)) continue
+      if (key === 'ctrl+enter' && protocol !== 'kitty' && !this.#receivedModifiedEnter.has(key)) continue
+      filtered[key] = this.#keybindings[key]!
+    }
+    const next = {
+      keybindings: this.#keybindings,
+      protocol,
+      modifiedCount,
+      alternateSendKey: keysForAction(filtered, 'alternate-send'),
+      toolDetailsKey: keysForAction(this.#keybindings, 'toggle-tool-details'),
+      turnDetailsKey: keysForAction(this.#keybindings, 'toggle-tools'),
+      steerKey: keysForAction(this.#keybindings, 'steer-turn'),
+      queueKey: keysForAction(this.#keybindings, 'follow-up'),
+      toolActionsKey: keysForAction(this.#keybindings, 'tool-actions'),
+    }
+    this.#cachedKeyHints = next
+    return next
   }
 
   #captureDraft(): ComposerDraft {
@@ -2764,14 +2936,9 @@ export class LocalTui implements TuiService {
     // Multi-step settings flows transition directly between prompts without flashing Settings or the composer in between.
     if (this.#prompt === null && (this.#suspendedSettings !== null || this.#pendingSettingsRestore !== null)) return
     const width = this.#term.width()
-    const alternateSendKey = keysForAction(Object.fromEntries(Object.entries(this.#keybindings).filter(([key]) => {
-      if (key === 'super+enter') return this.#receivedModifiedEnter.has(key)
-      if (key === 'ctrl+enter') return this.#session.keyboardProtocol === 'kitty' || this.#receivedModifiedEnter.has(key)
-      return true
-    })), 'alternate-send')
-    const baseState = this.#reveal === undefined
-      ? this.#state
-      : revealStreamingAssistant(this.#state, this.#reveal.revealed)
+    const keyHints = this.#keyHints()
+    const alternateSendKey = keyHints.alternateSendKey
+    const baseState = this.#projectedRevealState()
     let renderState = baseState
     if (this.#optimisticUser !== undefined) {
       const echo = this.#optimisticUser.block
@@ -2832,7 +2999,7 @@ export class LocalTui implements TuiService {
         ...(workingLabel === undefined ? {} : { workingLabel }),
         ...(this.#selection.active ? { selectionActions: this.#canQuoteSelection() ? 'copy-quote' as const : 'copy' as const } : {}),
         ...(this.#transientStatus !== undefined ? { transientStatus: uiText(resolveUiLanguage(this.#uiLanguage), this.#transientStatus) }
-          : !this.#selection.active && this.#processSelection !== undefined ? { transientStatus: uiText(resolveUiLanguage(this.#uiLanguage), 'Process · ↑↓ select · Enter toggle · {key} actions · Home title · Esc return', { key: keysForAction(this.#keybindings, 'tool-actions') }) } : {}),
+          : !this.#selection.active && this.#processSelection !== undefined ? { transientStatus: uiText(resolveUiLanguage(this.#uiLanguage), 'Process · ↑↓ select · Enter toggle · {key} actions · Home title · Esc return', { key: keyHints.toolActionsKey }) } : {}),
         scrollStart: this.#follow ? Number.POSITIVE_INFINITY : this.#scrollStart,
         ...(this.#focusBlock === undefined ? {} : { focusBlock: this.#focusBlock, focusBlockEdge: this.#focusBlockEdge ?? 'start', ...(this.#focusBlockOffset === undefined ? {} : { focusBlockOffset: this.#focusBlockOffset }) }),
         ...(this.#transcriptSearch === null ? {} : {
@@ -2848,12 +3015,12 @@ export class LocalTui implements TuiService {
         rawTools: this.#detailedToolIds(false),
         expandedReasoning: this.#visibleReasoning(),
         ...(this.#processSelection === undefined ? {} : { selectedProcess: this.#processSelection }),
-        toolDetailsKey: keysForAction(this.#keybindings, 'toggle-tool-details'),
-        turnDetailsKey: keysForAction(this.#keybindings, 'toggle-tools'),
+        toolDetailsKey: keyHints.toolDetailsKey,
+        turnDetailsKey: keyHints.turnDetailsKey,
         busyEnter: this.#queueEditNewer !== null || this.#queueEditPending ? 'queue' : this.#busyEnter,
         ...(this.#queueEditNewer !== null || this.#queueEditPending || alternateSendKey === 'Disabled' ? {} : { alternateSendKey }),
-        steerKey: keysForAction(this.#keybindings, 'steer-turn'),
-        queueKey: keysForAction(this.#keybindings, 'follow-up'),
+        steerKey: keyHints.steerKey,
+        queueKey: keyHints.queueKey,
         openedGroups: this.#openedGroups,
         commands: this.#commands(),
         modelReady: this.#modelReady,
@@ -2940,7 +3107,16 @@ export class LocalTui implements TuiService {
     this.#scrollStart = scroll.start
     this.#maxStart = scroll.maxStart
     this.#scrollBudget = scroll.budget
-    this.#blockStarts = scroll.blockStarts?.map(row => row + (scroll.bodyRow ?? 0)) ?? []
+    const bodyRow = scroll.bodyRow ?? 0
+    if (scroll.blockStarts !== this.#blockStartsSource || bodyRow !== this.#blockStartsBodyRow) {
+      this.#blockStartsSource = scroll.blockStarts
+      this.#blockStartsBodyRow = bodyRow
+      this.#blockStarts = scroll.blockStarts === undefined
+        ? []
+        : bodyRow === 0
+          ? scroll.blockStarts
+          : scroll.blockStarts.map(row => row + bodyRow)
+    }
     // An inspection stays a browsing frame even when everything fits: resuming
     // the follow would drop the openings the reader just asked for.
     if (!this.#inspecting && (this.#follow || this.#scrollStart >= this.#maxStart)) {
@@ -5668,10 +5844,11 @@ export class LocalTui implements TuiService {
 
 
   #commands(): readonly SlashCommand[] {
-    const localNames = new Set(BUILTIN_SLASH_COMMANDS.flatMap((command) => [command.name, ...(command.aliases ?? [])]))
+    if (this.#cachedCommands !== undefined) return this.#cachedCommands
     const runtime: SlashCommand[] = this.#runtimeCommands
-      .filter((command) => !localNames.has(command.name))
-    return [...BUILTIN_SLASH_COMMANDS, ...runtime]
+      .filter((command) => !BUILTIN_COMMAND_NAMES.has(command.name))
+    this.#cachedCommands = [...BUILTIN_SLASH_COMMANDS, ...runtime]
+    return this.#cachedCommands
   }
 
   #finishPrompt(answer: string | null, kind: 'text' | 'selection' | 'action' = 'text'): void {
@@ -5889,6 +6066,8 @@ export class LocalTui implements TuiService {
 
   #syncSettingsActions(): void {
     if (this.#disposed) return
+    if (this.#settings === null && this.#suspendedSettings === null
+      && this.#pendingSettingsRestore === null && this.#promptDisplaced?.kind !== 'settings') return
     const entries = this.#pluginSettings?.entries() ?? []
     const refresh = (state: SettingsState): SettingsState => refreshSettings(
       state,

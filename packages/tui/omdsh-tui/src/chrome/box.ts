@@ -104,10 +104,27 @@ export interface WelcomeOptions {
 /** Gap between the mark and the wordmark beside it. */
 const LOCKUP_GAP = 3
 
+const welcomeCache = new Map<string, readonly string[]>()
+const WELCOME_CACHE_MAX = 8
+
 /** Startup logo, name, version and slogan, stacked when the terminal is narrow. */
 export function renderWelcome(options: WelcomeOptions, theme: Theme): string[] {
   const width = Math.max(0, options.width)
   if (width < 8) return []
+  const key = `${width}\0${options.appName}\0${options.version}\0${theme.key}`
+  const cached = welcomeCache.get(key)
+  if (cached !== undefined) {
+    welcomeCache.delete(key)
+    welcomeCache.set(key, cached)
+    return cached.slice()
+  }
+  const store = (rows: string[]): string[] => {
+    while (welcomeCache.size >= WELCOME_CACHE_MAX) {
+      welcomeCache.delete(welcomeCache.keys().next().value!)
+    }
+    welcomeCache.set(key, rows)
+    return rows.slice()
+  }
   // One cell of breathing room: the mark's second row starts at column zero, so
   // without it the logo is welded to the terminal edge while every other surface
   // — the transcript, the composer, the footer — is inset or spaced.
@@ -133,25 +150,25 @@ export function renderWelcome(options: WelcomeOptions, theme: Theme): string[] {
       const text = wordmark[row - offset]
       return (left + (text === undefined ? logoRow : logoRow + ' '.repeat(LOCKUP_GAP) + text)).replace(/\s+$/u, '')
     })
-    return lockup
+    return store(lockup)
   }
 
   if (logoWidth <= room) {
     // Too narrow for both: the wordmark goes under the mark, still centred, and
     // the mark keeps its proportions.
-    return [
+    return store([
       ...logo.map((line) => (left + line).replace(/\s+$/u, '')),
       '',
       ...wordmark.flatMap((line) => wrapTextStable(line, room))
         .map((line) => (left + line).replace(/\s+$/u, '')),
-    ]
+    ])
   }
 
   // Narrower than the mark itself. A cropped logo is not the logo, so the header
   // falls back to the wordmark alone.
-  return [
+  return store([
     ...wordmark.flatMap((line) => wrapTextStable(line, room)).map((line) => line.replace(/\s+$/u, '')),
-  ]
+  ])
 }
 
 /** Editor chrome inputs. */

@@ -1,22 +1,72 @@
 /** Search policies for short commands, paths, and human-choice lists. */
 
+function isBoundaryCode(cp: number): boolean {
+  return cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d
+    || cp === 0x2d || cp === 0x5f || cp === 0x2e || cp === 0x2f || cp === 0x3a
+    || (cp > 0x7f && /\s/u.test(String.fromCodePoint(cp)))
+}
+
+function hasSurrogate(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i)
+    if (code >= 0xd800 && code <= 0xdfff) return true
+  }
+  return false
+}
+
+/**
+ * Lower is better; gaps cost more than matching at a word boundary.
+ * Assumes both inputs are already lowercased.
+ */
+export function subsequencePenaltyLower(needle: string, target: string): number | undefined {
+  if (needle.length === 0) return 0
+  if (!hasSurrogate(needle) && !hasSurrogate(target)) {
+    if (needle.length > target.length) return undefined
+    let pos = 0
+    let previous = -1
+    let penalty = 0
+    for (let i = 0; i < needle.length; i += 1) {
+      const ch = needle[i]!
+      const found = target.indexOf(ch, pos)
+      if (found === -1) return undefined
+      if (previous >= 0) penalty += (found - previous - 1) * 3
+      else penalty += found
+      if (found === 0 || isBoundaryCode(target.charCodeAt(found - 1))) penalty -= 2
+      previous = found
+      pos = found + 1
+    }
+    return Math.max(0, penalty)
+  }
+  // Astral-safe code-point scan without allocating character arrays.
+  let needleOffset = 0
+  let needleCp = needle.codePointAt(0)!
+  let targetOffset = 0
+  let charIndex = 0
+  let previous = -1
+  let prevCp = 0
+  let penalty = 0
+  while (targetOffset < target.length && needleOffset < needle.length) {
+    const cp = target.codePointAt(targetOffset)!
+    const step = cp > 0xffff ? 2 : 1
+    if (cp === needleCp) {
+      if (previous >= 0) penalty += Math.max(0, charIndex - previous - 1) * 3
+      else penalty += charIndex
+      if (charIndex === 0 || isBoundaryCode(prevCp)) penalty -= 2
+      previous = charIndex
+      needleOffset += needleCp > 0xffff ? 2 : 1
+      if (needleOffset < needle.length) needleCp = needle.codePointAt(needleOffset)!
+    }
+    prevCp = cp
+    targetOffset += step
+    charIndex += 1
+  }
+  return needleOffset === needle.length ? Math.max(0, penalty) : undefined
+}
+
 /** Lower is better; gaps cost more than matching at a word boundary. */
 export function subsequencePenalty(query: string, target: string): number | undefined {
-  const needle = Array.from(query.toLowerCase())
-  if (needle.length === 0) return 0
-  let at = 0
-  let previous = -1
-  let penalty = 0
-  const chars = Array.from(target.toLowerCase())
-  for (let index = 0; index < chars.length && at < needle.length; index += 1) {
-    if (chars[index] !== needle[at]) continue
-    if (previous >= 0) penalty += Math.max(0, index - previous - 1) * 3
-    else penalty += index
-    if (index === 0 || /[\s\-_.\/:]/u.test(chars[index - 1] ?? '')) penalty -= 2
-    previous = index
-    at += 1
-  }
-  return at === needle.length ? Math.max(0, penalty) : undefined
+  if (query.length === 0) return 0
+  return subsequencePenaltyLower(query.toLowerCase(), target.toLowerCase())
 }
 
 interface SearchField {

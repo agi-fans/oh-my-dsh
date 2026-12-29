@@ -289,8 +289,31 @@ export function readDirEntries(dir: string): DirEntry[] | undefined {
   }
 }
 
+const DIR_CACHE_TTL_MS = 1_500
+const DIR_CACHE_MAX_ENTRIES = 32
+
+function createCachedDirReader(): DirReader {
+  const cache = new Map<string, { mtimeMs: number; expiresAt: number; entries: readonly DirEntry[] }>()
+  return (dir: string): readonly DirEntry[] | undefined => {
+    let mtimeMs: number
+    try { mtimeMs = statSync(dir).mtimeMs } catch { cache.delete(dir); return undefined }
+    const now = Date.now()
+    const cached = cache.get(dir)
+    if (cached !== undefined && cached.mtimeMs === mtimeMs && cached.expiresAt >= now) {
+      return cached.entries
+    }
+    const entries = readDirEntries(dir)
+    if (entries === undefined) { cache.delete(dir); return undefined }
+    if (cache.size >= DIR_CACHE_MAX_ENTRIES) {
+      cache.delete(cache.keys().next().value!)
+    }
+    cache.set(dir, { mtimeMs, expiresAt: now + DIR_CACHE_TTL_MS, entries })
+    return entries
+  }
+}
+
 /** Filesystem options the provider uses for path completion. */
 export function defaultPathSource(): { cwd: string; home: string; listDir: DirReader; searchFiles: PathSearcher } {
   const search = new ProjectFileSearch()
-  return { cwd: process.cwd(), home: homedir(), listDir: readDirEntries, searchFiles: search.search }
+  return { cwd: process.cwd(), home: homedir(), listDir: createCachedDirReader(), searchFiles: search.search }
 }

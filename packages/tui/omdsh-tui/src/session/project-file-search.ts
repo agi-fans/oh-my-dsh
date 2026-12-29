@@ -3,9 +3,9 @@
 import { execFile } from 'node:child_process'
 import { opendir } from 'node:fs/promises'
 import path from 'node:path'
-import { subsequencePenalty } from '../input/fuzzy-search.ts'
+import { subsequencePenaltyLower } from '../input/fuzzy-search.ts'
 
-const DEFAULT_CACHE_TTL_MS = 2_000
+const DEFAULT_CACHE_TTL_MS = 10_000
 const DEFAULT_MAX_RESULTS = 100
 const MAX_WALK_ENTRIES = 200_000
 const FALLBACK_SKIPPED_DIRECTORIES = new Set(['.git', '.hg', '.svn', 'node_modules'])
@@ -123,58 +123,187 @@ export async function loadProjectPaths(root: string, signal?: AbortSignal): Prom
   return walkedProjectPaths(root, signal)
 }
 
-/** Lower scores are better; undefined means the query does not match. */
-export function fuzzyProjectPathScore(query: string, candidate: string): number | undefined {
-  const needle = query.trim().toLowerCase().replaceAll('\\', '/')
-  const target = candidate.toLowerCase().replaceAll('\\', '/').replace(/\/$/u, '')
-  if (needle === '') return target.split('/').length * 10
-  const basename = target.slice(target.lastIndexOf('/') + 1)
-  const depth = Math.max(0, target.split('/').length - 1)
+interface PreparedPathEntry {
+  readonly entry: ProjectPathEntry
+  readonly lower: string
+  readonly basename: string
+  readonly stem: string
+  readonly depth: number
+  readonly segments: number
+}
+
+const preparedIndexCache = new WeakMap<readonly ProjectPathEntry[], readonly PreparedPathEntry[]>()
+
+function prepareEntries(entries: readonly ProjectPathEntry[]): readonly PreparedPathEntry[] {
+  const cached = preparedIndexCache.get(entries)
+  if (cached !== undefined) return cached
+  const prepared: PreparedPathEntry[] = []
+  for (let i = 0; i < entries.length; i += 1) {
+    const raw = entries[i]!
+    const entryPath = normalizedRelativePath(raw.path)
+    if (entryPath === undefined) continue
+    const lower = entryPath.toLowerCase()
+    let slashes = 0
+    let lastSlash = -1
+    for (let j = 0; j < lower.length; j += 1) {
+      if (lower.charCodeAt(j) === 0x2f) {
+        slashes += 1
+        lastSlash = j
+      }
+    }
+    const basename = lastSlash === -1 ? lower : lower.slice(lastSlash + 1)
+    const dot = basename.lastIndexOf('.')
+    const stem = dot > 0 ? basename.slice(0, dot) : basename
+    prepared.push({
+      entry: { path: raw.directory ? entryPath + '/' : entryPath, directory: raw.directory },
+      lower,
+      basename,
+      stem,
+      depth: slashes,
+      segments: slashes + 1,
+    })
+  }
+  preparedIndexCache.set(entries, prepared)
+  return prepared
+}
+
+function scorePreparedPath(needle: string, item: PreparedPathEntry, maxScore: number): number | undefined {
+  if (needle === '') {
+    const score = item.segments * 10
+    return score > maxScore ? undefined : score
+  }
+  const { lower, basename, stem, depth } = item
   const depthPenalty = depth * 2
-  const dot = basename.lastIndexOf('.')
-  const stem = dot > 0 ? basename.slice(0, dot) : basename
   // Keep exact names, exact stems, and prefix matches in one shallow-first top
   // tier so `@dev` ranks root `Development/` before a deep `DEV.md`.
   if (basename.startsWith(needle)) {
     const kindPenalty = basename === needle ? 0 : stem === needle ? 1 : 2 + Math.min(900, basename.length - needle.length)
-    return Math.min(depth, 50) * 1000 + kindPenalty
+    const score = Math.min(depth, 50) * 1000 + kindPenalty
+    return score > maxScore ? undefined : score
   }
+  if (maxScore < 100_000) return undefined
   const basenameContains = basename.indexOf(needle)
-  if (basenameContains >= 0) return 100_000 + basenameContains + depthPenalty
-  const targetContains = target.indexOf(needle)
-  if (targetContains >= 0) return 200_000 + targetContains + depthPenalty
-  const basenameFuzzy = subsequencePenalty(needle, basename)
-  if (basenameFuzzy !== undefined) return 300_000 + basenameFuzzy + depthPenalty
-  const pathFuzzy = subsequencePenalty(needle, target)
-  if (pathFuzzy !== undefined) return 400_000 + pathFuzzy + depthPenalty
+  if (basenameContains >= 0) {
+    const score = 100_000 + basenameContains + depthPenalty
+    return score > maxScore ? undefined : score
+  }
+  if (maxScore < 200_000) return undefined
+  const targetContains = lower.indexOf(needle)
+  if (targetContains >= 0) {
+    const score = 200_000 + targetContains + depthPenalty
+    return score > maxScore ? undefined : score
+  }
+  if (maxScore < 300_000) return undefined
+  const basenameFuzzy = subsequencePenaltyLower(needle, basename)
+  if (basenameFuzzy !== undefined) {
+    const score = 300_000 + basenameFuzzy + depthPenalty
+    return score > maxScore ? undefined : score
+  }
+  if (maxScore < 400_000) return undefined
+  const pathFuzzy = subsequencePenaltyLower(needle, lower)
+  if (pathFuzzy !== undefined) {
+    const score = 400_000 + pathFuzzy + depthPenalty
+    return score > maxScore ? undefined : score
+  }
   return undefined
 }
 
-/** Rank a stable project index for one live query. */
+/** Lower scores are better; undefined means the query does not match. */
+export function fuzzyProjectPathScore(query: string, candidate: string): number | undefined {
+  const needle = query.trim().toLowerCase().replaceAll('\\', '/')
+  const lower = candidate.toLowerCase().replaceAll('\\', '/').replace(/\/$/u, '')
+  let slashes = 0
+  let lastSlash = -1
+  for (let i = 0; i < lower.length; i += 1) {
+    if (lower.charCodeAt(i) === 0x2f) {
+      slashes += 1
+      lastSlash = i
+    }
+  }
+  const basename = lastSlash === -1 ? lower : lower.slice(lastSlash + 1)
+  const dot = basename.lastIndexOf('.')
+  const stem = dot > 0 ? basename.slice(0, dot) : basename
+  return scorePreparedPath(needle, {
+    entry: { path: candidate, directory: false },
+    lower,
+    basename,
+    stem,
+    depth: slashes,
+    segments: slashes + 1,
+  }, Number.POSITIVE_INFINITY)
+}
+
+interface RankedHit {
+  readonly entry: ProjectPathEntry
+  readonly score: number
+  readonly segments: number
+}
+
+function compareRanked(left: RankedHit, right: RankedHit): number {
+  return left.score - right.score
+    || Number(right.entry.directory) - Number(left.entry.directory)
+    || left.segments - right.segments
+    || left.entry.path.localeCompare(right.entry.path)
+}
+
+/** Rank a stable project index for one live query using bounded top-K selection. */
 export function rankProjectPaths(
   entries: readonly ProjectPathEntry[],
   query: string,
   maxResults = DEFAULT_MAX_RESULTS,
 ): ProjectPathEntry[] {
-  if (maxResults <= 0) return []
-  return entries
-    .flatMap((entry) => {
-      const entryPath = normalizedRelativePath(entry.path)
-      if (entryPath === undefined) return []
-      const score = fuzzyProjectPathScore(query, entryPath)
-      if (score === undefined) return []
-      return [{
-        entry: { path: entry.directory ? entryPath + '/' : entryPath, directory: entry.directory },
-        score,
-        depth: entryPath.split('/').length,
-      }]
-    })
-    .sort((left, right) => left.score - right.score
-      || Number(right.entry.directory) - Number(left.entry.directory)
-      || left.depth - right.depth
-      || left.entry.path.localeCompare(right.entry.path))
-    .slice(0, maxResults)
-    .map(result => result.entry)
+  if (maxResults <= 0 || entries.length === 0) return []
+  const prepared = prepareEntries(entries)
+  const needle = query.trim().toLowerCase().replaceAll('\\', '/')
+
+  // Maintain a max-heap of size <= maxResults (worst retained element at index 0)
+  // so candidates worse than the K-th best skip sorting and fuzzy scoring.
+  const heap: RankedHit[] = []
+  const siftUp = (index: number): void => {
+    let cur = index
+    while (cur > 0) {
+      const parent = (cur - 1) >> 1
+      if (compareRanked(heap[cur]!, heap[parent]!) <= 0) break
+      const tmp = heap[cur]!
+      heap[cur] = heap[parent]!
+      heap[parent] = tmp
+      cur = parent
+    }
+  }
+  const siftDown = (index: number): void => {
+    let cur = index
+    const len = heap.length
+    for (;;) {
+      const left = cur * 2 + 1
+      const right = left + 1
+      let largest = cur
+      if (left < len && compareRanked(heap[left]!, heap[largest]!) > 0) largest = left
+      if (right < len && compareRanked(heap[right]!, heap[largest]!) > 0) largest = right
+      if (largest === cur) break
+      const tmp = heap[cur]!
+      heap[cur] = heap[largest]!
+      heap[largest] = tmp
+      cur = largest
+    }
+  }
+
+  for (let i = 0; i < prepared.length; i += 1) {
+    const item = prepared[i]!
+    const worstScore = heap.length < maxResults ? Number.POSITIVE_INFINITY : heap[0]!.score
+    const score = scorePreparedPath(needle, item, worstScore)
+    if (score === undefined) continue
+    const hit: RankedHit = { entry: item.entry, score, segments: item.segments }
+    if (heap.length < maxResults) {
+      heap.push(hit)
+      siftUp(heap.length - 1)
+    } else if (compareRanked(hit, heap[0]!) < 0) {
+      heap[0] = hit
+      siftDown(0)
+    }
+  }
+
+  heap.sort(compareRanked)
+  return heap.map(result => result.entry)
 }
 
 /** Per-TUI project index cache; search remains asynchronous and cancellable. */

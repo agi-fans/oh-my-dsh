@@ -249,9 +249,12 @@ function managerSummary(ctx: Context): string {
   return connected > 0 ? `${connected}/${views.length} connected` : `${views.length} configured`
 }
 
-export function mcpSettingsEntry(ctx: Context): PluginSettingsEntry[] {
+export function mcpSettingsEntry(ctx: Context, sections?: readonly SettingsDescriptor[]): PluginSettingsEntry[] {
   const views = ctx.get('mcpManager')?.list()
-  if (views === undefined && describeManager(ctx) === undefined) return []
+  const managerSection = sections === undefined
+    ? describeManager(ctx)
+    : sections.find(section => section.ns === MCP_MANAGER_NS)
+  if (views === undefined && managerSection === undefined) return []
   const writable = ctx.get('settings')?.writable === true
   const summaryTone = views === undefined ? 'muted' : views.length === 0 ? 'muted'
     : views.some(view => view.status.state === 'connected') ? 'success' : 'warning'
