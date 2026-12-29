@@ -669,8 +669,9 @@ export class SessionRuntime {
   #activationEpoch = 0
   #inspectedId: string | undefined
   #inspectedEvents: readonly SessionEvent[] = []
+  #pluginBundleGeneration = 0
   #pluginBundleCache: { manager: object; bundles: readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]; expiresAt: number } | undefined
-  #pluginBundleInFlight: { manager: object; promise: Promise<readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]> } | undefined
+  #pluginBundleInFlight: { manager: object; generation: number; promise: Promise<readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]> } | undefined
   #toolsChangeQueued = false
   #toolsChangeDirty = false
   #commandsChangeQueued = false
@@ -902,13 +903,12 @@ export class SessionRuntime {
     this.#off.push(ctx.on('goal/activation-changed', payload => {
       if (payload.sessionId === this.#active?.handle.agent.session.id) this.#pushSessionInfo()
     }))
-    if (ctx.get('pluginManager') !== undefined) {
-      this.#off.push(ctx.on('plugin-manager/install-state', () => { this.#pluginBundleCache = undefined }))
-      this.#off.push(ctx.on('plugin-manager/update-state', () => { this.#pluginBundleCache = undefined }))
-    }
+    // Register unconditionally so late-mounted pluginManager services still invalidate the cache.
+    this.#off.push(ctx.on('plugin-manager/install-state', () => { this.#invalidatePluginBundleCache() }))
+    this.#off.push(ctx.on('plugin-manager/update-state', () => { this.#invalidatePluginBundleCache() }))
     if (ctx.get('commands') !== undefined) {
       this.#off.push(ctx.on('commands/change', () => {
-        this.#pluginBundleCache = undefined
+        this.#invalidatePluginBundleCache()
         this.#onCommandsChange()
       }))
     }
@@ -917,7 +917,7 @@ export class SessionRuntime {
     }
     if (ctx.get('tools') !== undefined) {
       this.#off.push(ctx.on('tools/change', () => {
-        this.#pluginBundleCache = undefined
+        this.#invalidatePluginBundleCache()
         this.#onToolsChange()
       }))
     }
@@ -1951,8 +1951,7 @@ export class SessionRuntime {
     this.#skillsEpoch += 1
     this.#selectionEpoch += 1
     this.#streamAttempts.clear()
-    this.#pluginBundleCache = undefined
-    this.#pluginBundleInFlight = undefined
+    this.#invalidatePluginBundleCache()
     this.#toolsChangeDirty = false
     this.#commandsChangeDirty = false
     this.#cancelInspectDeliveries()
@@ -2248,20 +2247,27 @@ export class SessionRuntime {
     })
   }
 
+  #invalidatePluginBundleCache(): void {
+    this.#pluginBundleGeneration += 1
+    this.#pluginBundleCache = undefined
+    this.#pluginBundleInFlight = undefined
+  }
+
   async #listPluginBundlesCached(
     manager: Context['pluginManager'],
   ): Promise<readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]> {
+    const generation = this.#pluginBundleGeneration
     const now = Date.now()
     const cached = this.#pluginBundleCache
     if (cached !== undefined && cached.manager === manager && now < cached.expiresAt) {
       return cached.bundles
     }
     const inFlight = this.#pluginBundleInFlight
-    if (inFlight !== undefined && inFlight.manager === manager) {
+    if (inFlight !== undefined && inFlight.manager === manager && inFlight.generation === generation) {
       return inFlight.promise
     }
     const promise = Promise.resolve(manager.listBundles()).then((bundles) => {
-      if (!this.#disposed && this.#pluginBundleInFlight?.promise === promise) {
+      if (!this.#disposed && this.#pluginBundleGeneration === generation) {
         this.#pluginBundleCache = { manager, bundles, expiresAt: Date.now() + 30_000 }
       }
       return bundles
@@ -2270,7 +2276,7 @@ export class SessionRuntime {
         this.#pluginBundleInFlight = undefined
       }
     })
-    this.#pluginBundleInFlight = { manager, promise }
+    this.#pluginBundleInFlight = { manager, generation, promise }
     return promise
   }
 

@@ -231,7 +231,13 @@ interface StreamingHighlightState {
 
 // A closing delimiter in an appended suffix could pair with an earlier unclosed
 // opener and retroactively turn earlier lines into a multiline comment/string.
-const MULTILINE_CLOSER_RE = /\*\/|`|'''|"""|-->|=end|#>/u
+const MULTILINE_CLOSER_RE = /\*\/|`|'''|"""|-->|=end|#>|"#+|["']@/u
+
+// Language-specific multiline openers whose closer can be a single common char
+// (e.g. C# `@"..."`, Rust `r#"..."#`, PowerShell `@"..."@`, Ruby `%q(...)`,
+// heredocs `<<EOF`, Lua `[[...]]`, SQL `$$...$$`). When present in the prefix,
+// fall back to full tokenization so streaming always matches highlightCodeLines.
+const SPECIAL_MULTILINE_OPENER_RE = /\br#+"|@["']|%[qQwWiIrsx]?[^A-Za-z0-9\s]|<<-?\s*['"]?[A-Za-z_]\w*|\$\$|\[\[/u
 
 let lastStreamingHighlight: StreamingHighlightState | undefined
 
@@ -350,7 +356,9 @@ export function highlightStreamingCodeLines(
     if (shared === prev.lines.length && lines.length === prev.lines.length) {
       return { painted: prev.painted, reusedPrefix: prev.painted.length }
     }
-    // Check whether the newly added or modified tail contains any multiline closer.
+    // Check whether the newly added or modified tail contains any multiline closer,
+    // or whether the reused prefix contains a language-specific multiline opener
+    // whose closing delimiter can be a single ordinary character.
     let mayCloseMultiline = false
     for (let i = shared; i < lines.length; i += 1) {
       if (MULTILINE_CLOSER_RE.test(lines[i]!)) { mayCloseMultiline = true; break }
@@ -358,7 +366,10 @@ export function highlightStreamingCodeLines(
     if (!mayCloseMultiline) {
       let checkpoint = shared
       while (checkpoint > 0 && prev.groundStarts[checkpoint] !== true) checkpoint -= 1
-      if (checkpoint > 0) {
+      for (let i = 0; i < checkpoint; i += 1) {
+        if (SPECIAL_MULTILINE_OPENER_RE.test(prev.lines[i]!)) { mayCloseMultiline = true; break }
+      }
+      if (!mayCloseMultiline && checkpoint > 0) {
         try {
           const tail = tokenizeLines(lines.slice(checkpoint), grammar, theme, style)
           const painted = prev.painted.slice(0, checkpoint)

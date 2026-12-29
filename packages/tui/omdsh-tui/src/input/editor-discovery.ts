@@ -98,7 +98,16 @@ export function discoverEditors(selected: EditorId = 'auto', discovery?: EditorD
   let available: readonly Exclude<EditorId, 'auto'>[]
   let automatic: string
   if (discovery === undefined) {
-    const key = `${process.platform}\0${process.env.PATH ?? ''}\0${process.env.VISUAL ?? ''}\0${process.env.EDITOR ?? ''}`
+    const key = [
+      process.platform,
+      homedir(),
+      process.env.PATH ?? '',
+      process.env.VISUAL ?? '',
+      process.env.EDITOR ?? '',
+      process.env.LOCALAPPDATA ?? '',
+      process.env.ProgramFiles ?? '',
+      process.env['ProgramFiles(x86)'] ?? '',
+    ].join('\0')
     const now = Date.now()
     if (cachedDefaultEditors !== undefined && cachedDefaultEditors.key === key && now < cachedDefaultEditors.expiresAt) {
       available = cachedDefaultEditors.available

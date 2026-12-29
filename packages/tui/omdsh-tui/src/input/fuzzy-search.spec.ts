@@ -77,5 +77,8 @@ describe('short name matching', () => {
     expect(subsequencePenalty('cr', 'code-review')!).toBeLessThan(subsequencePenalty('cr', 'container')!)
     expect(subsequencePenalty('🐳x', '🐳 x')).toBeDefined()
     expect(subsequencePenalty('🐋', '🐳')).toBeUndefined()
+    // Vertical tab (\v) and form feed (\f) count as ASCII whitespace boundaries just like space/tab.
+    expect(subsequencePenalty('🐳', '_\f🐳')).toBe(subsequencePenalty('🐳', '_ 🐳'))
+    expect(subsequencePenalty('🐳', '_\v🐳')).toBe(subsequencePenalty('🐳', '_ 🐳'))
   })
 })

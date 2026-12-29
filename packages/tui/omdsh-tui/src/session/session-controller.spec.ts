@@ -2317,4 +2317,85 @@ describe('SessionRuntime.changeAgentPreset', () => {
       await agentCtx.fiber.dispose()
     }
   })
+
+  it('drops stale in-flight plugin bundle results when invalidation happens mid-request and supports late-mounted pluginManager', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(CommandRuntime)
+    ctx.on('session/flush', () => {})
+    const session = createStoredSession(ctx, SessionId('s-bundle-race'))
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('tools', { presentAs: () => () => undefined })
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined })
+    const presets = {
+      defaultId: 'standard',
+      presetForSession: () => 'standard',
+      resolve: async () => ({ id: 'standard' }),
+      mount: async () => ({ id: 'standard' }),
+    }
+    ctx.provide('agentPresets', presets as never)
+    agentCtx.provide('agentPresets', presets as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) } as never)
+    const agent = {
+      id: session.id,
+      ctx: agentCtx,
+      session,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }),
+      inbox: { nextTurn: [], nextStep: [] },
+    } as unknown as Agent
+    ctx.provide('agents', {
+      create: async (options: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await options.setup?.(agentCtx, agent)
+        return { agent, dispose: async () => undefined } as unknown as AgentHandle
+      },
+      get: () => agent,
+    } as never)
+
+    let pluginSearch: ((query: string, signal?: AbortSignal) => Promise<readonly { packageName: string }[]>) | undefined
+    const tui = new Proxy({
+      ...stubTui(),
+      setPluginSearch: (fn?: typeof pluginSearch) => { pluginSearch = fn },
+      replaceSession: () => {},
+      setTools: () => {},
+      setSession: () => {},
+      setStatus: () => {},
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    // Mount pluginManager AFTER SessionRuntime is constructed and started.
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      const firstDeferred = Promise.withResolvers<readonly { name: string; installed: boolean; enabled: boolean }[]>()
+      let call = 0
+      const listBundles = vi.fn(() => {
+        call += 1
+        if (call === 1) return firstDeferred.promise
+        return Promise.resolve([{ name: '@deepseek-ai/dsh-fresh', installed: true, enabled: true }])
+      })
+      ctx.provide('pluginManager', { listBundles } as never)
+
+      const staleQuery = pluginSearch!('dsh')
+      // Invalidate while the first request is still in flight.
+      ctx.emit('plugin-manager/install-state' as never, {} as never)
+      const freshResult = await pluginSearch!('fresh')
+      expect(freshResult.map(item => item.packageName)).toEqual(['@deepseek-ai/dsh-fresh'])
+      expect(listBundles).toHaveBeenCalledTimes(2)
+
+      // Resolving the stale request must not overwrite the fresh cache.
+      firstDeferred.resolve([{ name: '@deepseek-ai/dsh-stale', installed: true, enabled: true }])
+      await staleQuery
+      const afterStale = await pluginSearch!('fresh')
+      expect(afterStale.map(item => item.packageName)).toEqual(['@deepseek-ai/dsh-fresh'])
+      expect(listBundles).toHaveBeenCalledTimes(2)
+    } finally {
+      await runtime.dispose()
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
 })

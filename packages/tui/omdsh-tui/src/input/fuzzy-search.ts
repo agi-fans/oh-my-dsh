@@ -1,7 +1,7 @@
 /** Search policies for short commands, paths, and human-choice lists. */
 
 function isBoundaryCode(cp: number): boolean {
-  return cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d
+  return cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0b || cp === 0x0c || cp === 0x0d
     || cp === 0x2d || cp === 0x5f || cp === 0x2e || cp === 0x2f || cp === 0x3a
     || (cp > 0x7f && /\s/u.test(String.fromCodePoint(cp)))
 }

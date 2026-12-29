@@ -289,6 +289,21 @@ describe('tool payload highlighting', () => {
     expect(reused.reusedPrefix).toBeGreaterThan(0)
     expect(reused.painted).toEqual(highlightCodeLines(appended, 'ts', theme))
   })
+
+  it('stays exact across Rust raw strings, C# verbatim strings, PowerShell here-strings, and Ruby percent strings', () => {
+    const theme = createTheme(true, 'truecolor', 'dark')
+    const cases: readonly { lang: string; prefix: readonly string[]; final: readonly string[] }[] = [
+      { lang: 'rust', prefix: ['let s = r#"hello / world', 'line two'], final: ['let s = r#"hello / world', 'line two', '"#;'] },
+      { lang: 'csharp', prefix: ['var s = @"first line', 'second line'], final: ['var s = @"first line', 'second line', '";'] },
+      { lang: 'powershell', prefix: ['$s = @"', 'body text'], final: ['$s = @"', 'body text', '"@'] },
+      { lang: 'ruby', prefix: ['s = %q(first', 'second'], final: ['s = %q(first', 'second', ')'] },
+    ]
+    for (const item of cases) {
+      clearHighlightCache()
+      expect(highlightStreamingCodeLines(item.prefix, item.lang, theme).painted).toEqual(highlightCodeLines(item.prefix, item.lang, theme))
+      expect(highlightStreamingCodeLines(item.final, item.lang, theme).painted).toEqual(highlightCodeLines(item.final, item.lang, theme))
+    }
+  })
 })
 
 /** Distinct foreground inks present in a painted row. */
