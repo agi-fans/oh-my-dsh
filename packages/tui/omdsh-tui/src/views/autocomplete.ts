@@ -137,6 +137,7 @@ function namesOf(value: string, aliases?: readonly string[]): string[] {
 interface NamedMatch {
   value: string
   aliases?: readonly string[]
+  names?: readonly { label: string; lower: string }[]
   description: string
   skill?: TuiCommand['skill']
   searchFields?: readonly string[]
@@ -151,20 +152,36 @@ function buildNamedCompletions(
   return entries
     .flatMap((entry) => {
       let best: (AutocompleteItem & { score: number }) | undefined
-      for (const name of namesOf(entry.value, entry.aliases)) {
-        const score = scoreCommandTextMatch(lowerPrefix, name.toLowerCase())
-        if (score === 0) continue
-        if (best !== undefined && score <= best.score) continue
-        const item: AutocompleteItem & { score: number } = {
-          value: entry.value,
-          label: name,
-          kind,
-          score,
+      if (entry.names !== undefined) {
+        for (const name of entry.names) {
+          const score = scoreCommandTextMatch(lowerPrefix, name.lower)
+          if (score === 0) continue
+          if (best !== undefined && score <= best.score) continue
+          const item: AutocompleteItem & { score: number } = {
+            value: entry.value,
+            label: name.label,
+            kind,
+            score,
+          }
+          if (entry.description !== '') item.description = entry.description
+          best = item
         }
-        if (entry.description !== '') item.description = entry.description
-        best = item
+      } else {
+        for (const name of namesOf(entry.value, entry.aliases)) {
+          const score = scoreCommandTextMatch(lowerPrefix, name.toLowerCase())
+          if (score === 0) continue
+          if (best !== undefined && score <= best.score) continue
+          const item: AutocompleteItem & { score: number } = {
+            value: entry.value,
+            label: name,
+            kind,
+            score,
+          }
+          if (entry.description !== '') item.description = entry.description
+          best = item
+        }
       }
-      if (kind === 'command' && lowerPrefix.length >= 2 && best === undefined && rankSearchResults([entry], lowerPrefix, item => [item.description, ...(item.searchFields ?? [])]).length > 0) {
+      if (kind === 'command' && lowerPrefix.length >= 2 && best === undefined && rankSearchResults([entry], lowerPrefix, item => item.searchFields ?? [item.description]).length > 0) {
         best = { value: entry.value, label: entry.value, kind, score: 50, description: entry.description }
       }
       return best === undefined ? [] : [{ ...best, ...(entry.skill === undefined ? {} : { skill: entry.skill }) }]
@@ -193,23 +210,53 @@ const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   help: ['shortcuts', '帮助', '快捷键'],
 }
 
+interface PreparedSlashCommands {
+  entries: readonly NamedMatch[]
+  sorted: readonly NamedMatch[]
+}
+
+const preparedSlashCommandCache = new WeakMap<readonly SlashCommand[], Map<UiLanguage, PreparedSlashCommands>>()
+
+function preparedSlashCommands(commands: readonly SlashCommand[], language: UiLanguage): PreparedSlashCommands {
+  let byLanguage = preparedSlashCommandCache.get(commands)
+  let prepared = byLanguage?.get(language)
+  if (prepared !== undefined) return prepared
+  // Stable wrapper objects allow fuzzy-search's WeakMap candidate index to hit across keystrokes.
+  const entries: NamedMatch[] = commands.map((command) => {
+    const description = uiText(language, command.description)
+    const names = namesOf(command.name, command.aliases).map(label => ({ label, lower: label.toLowerCase() }))
+    return {
+      value: command.name,
+      ...(command.aliases === undefined ? {} : { aliases: command.aliases }),
+      names,
+      description,
+      searchFields: [description, command.description, ...(COMMAND_KEYWORDS[command.name] ?? [])],
+      ...(command.skill === undefined ? {} : { skill: command.skill }),
+    }
+  })
+  const rank = (name: string): number => {
+    const i = COMMON_COMMANDS.indexOf(name)
+    return i < 0 ? COMMON_COMMANDS.length : i
+  }
+  const sorted = [...entries].sort((a, b) => rank(a.value) - rank(b.value))
+  prepared = { entries, sorted }
+  if (byLanguage === undefined) {
+    byLanguage = new Map()
+    preparedSlashCommandCache.set(commands, byLanguage)
+  }
+  byLanguage.set(language, prepared)
+  return prepared
+}
+
 /** Ranked command-name completions for a prefix (no leading slash). */
 export function buildSlashCommandCompletions(
   commands: readonly SlashCommand[],
   lowerPrefix: string,
   language: UiLanguage = 'en',
 ): AutocompleteItem[] {
+  const prepared = preparedSlashCommands(commands, language)
   return buildNamedCompletions(
-    (lowerPrefix === '' ? [...commands].sort((a, b) => {
-      const rank = (name: string): number => { const i = COMMON_COMMANDS.indexOf(name); return i < 0 ? COMMON_COMMANDS.length : i }
-      return rank(a.name) - rank(b.name)
-    }) : commands).map((command) => ({
-      value: command.name,
-      ...(command.aliases === undefined ? {} : { aliases: command.aliases }),
-      description: uiText(language, command.description),
-      searchFields: [command.description, ...(COMMAND_KEYWORDS[command.name] ?? [])],
-      ...(command.skill === undefined ? {} : { skill: command.skill }),
-    })),
+    lowerPrefix === '' ? prepared.sorted : prepared.entries,
     lowerPrefix.trim().replace(/^\//u, ''),
     'command',
   )

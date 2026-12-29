@@ -2234,4 +2234,87 @@ describe('SessionRuntime.changeAgentPreset', () => {
       await agentCtx.fiber.dispose()
     }
   })
+
+  it('caches pluginManager.listBundles() across @ searches and coalesces synchronous tools/change bursts', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(CommandRuntime)
+    ctx.on('session/flush', () => {})
+    const session = createStoredSession(ctx, SessionId('s-coalesce'))
+    const agentCtx = new Context()
+    await agentCtx.plugin(CommandRuntime)
+    agentCtx.provide('tools', { presentAs: () => () => undefined })
+    agentCtx.provide('permissionPresets', { names: [], optionOf: () => undefined, current: () => undefined })
+    const presets = {
+      defaultId: 'standard',
+      presetForSession: () => 'standard',
+      resolve: async () => ({ id: 'standard' }),
+      mount: async () => ({ id: 'standard' }),
+    }
+    ctx.provide('agentPresets', presets as never)
+    agentCtx.provide('agentPresets', presets as never)
+    agentCtx.provide('sessionProjections', { stateOf: () => undefined } as never)
+    const listBundles = vi.fn(async () => [
+      { name: '@deepseek-ai/dsh-demo', installed: true, enabled: true, meta: { title: 'Demo', description: 'Demo plugin' } },
+    ])
+    ctx.provide('pluginManager', { listBundles } as never)
+    ctx.provide('tools', { list: () => [] } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'deepseek', model: 'deepseek-chat' }) } as never)
+    const agent = {
+      id: session.id,
+      ctx: agentCtx,
+      session,
+      status: 'idle',
+      model: stubModel({ provider: 'deepseek', model: 'deepseek-chat' }),
+      inbox: { nextTurn: [], nextStep: [] },
+    } as unknown as Agent
+    ctx.provide('agents', {
+      create: async (options: { setup?: (c: Context, a: Agent) => Promise<void> }) => {
+        await options.setup?.(agentCtx, agent)
+        return { agent, dispose: async () => undefined } as unknown as AgentHandle
+      },
+      get: () => agent,
+    } as never)
+
+    let pluginSearch: ((query: string, signal?: AbortSignal) => Promise<readonly { packageName: string }[]>) | undefined
+    const replaceSession = vi.fn()
+    const tui = new Proxy({
+      ...stubTui(),
+      setPluginSearch: (fn?: typeof pluginSearch) => { pluginSearch = fn },
+      replaceSession,
+      setTools: () => {},
+      setSession: () => {},
+      setStatus: () => {},
+    } as unknown as Record<string, unknown>, {
+      get(obj, prop) { return prop in obj ? obj[prop] : () => () => {} },
+    }) as unknown as TuiService
+
+    const runtime = new SessionRuntime(ctx, tui)
+    try {
+      await runtime.start()
+      expect(pluginSearch).toBeDefined()
+      // Repeated @ queries reuse the cached bundle list.
+      const first = await pluginSearch!('demo')
+      const second = await pluginSearch!('dsh')
+      expect(first).toHaveLength(1)
+      expect(second).toHaveLength(1)
+      expect(listBundles).toHaveBeenCalledTimes(1)
+
+      // Plugin install-state invalidates the cache.
+      ctx.emit('plugin-manager/install-state' as never, {} as never)
+      await pluginSearch!('demo')
+      expect(listBundles).toHaveBeenCalledTimes(2)
+
+      // A synchronous burst of 20 tools/change events coalesces to 1 leading + 1 trailing replaceSession.
+      replaceSession.mockClear()
+      for (let i = 0; i < 20; i += 1) ctx.emit('tools/change' as never)
+      expect(replaceSession).toHaveBeenCalledTimes(1)
+      await Promise.resolve()
+      expect(replaceSession).toHaveBeenCalledTimes(2)
+    } finally {
+      await runtime.dispose()
+      await ctx.fiber.dispose()
+      await agentCtx.fiber.dispose()
+    }
+  })
 })

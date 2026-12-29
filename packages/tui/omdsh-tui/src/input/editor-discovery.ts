@@ -90,10 +90,29 @@ export function resolveEditor(id: EditorId = 'auto', discovery: EditorDiscovery 
   return found
 }
 
+const EDITOR_DISCOVERY_TTL_MS = 30_000
+let cachedDefaultEditors: { key: string; expiresAt: number; available: readonly Exclude<EditorId, 'auto'>[]; automatic: string } | undefined
+
 /** Choices contain installed applications and preserve a missing saved selection. */
-export function discoverEditors(selected: EditorId = 'auto', discovery: EditorDiscovery = systemDiscovery()): EditorChoice[] {
-  const available = EDITOR_IDS.filter((id): id is Exclude<EditorId, 'auto'> => id !== 'auto' && findEditor(id, discovery) !== undefined)
-  const automatic = environmentEditor(discovery.env) !== undefined ? 'environment' : available[0] === undefined ? 'none found' : LABELS[available[0]]
+export function discoverEditors(selected: EditorId = 'auto', discovery?: EditorDiscovery): EditorChoice[] {
+  let available: readonly Exclude<EditorId, 'auto'>[]
+  let automatic: string
+  if (discovery === undefined) {
+    const key = `${process.platform}\0${process.env.PATH ?? ''}\0${process.env.VISUAL ?? ''}\0${process.env.EDITOR ?? ''}`
+    const now = Date.now()
+    if (cachedDefaultEditors !== undefined && cachedDefaultEditors.key === key && now < cachedDefaultEditors.expiresAt) {
+      available = cachedDefaultEditors.available
+      automatic = cachedDefaultEditors.automatic
+    } else {
+      const sys = systemDiscovery()
+      available = EDITOR_IDS.filter((id): id is Exclude<EditorId, 'auto'> => id !== 'auto' && findEditor(id, sys) !== undefined)
+      automatic = environmentEditor(sys.env) !== undefined ? 'environment' : available[0] === undefined ? 'none found' : LABELS[available[0]]
+      cachedDefaultEditors = { key, expiresAt: now + EDITOR_DISCOVERY_TTL_MS, available, automatic }
+    }
+  } else {
+    available = EDITOR_IDS.filter((id): id is Exclude<EditorId, 'auto'> => id !== 'auto' && findEditor(id, discovery) !== undefined)
+    automatic = environmentEditor(discovery.env) !== undefined ? 'environment' : available[0] === undefined ? 'none found' : LABELS[available[0]]
+  }
   const choices: EditorChoice[] = [{ id: 'auto', label: `Auto (${automatic})` }, ...available.map(id => ({ id, label: LABELS[id] }))]
   if (!choices.some(choice => choice.id === selected)) choices.push({ id: selected, label: `${LABELS[selected]} (unavailable)` })
   return choices

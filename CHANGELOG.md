@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Fixed
 
-- Stopped syncing plugin settings entries on session, model, and command updates while `/settings` is closed, and collapsed repeated `settings.describe()` snapshots inside `pluginSettingsEntries()` into one call, removing multi-second pre-request stalls and mid-animation freezes caused by synchronous profile YAML reloads on every turn update.
+- Stopped syncing plugin settings entries on session, model, and command updates while `/settings` is closed, skipped redundant settings syncs on stats-only session updates while open, collapsed repeated `settings.describe()` snapshots inside `pluginSettingsEntries()` into one call, and cached editor discovery, `@` plugin bundle lookups, slash-command search indexes, and `tools/change` burst refreshes to remove pre-request stalls, `@` autocomplete pauses, and teardown repaint storms.
 - Moved Git checks into the background so startup, directory changes, turn completion, and `@` suggestions no longer pause typing or the loading animation while Git runs.
 
 ## [0.35.0] - 2026-12-28

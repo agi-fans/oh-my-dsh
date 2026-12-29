@@ -468,10 +468,13 @@ it('skips reading plugin settings on session/model/command updates while /settin
     unbindAgent()
     expect(entries).not.toHaveBeenCalled()
 
-    // Opening /settings reads plugin entries, and live updates refresh them while open.
+    // Opening /settings reads plugin entries; stats-only session updates skip redundant reads,
+    // while permission/preset/session changes refresh them.
     press(term, '/settings\r')
     expect(entries).toHaveBeenCalledTimes(1)
     tui.setSession({ id: 'session-1', title: 'Renamed', recent: [] })
+    expect(entries).toHaveBeenCalledTimes(1)
+    tui.setSession({ id: 'session-1', recent: [], controls: { permission: 'auto' } })
     expect(entries).toHaveBeenCalledTimes(2)
   } finally {
     await unbindPlugin()

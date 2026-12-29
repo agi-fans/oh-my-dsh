@@ -1895,6 +1895,9 @@ export class LocalTui implements TuiService {
       this.#notificationQueue.clear()
       this.#notifications.reset()
     }
+    const previousSessionId = this.#sessionId
+    const previousPermission = this.#sessionControls?.permission
+    const previousPreset = this.#sessionControls?.agentPreset
     this.#switchDraft(this.#inspected?.id ?? info.id)
     this.#sessionId = info.id
     this.#drainPendingInput()
@@ -1908,7 +1911,11 @@ export class LocalTui implements TuiService {
           ...info.controls,
           ...(info.controls.plan === undefined ? {} : { plan: { ...info.controls.plan } }),
         }
-    this.#syncSettingsActions()
+    if (this.#sessionId !== previousSessionId
+      || this.#sessionControls?.permission !== previousPermission
+      || this.#sessionControls?.agentPreset !== previousPreset) {
+      this.#syncSettingsActions()
+    }
     if (!this.#tty) return
     this.#syncWindowTitle()
     if (this.#reveal !== undefined && this.#motion !== 'off') return

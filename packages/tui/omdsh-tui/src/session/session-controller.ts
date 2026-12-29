@@ -669,6 +669,12 @@ export class SessionRuntime {
   #activationEpoch = 0
   #inspectedId: string | undefined
   #inspectedEvents: readonly SessionEvent[] = []
+  #pluginBundleCache: { manager: object; bundles: readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]; expiresAt: number } | undefined
+  #pluginBundleInFlight: { manager: object; promise: Promise<readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]> } | undefined
+  #toolsChangeQueued = false
+  #toolsChangeDirty = false
+  #commandsChangeQueued = false
+  #commandsChangeDirty = false
 
   constructor(ctx: Context, tui: TuiService, options: { stateDir?: string } = {}) {
     this.#ctx = ctx
@@ -750,7 +756,7 @@ export class SessionRuntime {
     tui.setPluginSearch?.(async (query, signal) => {
       const manager = this.#ctx.get('pluginManager')
       if (manager === undefined) return []
-      const bundles = await manager.listBundles()
+      const bundles = await this.#listPluginBundlesCached(manager)
       if (signal?.aborted) return []
       const language = resolveUiLanguage(this.#tui.prefs?.().uiLanguage)
       const localized = (value: string | Record<string, string> | undefined): string | undefined =>
@@ -896,17 +902,23 @@ export class SessionRuntime {
     this.#off.push(ctx.on('goal/activation-changed', payload => {
       if (payload.sessionId === this.#active?.handle.agent.session.id) this.#pushSessionInfo()
     }))
+    if (ctx.get('pluginManager') !== undefined) {
+      this.#off.push(ctx.on('plugin-manager/install-state', () => { this.#pluginBundleCache = undefined }))
+      this.#off.push(ctx.on('plugin-manager/update-state', () => { this.#pluginBundleCache = undefined }))
+    }
     if (ctx.get('commands') !== undefined) {
-      this.#off.push(ctx.on('commands/change', () => { this.#pushCommands() }))
+      this.#off.push(ctx.on('commands/change', () => {
+        this.#pluginBundleCache = undefined
+        this.#onCommandsChange()
+      }))
     }
     if (ctx.get('skills') !== undefined) {
       this.#off.push(ctx.on('skills/change', () => { void this.#refreshSkills().catch(error => { ctx.logger.warn(error) }) }))
     }
     if (ctx.get('tools') !== undefined) {
       this.#off.push(ctx.on('tools/change', () => {
-        this.#pushTools()
-        const active = this.#active
-        if (active !== undefined) this.#replaceVisibleTranscript()
+        this.#pluginBundleCache = undefined
+        this.#onToolsChange()
       }))
     }
     const projections = ctx.get('sessionProjections')
@@ -1939,6 +1951,10 @@ export class SessionRuntime {
     this.#skillsEpoch += 1
     this.#selectionEpoch += 1
     this.#streamAttempts.clear()
+    this.#pluginBundleCache = undefined
+    this.#pluginBundleInFlight = undefined
+    this.#toolsChangeDirty = false
+    this.#commandsChangeDirty = false
     this.#cancelInspectDeliveries()
     this.#inspectedId = undefined
     this.#tracker.reset()
@@ -2194,6 +2210,68 @@ export class SessionRuntime {
       return
     }
     this.#retired.push(handle)
+  }
+
+  #onCommandsChange(): void {
+    if (this.#disposed) return
+    if (this.#commandsChangeQueued) {
+      this.#commandsChangeDirty = true
+      return
+    }
+    this.#commandsChangeQueued = true
+    this.#commandsChangeDirty = false
+    this.#pushCommands()
+    queueMicrotask(() => {
+      this.#commandsChangeQueued = false
+      if (!this.#commandsChangeDirty || this.#disposed) return
+      this.#commandsChangeDirty = false
+      this.#pushCommands()
+    })
+  }
+
+  #onToolsChange(): void {
+    if (this.#disposed) return
+    if (this.#toolsChangeQueued) {
+      this.#toolsChangeDirty = true
+      return
+    }
+    this.#toolsChangeQueued = true
+    this.#toolsChangeDirty = false
+    this.#pushTools()
+    if (this.#active !== undefined) this.#replaceVisibleTranscript()
+    queueMicrotask(() => {
+      this.#toolsChangeQueued = false
+      if (!this.#toolsChangeDirty || this.#disposed) return
+      this.#toolsChangeDirty = false
+      this.#pushTools()
+      if (this.#active !== undefined) this.#replaceVisibleTranscript()
+    })
+  }
+
+  async #listPluginBundlesCached(
+    manager: Context['pluginManager'],
+  ): Promise<readonly Awaited<ReturnType<Context['pluginManager']['listBundles']>>[number][]> {
+    const now = Date.now()
+    const cached = this.#pluginBundleCache
+    if (cached !== undefined && cached.manager === manager && now < cached.expiresAt) {
+      return cached.bundles
+    }
+    const inFlight = this.#pluginBundleInFlight
+    if (inFlight !== undefined && inFlight.manager === manager) {
+      return inFlight.promise
+    }
+    const promise = Promise.resolve(manager.listBundles()).then((bundles) => {
+      if (!this.#disposed && this.#pluginBundleInFlight?.promise === promise) {
+        this.#pluginBundleCache = { manager, bundles, expiresAt: Date.now() + 30_000 }
+      }
+      return bundles
+    }).finally(() => {
+      if (this.#pluginBundleInFlight?.promise === promise) {
+        this.#pluginBundleInFlight = undefined
+      }
+    })
+    this.#pluginBundleInFlight = { manager, promise }
+    return promise
   }
 
   #pushCommands(): void {
