@@ -253,7 +253,7 @@ mark = out.length
 term.write('\r')
 if (!(await waitFor(() => {
   const view = cleanOutput(out.slice(mark))
-  return view.includes('External agents (OAR)') && view.includes('Manage OAR runtimes and switches') && view.includes('Codex') && view.includes('Claude Code')
+  return view.includes('External agents (OAR)') && view.includes('Manage OAR runtimes and switches') && view.includes('Installation') && view.includes('Codex') && view.includes('Claude Code')
 }, 'OAR hub controls without a model request', deadline))) {
   console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
 }
@@ -261,7 +261,7 @@ mark = out.length
 term.write('\r')
 if (!(await waitFor(() => {
   const view = cleanOutput(out.slice(mark))
-  return view.includes('Codex (OAR)') && view.includes('Configuration') && view.includes('Permissions') && view.includes('Model')
+  return view.includes('Codex (OAR)') && view.includes('Configuration') && view.includes('Permissions') && view.includes('Model') && view.includes('Recheck')
 }, 'OAR runtime details without a model request', deadline))) {
   console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
 }

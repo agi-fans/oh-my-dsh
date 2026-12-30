@@ -41,6 +41,9 @@ importers:
       '@agi-fans/dsh-tui':
         specifier: workspace:^
         version: link:../../packages/tui/omdsh-tui
+      '@botiverse/oar':
+        specifier: 0.67.0
+        version: 0.67.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.21.3)(zod@4.6.6)
       '@deepseek-ai/cordis':
         specifier: 4.3.0
         version: 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
@@ -235,7 +238,7 @@ importers:
         version: 0.4.0-rc.2(@deepseek-ai/cordis-plugin-loader@1.3.0)(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-credentials@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-launch-environment@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)))(@deepseek-ai/dsh-deepseek-auth@0.4.0-rc.2(5af9cb030c066502feae57930ce817a0))(@deepseek-ai/dsh-launch-environment@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0))(@deepseek-ai/dsh-llm-deepseek@0.4.0-rc.2(08336ea3d38ddce615738c5e00de8fd1))(@deepseek-ai/dsh-llm@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)))
       '@deepseek-ai/dsh-llm-pi-ai':
         specifier: 0.4.0-rc.2
-        version: 0.4.0-rc.2(14e3d47c3a17a60c33fa9da417a1e1f1)
+        version: 0.4.0-rc.2(a0f9566bd9107abe96ab67fb8bd57e48)
       '@deepseek-ai/dsh-llm-retry':
         specifier: 0.4.0-rc.2
         version: 0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-agent@0.4.0-rc.2(2e4a15058afbd5df6564fac7472b08fa))(@deepseek-ai/dsh-llm@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)))(@deepseek-ai/dsh-session-projection@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-session-data@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-session@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-llm@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)))))(@deepseek-ai/dsh-session@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-llm@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)))))(@deepseek-ai/dsh-session@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-llm@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0))))(@deepseek-ai/dsh-timeout@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0))
@@ -1059,6 +1062,21 @@ packages:
   '@babel/types@7.29.8':
     resolution: {integrity: sha512-Vj1jF3cPfxg7OAfoI7QnVKLoILlm2JF9pnVHrX8qx7AHMiYWT+NDAA7jChlNgRS4WTLc/fD1lXLmPixluj+3Gg==}
     engines: {node: '>=6.9.0'}
+
+  '@botiverse/oar@0.67.0':
+    resolution: {integrity: sha512-nRkinUzOiWl4QFxfQav4AixHHYp+hTl2hr+9J/qWTf2EO07T3Ld9eslRT3GVCqP1+DwDYvriIJYcEq5YMAytLQ==}
+    engines: {node: '>=24.0.0'}
+    peerDependencies:
+      '@cursor/sdk': 1.0.37
+      '@earendil-works/chord': ~1.3.0
+      '@earendil-works/pi-durable': ~1.3.0
+    peerDependenciesMeta:
+      '@cursor/sdk':
+        optional: true
+      '@earendil-works/chord':
+        optional: true
+      '@earendil-works/pi-durable':
+        optional: true
 
   '@bramus/specificity@2.4.2':
     resolution: {integrity: sha512-ctxtJ/eA+t+6q2++vj5j7FYX3nRu311q1wfYH3xjlLOsczhlhxAg2FWNUXhpGvAw3BWo1xBcvOV6/YLc2r5FJw==}
@@ -7004,6 +7022,10 @@ packages:
     resolution: {integrity: sha512-IDxfleLmmbSskfWSUATiN1nfn2rDuvnMOqb5CWR92iIfojA0Ud+ulOAAEQ57LPr9rWmsreUyf5lwyao+7GNNVw==}
     engines: {node: '>=20.18.1'}
 
+  undici@8.10.2:
+    resolution: {integrity: sha512-/y4/bH9YNU5hi9NIrpOuvGXFcxrj3CMrV+/AYpowAYTpHn8gX/XPFjNy766FPoYY0miQhdW977JFWKGNhBdwyQ==}
+    engines: {node: '>=22.19.0'}
+
   undici@8.12.4:
     resolution: {integrity: sha512-8Mx+uNKKER2bA4AdtedkqRbwUCIJFr2nJckXRe5yrDqzePqwLP7VNcctN8/XdmDSbF7mS+jJKIszlL+vbam1VA==}
     engines: {node: '>=22.19.0'}
@@ -7842,6 +7864,26 @@ snapshots:
     dependencies:
       '@babel/helper-string-parser': 7.29.7
       '@babel/helper-validator-identifier': 7.29.7
+
+  '@botiverse/oar@0.67.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.21.3)(zod@4.6.6)':
+    dependencies:
+      '@agentclientprotocol/sdk': 1.4.0(zod@4.6.6)
+      '@earendil-works/pi-ai': 1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.10.2)(ws@8.21.3)(zod@4.6.6)
+      '@earendil-works/pi-coding-agent': 1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(ws@8.21.3)(zod@4.6.6)
+      cross-spawn: 7.1.2
+      undici: 8.10.2
+      which: 2.0.2
+    transitivePeerDependencies:
+      - '@modelcontextprotocol/sdk'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - kerberos
+      - supports-color
+      - utf-8-validate
+      - ws
+      - zod
 
   '@bramus/specificity@2.4.2':
     dependencies:
@@ -8967,7 +9009,7 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
 
-  '@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2(14e3d47c3a17a60c33fa9da417a1e1f1)':
+  '@deepseek-ai/dsh-llm-pi-ai@0.4.0-rc.2(a0f9566bd9107abe96ab67fb8bd57e48)':
     dependencies:
       '@deepseek-ai/cordis': 4.3.0(@deepseek-ai/cordis-plugin-include@1.3.0)(@deepseek-ai/cordis-plugin-loader@1.3.0)
       '@deepseek-ai/dsh-attachment': 0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)(@deepseek-ai/dsh-error@0.4.0-rc.2(@deepseek-ai/cordis@4.3.0))
@@ -8980,7 +9022,7 @@ snapshots:
       '@deepseek-ai/dsh-timeout': 0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)
       '@deepseek-ai/dsh-util-values': 0.4.0-rc.2(@deepseek-ai/cordis@4.3.0)
       '@deepseek-ai/schemastery': 3.21.0
-      '@earendil-works/pi-ai': 1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.21.3)(zod@4.6.6)
+      '@earendil-works/pi-ai': 1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.10.2)(ws@8.21.3)(zod@4.6.6)
     optionalDependencies:
       '@deepseek-ai/cordis-plugin-loader': 1.3.0(@deepseek-ai/cordis@4.3.0)(node-addon-require-builtin@0.1.10)
     transitivePeerDependencies:
@@ -10431,6 +10473,32 @@ snapshots:
     dependencies:
       '@earendil-works/pi-ai': 1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.12.4)(ws@8.21.3)(zod@4.6.6)
       '@earendil-works/pi-schema': 1.11.0
+    transitivePeerDependencies:
+      - '@modelcontextprotocol/sdk'
+      - '@smithy/hash-node'
+      - '@smithy/signature-v4'
+      - bufferutil
+      - google-auth-library
+      - kerberos
+      - supports-color
+      - undici
+      - utf-8-validate
+      - ws
+      - zod
+
+  '@earendil-works/pi-ai@1.11.0(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(supports-color@9.4.0)(undici@8.10.2)(ws@8.21.3)(zod@4.6.6)':
+    dependencies:
+      '@anthropic-ai/sdk': 0.129.0(zod@4.6.6)
+      '@aws-sdk/client-bedrock-runtime': 3.1127.0
+      '@aws-sdk/credential-provider-node': 3.972.82
+      '@earendil-works/pi-schema': 1.11.0
+      '@earendil-works/pi-telemetry': 1.11.0
+      '@google/genai': 3.6.1(@modelcontextprotocol/sdk@1.32.1(supports-color@9.4.0)(zod@4.6.6))(supports-color@9.4.0)
+      '@smithy/node-http-handler': 4.12.1
+      http-proxy-agent: 9.1.0(supports-color@9.4.0)
+      https-proxy-agent: 9.1.0(supports-color@9.4.0)
+      openai: 7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(undici@8.10.2)(ws@8.21.3)(zod@4.6.6)
+      partial-json: 0.1.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/sdk'
       - '@smithy/hash-node'
@@ -13455,6 +13523,15 @@ snapshots:
       regex: 6.1.0
       regex-recursion: 6.0.2
 
+  openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(undici@8.10.2)(ws@8.21.3)(zod@4.6.6):
+    optionalDependencies:
+      '@aws-sdk/credential-provider-node': 3.972.82
+      '@smithy/signature-v4': 5.7.4
+      google-auth-library: 10.9.1(supports-color@9.4.0)
+      undici: 8.10.2
+      ws: 8.21.3
+      zod: 4.6.6
+
   openai@7.59.0(@aws-sdk/credential-provider-node@3.972.82)(@smithy/signature-v4@5.7.4)(google-auth-library@10.9.1(supports-color@9.4.0))(undici@8.12.4)(ws@8.21.3)(zod@4.6.6):
     optionalDependencies:
       '@aws-sdk/credential-provider-node': 3.972.82
@@ -14168,6 +14245,8 @@ snapshots:
 
   undici@7.29.0:
     optional: true
+
+  undici@8.10.2: {}
 
   undici@8.12.4: {}
 

@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { TuiPrompt } from '../definition.ts'
 import { applyFeatureToggle } from '../session/feature-toggles.ts'
 import { OAR_GROUP_ID, OAR_RUNTIMES, oarSettingsEntries, openOarGroupSettings, openOarSettings } from './oar-settings.ts'
+import type { OarRuntimeInspection, OarRuntimeService } from './oar-runtime.ts'
 
 function harness(initial: Record<string, Record<string, unknown>>, options: {
   disabled?: ReadonlySet<string>
@@ -10,6 +11,7 @@ function harness(initial: Record<string, Record<string, unknown>>, options: {
   inherited?: Record<string, Record<string, unknown>>
   features?: Readonly<Record<string, boolean>>
   featureToggles?: boolean
+  runtimeService?: OarRuntimeService
 } = {}) {
   const state = Object.fromEntries(Object.entries(initial).map(([key, value]) => [key, structuredClone(value)])) as Record<string, Record<string, unknown>>
   const disabled = new Set(options.disabled ?? [])
@@ -38,7 +40,7 @@ function harness(initial: Record<string, Record<string, unknown>>, options: {
   const prompt = vi.fn(async (_request: TuiPrompt): Promise<string | null> => null)
   const notice = vi.fn()
   const ctx = {
-    get: (name: string) => name === 'configEditor' ? editor : name === 'settings' ? { writable: options.writable ?? true } : undefined,
+    get: (name: string) => name === 'configEditor' ? editor : name === 'settings' ? { writable: options.writable ?? true } : name === 'oarRuntimes' ? options.runtimeService : undefined,
     tui: { prefs: () => ({ uiLanguage: 'en' }), prompt, notice,
       ...(options.featureToggles === false ? {} : { featureStates: () => ({ ...features }), setFeature }) },
   } as unknown as Context
@@ -317,5 +319,111 @@ describe('OAR provider settings', () => {
     h.prompt.mockResolvedValueOnce('model').mockResolvedValueOnce('bad-model').mockResolvedValueOnce('back')
     await openOarSettings(h.ctx, 'codex', new AbortController().signal)
     expect(h.prompt.mock.calls[2]![0].detail).toContain('Config validation failed')
+  })
+
+  it('shows runtime installation and sign-in status, guidance, and rechecks on demand', async () => {
+    const inspection: OarRuntimeInspection = {
+      installation: { kind: 'not_found' },
+      auth: { kind: 'logged_out' },
+    }
+    const service: OarRuntimeService = {
+      inspect: vi.fn(async () => inspection),
+      plan: vi.fn(async () => ({ kind: 'plan' as const, steps: ['curl install'], source: 'https://example.invalid' })),
+      install: vi.fn(async () => ({ kind: 'failed' as const, exitCode: 1, output: '' })),
+    }
+    const h = harness({ 'subagent-oar-codex': DEFAULT_CODEX }, { runtimeService: service })
+    h.prompt.mockResolvedValueOnce('recheck').mockResolvedValueOnce('back')
+    await openOarSettings(h.ctx, 'codex', new AbortController().signal)
+    const first = h.prompt.mock.calls[0]![0]
+    expect(first.summary).toContainEqual(expect.objectContaining({ label: 'Installation', value: 'Not installed', tone: 'error' }))
+    expect(first.summary).toContainEqual(expect.objectContaining({ label: 'Sign-in', value: 'Sign in required', tone: 'warning' }))
+    expect(first.detail).toContain('Install codex and sign in.')
+    expect(first.options?.map(option => option.value)).toEqual(expect.arrayContaining(['install', 'recheck', 'back']))
+    expect(first.options?.find(option => option.value === 'recheck')?.group).toBe('Installation')
+    expect(service.inspect).toHaveBeenCalledTimes(2)
+    expect(h.prompt.mock.calls[1]![0].detail).toBe('Runtime status checked.')
+  })
+
+  it('installs a missing CLI runtime through the vendor plan with confirmation and progress', async () => {
+    const service: OarRuntimeService = {
+      inspect: vi.fn()
+        .mockResolvedValueOnce({ installation: { kind: 'not_found' } })
+        .mockResolvedValueOnce({ installation: { kind: 'available', via: 'executable', command: '/bin/codex', version: '1.0.0' } }),
+      plan: vi.fn(async () => ({ kind: 'plan' as const, steps: ['curl -fsSL https://example.invalid/install.sh | sh'], source: 'https://example.invalid/docs' })),
+      install: vi.fn(async () => ({ kind: 'installed' as const, version: '1.0.0', output: 'done' })),
+    }
+    const h = harness({ 'subagent-oar-codex': DEFAULT_CODEX }, { runtimeService: service })
+    h.prompt
+      .mockResolvedValueOnce('install')
+      .mockResolvedValueOnce('accept')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('back')
+    await openOarSettings(h.ctx, 'codex', new AbortController().signal)
+    expect(service.plan).toHaveBeenCalledWith('codex', {})
+    expect(h.prompt.mock.calls[1]![0].question).toBe('Install Codex?')
+    expect(h.prompt.mock.calls[1]![0].detail).toContain('curl -fsSL https://example.invalid/install.sh | sh')
+    expect(h.prompt.mock.calls[2]![0]).toMatchObject({ presentation: 'progress', title: 'Install Codex' })
+    expect(service.install).toHaveBeenCalledWith('codex', { timeoutMs: 600_000 })
+    const after = h.prompt.mock.calls[3]![0]
+    expect(after.summary).toContainEqual(expect.objectContaining({ label: 'Installation', value: 'Installed · 1.0.0', tone: 'success' }))
+    expect(after.detail).toBe('Codex installed · 1.0.0.')
+    expect(h.editor.edit).not.toHaveBeenCalled()
+  })
+
+  it('asks for a release line before installing OpenCode and reports unsupported plans', async () => {
+    const service: OarRuntimeService = {
+      inspect: vi.fn(async () => ({
+        installation: { kind: 'not_found' as const },
+        installLines: [{ line: 'v2', description: 'OpenCode 2' }],
+      })),
+      plan: vi.fn(async () => ({ kind: 'plan' as const, steps: ['curl https://example.invalid/v2 | sh'], source: 'https://example.invalid/v2' })),
+      install: vi.fn(async () => ({ kind: 'failed' as const, exitCode: null, output: 'late failure' })),
+    }
+    const h = harness({ 'subagent-oar-opencode': { runtime: 'opencode', providerName: 'oar-opencode' } }, { runtimeService: service })
+    h.prompt
+      .mockResolvedValueOnce('install')
+      .mockResolvedValueOnce('v2')
+      .mockResolvedValueOnce('accept')
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce('back')
+    await openOarSettings(h.ctx, 'opencode', new AbortController().signal)
+    expect(h.prompt.mock.calls[1]![0].question).toBe('Choose a release line for OpenCode')
+    expect(service.plan).toHaveBeenCalledWith('opencode', { line: 'v2' })
+    expect(service.install).toHaveBeenCalledWith('opencode', { line: 'v2', timeoutMs: 600_000 })
+    expect(h.prompt.mock.calls[4]![0].detail).toContain('Install failed (exit code ?).')
+
+    service.plan = vi.fn(async () => ({ kind: 'unsupported' as const, reason: 'requires_gui', detail: 'Open the vendor editor to install this runtime.' }))
+    service.inspect = vi.fn(async () => ({ installation: { kind: 'not_found' as const } }))
+    const unsupported = harness({ 'subagent-oar-grok': { runtime: 'grok', providerName: 'oar-grok' } }, { runtimeService: service })
+    unsupported.prompt.mockResolvedValueOnce('install').mockResolvedValueOnce('back')
+    await openOarSettings(unsupported.ctx, 'grok', new AbortController().signal)
+    expect(unsupported.prompt.mock.calls[1]![0].detail).toContain('Open the vendor editor to install this runtime.')
+    expect(service.install).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows installation readiness in the hub and lets the reader recheck enabled runtimes', async () => {
+    const inspect = vi.fn(async (id: string): Promise<OarRuntimeInspection> => id === 'codex'
+      ? { installation: { kind: 'available', via: 'executable', command: '/bin/codex', version: '1.0.0' }, auth: { kind: 'logged_in', account: 'dev@example.com' } }
+      : { installation: { kind: 'not_found' } })
+    const service: OarRuntimeService = {
+      inspect,
+      plan: vi.fn(async () => ({ kind: 'plan' as const, steps: ['curl install'], source: 'https://example.invalid' })),
+      install: vi.fn(async () => ({ kind: 'installed' as const, output: '' })),
+    }
+    const h = harness({ 'subagent-oar-codex': DEFAULT_CODEX, 'subagent-oar-claude': DEFAULT_CLAUDE }, { runtimeService: service })
+    h.prompt.mockResolvedValueOnce('recheck-installations').mockResolvedValueOnce('back')
+    await openOarGroupSettings(h.ctx, new AbortController().signal)
+    const first = h.prompt.mock.calls[0]![0]
+    expect(first.summary).toContainEqual(expect.objectContaining({ label: 'Installation', value: '1 of 2 installed', tone: 'warning' }))
+    const claude = first.options?.find(option => option.value === 'runtime:claude')
+    expect(claude?.badge).toEqual({ label: 'Not installed', tone: 'error' })
+    expect(claude?.preview).toContain('Not installed')
+    const codex = first.options?.find(option => option.value === 'runtime:codex')
+    expect(codex?.badge).toEqual({ label: 'Installed', tone: 'success' })
+    expect(codex?.description).toBe('Native settings')
+    expect(codex?.preview).toContain('Installed · 1.0.0')
+    expect(first.options?.some(option => option.value === 'recheck-installations')).toBe(true)
+    expect(inspect).toHaveBeenCalledTimes(4)
+    expect(h.prompt.mock.calls[1]![0].detail).toBe('Installation status refreshed.')
   })
 })

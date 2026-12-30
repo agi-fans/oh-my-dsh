@@ -1,0 +1,168 @@
+/**
+ * Automatic Antigravity compatibility for OAR. OAR 0.67.0 probes for the old
+ * `agy_acp_server.par`, while current Antigravity ships the `agy` CLI with an
+ * `acp --process-per-session` subcommand. When the legacy server is absent and
+ * `agy` is present, omdsh generates a small per-user launcher and points
+ * `OAR_ANTIGRAVITY_BIN` at it so OAR's own probe and session launch both work.
+ * @module @agi-fans/oh-my-dsh
+ */
+
+import { accessSync, chmodSync, constants, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, extname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { omdshHome } from './config-paths.ts'
+
+export type AntigravityBridgeSetup =
+  | { readonly kind: 'already-configured'; readonly command: string }
+  | { readonly kind: 'legacy-available'; readonly command: string }
+  | { readonly kind: 'configured'; readonly launcher: string; readonly agy: string; readonly bridge: string }
+  | { readonly kind: 'agy-missing' }
+
+export interface AntigravityBridgeOptions {
+  readonly platform?: NodeJS.Platform
+  readonly home?: string
+  readonly nodePath?: string
+  readonly bridgeScript?: string
+  readonly persist?: boolean
+}
+
+function accessible(file: string, executable: boolean): boolean {
+  try {
+    if (!statSync(file).isFile()) return false
+    accessSync(file, executable ? constants.X_OK : constants.F_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Resolve one command through PATH without spawning it. */
+export function findExecutableOnPath(
+  command: string,
+  environment: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  cwd: string = process.cwd(),
+): string | undefined {
+  if (/[/\\]/u.test(command)) {
+    const file = resolve(cwd, command)
+    return accessible(file, platform !== 'win32') ? file : undefined
+  }
+  const separator = platform === 'win32' ? ';' : ':'
+  const directories = (environment.PATH ?? '')
+    .split(separator)
+    .filter(directory => directory !== '')
+  const extensions = platform === 'win32' && !/\.[^/\\]+$/u.test(command)
+    ? ['', ...(environment.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').map(extension => extension.toLowerCase())]
+    : ['']
+  for (const directory of directories) {
+    for (const extension of extensions) {
+      const candidate = resolve(cwd, directory, command + extension)
+      if (accessible(candidate, platform !== 'win32')) return candidate
+    }
+  }
+  return undefined
+}
+
+function userHome(options: AntigravityBridgeOptions, environment: NodeJS.ProcessEnv, platform: NodeJS.Platform): string {
+  if (options.home !== undefined) return options.home
+  const configured = platform === 'win32' ? environment.USERPROFILE : environment.HOME
+  return configured !== undefined && configured !== '' ? configured : homedir()
+}
+
+/** Locate the Antigravity CLI, including the per-user install folder shell profiles add to PATH. */
+export function findAntigravityCli(
+  environment: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+  options: AntigravityBridgeOptions = {},
+): string | undefined {
+  const onPath = findExecutableOnPath('agy', environment, platform)
+  if (onPath !== undefined) return onPath
+  const home = userHome(options, environment, platform)
+  const fallback = join(home, '.local', 'bin', platform === 'win32' ? 'agy.exe' : 'agy')
+  return accessible(fallback, platform !== 'win32') ? fallback : undefined
+}
+
+function legacyServerName(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par'
+}
+
+/** Where the generated launcher lives inside the omdsh state directory. */
+export function antigravityBridgeLauncherPath(
+  environment: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return join(omdshHome(environment), 'omdsh', 'runtime', platform === 'win32' ? 'oar-antigravity-bridge.cmd' : 'oar-antigravity-bridge')
+}
+
+/** The compiled/source bridge module next to this module. */
+export function antigravityBridgeScriptPath(): string {
+  const own = fileURLToPath(import.meta.url)
+  return join(dirname(own), `oar-antigravity-bridge${extname(own)}`)
+}
+
+function posixQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`
+}
+
+function cmdQuote(value: string): string {
+  return `"${value.replaceAll('%', '%%')}"`
+}
+
+/** Render the per-user launcher that passes the resolved CLI and OAR arguments to the bridge. */
+export function renderAntigravityBridgeLauncher(options: {
+  readonly platform: NodeJS.Platform
+  readonly nodePath: string
+  readonly bridgeScript: string
+  readonly agy: string
+}): string {
+  if (options.platform === 'win32') {
+    return [
+      '@echo off',
+      `@${cmdQuote(options.nodePath)} ${cmdQuote(options.bridgeScript)} --agy ${cmdQuote(options.agy)} %*`,
+      '',
+    ].join('\r\n')
+  }
+  return [
+    '#!/bin/sh',
+    '# Generated by omdsh: adapts the Antigravity CLI to the ACP command OAR probes.',
+    `exec ${posixQuote(options.nodePath)} ${posixQuote(options.bridgeScript)} --agy ${posixQuote(options.agy)} "$@"`,
+    '',
+  ].join('\n')
+}
+
+function writeLauncher(path: string, content: string, platform: NodeJS.Platform): void {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, content, { encoding: 'utf8', mode: platform === 'win32' ? 0o644 : 0o755 })
+  if (platform !== 'win32') chmodSync(path, 0o755)
+}
+
+/**
+ * Make the current `agy` CLI discoverable to OAR unless the user already chose
+ * an override or keeps the legacy `agy_acp_server` executable on PATH.
+ */
+export function configureAntigravityBridge(
+  environment: NodeJS.ProcessEnv = process.env,
+  options: AntigravityBridgeOptions = {},
+): AntigravityBridgeSetup {
+  const platform = options.platform ?? process.platform
+  const pinned = environment.OAR_ANTIGRAVITY_BIN
+  if (pinned !== undefined && pinned !== '') return { kind: 'already-configured', command: pinned }
+  const legacy = findExecutableOnPath(legacyServerName(platform), environment, platform)
+  if (legacy !== undefined) return { kind: 'legacy-available', command: legacy }
+  const agy = findAntigravityCli(environment, platform, options)
+  if (agy === undefined) return { kind: 'agy-missing' }
+  const nodePath = options.nodePath ?? process.execPath
+  const bridgeScript = options.bridgeScript ?? antigravityBridgeScriptPath()
+  const launcher = antigravityBridgeLauncherPath(environment, platform)
+  if (options.persist !== false) {
+    writeLauncher(launcher, renderAntigravityBridgeLauncher({ platform, nodePath, bridgeScript, agy }), platform)
+    environment.OAR_ANTIGRAVITY_BIN = launcher
+  }
+  return { kind: 'configured', launcher, agy, bridge: bridgeScript }
+}
+
+/** True when the configured bridge launcher belongs to this omdsh state directory. */
+export function isAntigravityBridgeCommand(command: string, environment: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): boolean {
+  return resolve(command) === resolve(antigravityBridgeLauncherPath(environment, platform))
+}

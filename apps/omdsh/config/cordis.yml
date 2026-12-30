@@ -670,6 +670,11 @@
   - id: subagent-model-selection-settings
     name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
+  # OAR runtime probes, vendor install plans, and account status for the
+  # External agents (OAR) settings hub; also bridges the Antigravity CLI.
+  - id: oar-runtimes
+    name: '@agi-fans/oh-my-dsh/oar-runtimes'
+
   # OAR external subagents use the local Codex and Claude Code CLIs rather than
   # bundling pinned runtimes. Permission flags live in launchArgs so they stay
   # fixed per provider instance; Claude must keep --permission-prompts none.

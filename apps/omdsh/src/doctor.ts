@@ -1,6 +1,7 @@
 /** Read-only launch diagnostics. Parsing never evaluates config or imports configured plugins. */
 
 import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
@@ -18,6 +19,7 @@ import {
 import { imageProtocol } from '@agi-fans/dsh-tui'
 import { prepareLaunchEnvironment } from './composition.ts'
 import { omdshHome } from './config-paths.ts'
+import { findAntigravityCli, findExecutableOnPath } from './oar-antigravity.ts'
 import {
   formatDeepSeekImageLimitDiagnostic,
   inspectDeepSeekImageLimits,
@@ -206,6 +208,7 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
     add('deepseek-image-limit', 'not-checked', dynamicImageNotices[0]!, 'Ensure dynamic !!js image limit expressions resolve to imageTargetBytes (a positive integer no greater than 33554432).')
   }
   let pluginIndex = 0
+  const oarRows: { runtime: string; config: Record<string, unknown> }[] = []
   try {
     const resolution = await createRuntimeResolution({ installAnchor: anchor, home, ...(profileReadable && existsSync(join(dir, 'package.json')) ? { profile } : {}) })
     const packages = new Map(resolution.entries.map(entry => [entry.name, entry.packageDir]))
@@ -238,10 +241,14 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
         if (root === '@deepseek-ai/dsh-lsp-stdio' && object(config.servers)) {
           for (const server of Object.values(config.servers)) if (object(server)) checkServer(server, `lsp:${pluginIndex++}`, cwd)
         }
+        if (root === '@deepseek-ai/dsh-experimental-subagent-oar' && typeof config.runtime === 'string') {
+          oarRows.push({ runtime: config.runtime, config })
+        }
       }
     }
     visit(entries)
   } catch { add('plugins', 'failed', 'The package resolution inventory could not be read.', 'Repair the installation or Profile package manifest.') }
+  checkOarRuntimes()
 
   function checkServer(config: Record<string, unknown>, id: string, defaultCwd: string): void {
     const envIsLiteral = config.env === undefined || object(config.env) && Object.values(config.env).every(literal)
@@ -251,6 +258,69 @@ export async function runDoctor(options: DoctorOptions): Promise<DoctorReport> {
       add(`${id}:executable`, executableAvailable(config.command, serverCwd, serverEnv, platform) ? 'ok' : 'failed', 'Server executable lookup; no process was started.', 'Install the configured server command and check its cwd and PATH.')
     } else add(`${id}:executable`, 'not-checked', 'Remote transport or dynamic command requires live runtime checks.')
     add(`${id}:connection`, 'not-checked', 'Server connectivity and protocol initialization were not checked.')
+  }
+
+  function checkOarRuntimes(): void {
+    const userHome = platform === 'win32' ? (environment.USERPROFILE || homedir()) : (environment.HOME || homedir())
+    const binaries: Record<string, { envVar: string; command: string; fallbacks: (userHome: string) => string[] }> = {
+      codex: { envVar: 'OAR_CODEX_BIN', command: 'codex', fallbacks: homeDir => [join(homeDir, '.local', 'bin', 'codex')] },
+      claude: { envVar: 'OAR_CLAUDE_BIN', command: 'claude', fallbacks: homeDir => [join(homeDir, '.local', 'bin', platform === 'win32' ? 'claude.exe' : 'claude')] },
+      grok: { envVar: 'OAR_GROK_BIN', command: 'grok', fallbacks: homeDir => [join(homeDir, '.grok', 'bin', platform === 'win32' ? 'grok.exe' : 'grok')] },
+      kimi: { envVar: 'OAR_KIMI_BIN', command: 'kimi', fallbacks: homeDir => [join(homeDir, '.kimi-code', 'bin', platform === 'win32' ? 'kimi.exe' : 'kimi')] },
+      opencode: { envVar: 'OAR_OPENCODE_BIN', command: 'opencode', fallbacks: homeDir => [join(homeDir, '.opencode', 'bin', platform === 'win32' ? 'opencode.exe' : 'opencode')] },
+    }
+    const seen = new Set<string>()
+    for (const row of oarRows) {
+      if (seen.has(row.runtime)) continue
+      seen.add(row.runtime)
+      const id = `oar-runtime:${row.runtime}`
+      if (row.runtime === 'pi') {
+        add(id, 'ok', 'Pi uses the bundled SDK; no executable lookup was performed.')
+        continue
+      }
+      const literalEnv = object(row.config.env)
+        ? Object.fromEntries(Object.entries(row.config.env as Record<string, unknown>).filter(([, value]) => typeof value === 'string'))
+        : {}
+      const probeEnv: NodeJS.ProcessEnv = { ...environment, ...(literalEnv as Record<string, string>) }
+      if (row.runtime === 'antigravity') {
+        const pinned = probeEnv.OAR_ANTIGRAVITY_BIN
+        if (pinned !== undefined && pinned !== '') {
+          const present = executableAvailable(pinned, cwd, probeEnv, platform)
+          add(id, present ? 'ok' : 'not-configured', present ? 'Antigravity uses OAR_ANTIGRAVITY_BIN; no process was started.' : 'OAR_ANTIGRAVITY_BIN does not name an executable.', 'Point OAR_ANTIGRAVITY_BIN at a runnable ACP server or remove it to use the agy CLI bridge.')
+          continue
+        }
+        const legacy = findExecutableOnPath(platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par', probeEnv, platform, cwd)
+        if (legacy !== undefined) {
+          add(id, 'ok', 'Legacy Antigravity ACP server found on PATH; no process was started.')
+          continue
+        }
+        const agy = findAntigravityCli(probeEnv, platform, { home: userHome })
+        if (agy !== undefined) {
+          add(id, 'ok', 'Antigravity CLI (agy) found; omdsh will bridge it to the OAR ACP probe at launch.')
+        } else {
+          add(id, 'not-configured', 'Antigravity is enabled for OAR but neither agy nor agy_acp_server.par was found.', 'Install the Antigravity CLI (agy) and sign in, or provide agy_acp_server.par / OAR_ANTIGRAVITY_BIN.')
+        }
+        continue
+      }
+      const spec = binaries[row.runtime]
+      if (spec === undefined) {
+        add(id, 'not-checked', `Unknown OAR runtime id "${row.runtime}"; no executable lookup was performed.`)
+        continue
+      }
+      const override = probeEnv[spec.envVar]
+      if (override !== undefined && override !== '') {
+        const present = executableAvailable(override, cwd, probeEnv, platform)
+        add(id, present ? 'ok' : 'not-configured', present ? `OAR runtime ${row.runtime} uses ${spec.envVar}; no process was started.` : `${spec.envVar} does not name an executable.`, `Install ${row.runtime} or fix ${spec.envVar}.`)
+        continue
+      }
+      const present = executableAvailable(spec.command, cwd, probeEnv, platform)
+        || spec.fallbacks(userHome).some(path => executableAvailable(path, cwd, probeEnv, platform))
+      if (present) {
+        add(id, 'ok', `OAR runtime ${row.runtime}: executable lookup only; no process was started.`)
+      } else {
+        add(id, 'not-configured', `OAR runtime ${row.runtime} is enabled but ${spec.command} was not found.`, `Install ${row.runtime} and sign in, then recheck in /settings → Plugins → Agents → External agents (OAR).`)
+      }
+    }
   }
 
   const credentials = entries.find(entry => entry.id === 'credentials' && entry.disabled !== true)
@@ -309,7 +379,7 @@ export function formatDoctorReport(report: DoctorReport): string {
   for (const check of report.checks) {
     if (check.id.startsWith('plugin:') && check.status === 'ok') continue
     lines.push(`[${check.status}] ${check.id}: ${check.summary}`)
-    if (check.status === 'failed' && check.remedy !== undefined) lines.push(`  Fix: ${check.remedy}`)
+    if ((check.status === 'failed' || check.status === 'not-configured') && check.remedy !== undefined) lines.push(`  Fix: ${check.remedy}`)
   }
   if (healthyPlugins > 0) lines.push(`[ok] plugins: ${healthyPlugins} plugin entry files and DSH peer requirements checked; none started.`)
   const failures = report.checks.filter(check => check.status === 'failed').length

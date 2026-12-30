@@ -336,4 +336,44 @@ describe('doctor', () => {
     expect(projectReport.checks.find((check: { id: string }) => check.id === 'home-patch')?.status).toBe('failed')
     expect(existsSync(join(home, 'profiles'))).toBe(false)
   })
+
+  it('reports OAR runtime and Antigravity CLI readiness without writing or running probes', async () => {
+    const { home, options } = fixture()
+    const userHome = mkdtempSync(join(tmpdir(), 'omdsh-doctor-user-'))
+    roots.push(userHome)
+    options.environment = { OMDSH_HOME: home, HOME: userHome, USERPROFILE: userHome, PATH: '' }
+    const profile = join(home, 'profiles', 'omdsh')
+    mkdirSync(profile, { recursive: true })
+    writeFileSync(join(profile, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [PRODUCT_BUNDLE] } } }))
+    writeFileSync(join(profile, 'cordis.patch.yml'), [
+      '- id: subagent-oar-codex',
+      '  disabled: true',
+      '- id: subagent-oar-claude',
+      '  disabled: true',
+      '- id: subagent-oar-antigravity',
+      '  disabled: false',
+      '',
+    ].join('\n'))
+    const before = snapshot(home)
+    const missing = await runDoctor(options)
+    const missingCheck = missing.checks.find(check => check.id === 'oar-runtime:antigravity')
+    expect(missingCheck?.status).toBe('not-configured')
+    expect(missingCheck?.summary).toContain('neither agy')
+    expect(missingCheck?.remedy).toContain('Antigravity CLI')
+    const output = formatDoctorReport(missing)
+    expect(output).toContain('[not-configured] oar-runtime:antigravity:')
+    expect(output).toContain('Fix: Install the Antigravity CLI')
+    expect(snapshot(home)).toEqual(before)
+
+    const cliDir = join(userHome, '.local', 'bin')
+    mkdirSync(cliDir, { recursive: true })
+    const agy = join(cliDir, process.platform === 'win32' ? 'agy.exe' : 'agy')
+    writeFileSync(agy, '#!/bin/sh\nexit 0\n')
+    chmodSync(agy, 0o755)
+    const ready = await runDoctor(options)
+    expect(ready.checks.find(check => check.id === 'oar-runtime:antigravity')).toMatchObject({
+      status: 'ok',
+      summary: expect.stringContaining('bridge'),
+    })
+  })
 })

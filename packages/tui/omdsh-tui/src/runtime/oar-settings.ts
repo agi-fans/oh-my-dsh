@@ -5,6 +5,13 @@ import type { PromptSummaryRow, TuiPrompt } from '../definition.ts'
 import type { PluginSettingsEntry } from '../views/settings-list.ts'
 import { askPrompt, choosePrompt, confirmPrompt } from '../prompt-intents.ts'
 import { resolveUiLanguage, uiText } from '../locale/index.ts'
+import {
+  OAR_RUNTIME_SERVICE,
+  type OarRuntimeInspection,
+  type OarRuntimeInstallOutcome,
+  type OarRuntimeInstallPlan,
+  type OarRuntimeService,
+} from './oar-runtime.ts'
 
 export interface OarRuntimeSpec {
   readonly id: string
@@ -21,7 +28,7 @@ export interface OarRuntimeSpec {
 export const OAR_RUNTIMES: readonly OarRuntimeSpec[] = [
   { id: 'codex', entryId: 'subagent-oar-codex', providerName: 'oar-codex', runtime: 'codex', label: 'Codex (OAR)', display: 'Codex', binary: 'codex', supportsLaunchArgs: true },
   { id: 'claude', entryId: 'subagent-oar-claude', providerName: 'oar-claude', runtime: 'claude', label: 'Claude Code (OAR)', display: 'Claude Code', binary: 'claude', supportsLaunchArgs: true },
-  { id: 'antigravity', entryId: 'subagent-oar-antigravity', providerName: 'oar-antigravity', runtime: 'antigravity', label: 'Antigravity (OAR)', display: 'Antigravity', binary: process.platform === 'win32' ? 'agy_acp_server.exe' : 'agy_acp_server.par', supportsLaunchArgs: true },
+  { id: 'antigravity', entryId: 'subagent-oar-antigravity', providerName: 'oar-antigravity', runtime: 'antigravity', label: 'Antigravity (OAR)', display: 'Antigravity', binary: 'agy', supportsLaunchArgs: true },
   { id: 'grok', entryId: 'subagent-oar-grok', providerName: 'oar-grok', runtime: 'grok', label: 'Grok (OAR)', display: 'Grok', binary: 'grok', supportsLaunchArgs: true },
   { id: 'kimi', entryId: 'subagent-oar-kimi', providerName: 'oar-kimi', runtime: 'kimi', label: 'Kimi Code (OAR)', display: 'Kimi Code', binary: 'kimi', supportsLaunchArgs: true },
   { id: 'opencode', entryId: 'subagent-oar-opencode', providerName: 'oar-opencode', runtime: 'opencode', label: 'OpenCode (OAR)', display: 'OpenCode', binary: 'opencode', supportsLaunchArgs: true },
@@ -49,6 +56,9 @@ const launchArgs = (value: unknown): string[] =>
 
 const editorOf = (ctx: Context): OarConfigEditor | undefined =>
   ctx.get('configEditor') as OarConfigEditor | undefined
+
+const runtimeServiceOf = (ctx: Context): OarRuntimeService | undefined =>
+  ctx.get(OAR_RUNTIME_SERVICE) as OarRuntimeService | undefined
 
 const entryById = (editor: OarConfigEditor, id: string): OarConfigEntry | undefined =>
   editor.entries().find(entry => entry.options.id === id)
@@ -168,9 +178,79 @@ function permissionsSummary(spec: OarRuntimeSpec, args: readonly string[], t: (s
 
 function runtimeDescription(spec: OarRuntimeSpec, t: (source: string, values?: Record<string, string | number>) => string): string {
   if (spec.bundled === true) return t('Delegate one-shot tasks to the bundled {runtime} SDK through OAR. Runs in-process, auto-trusts the workspace, and has no DSH sandbox or approval prompt.', { runtime: spec.runtime })
-  if (spec.runtime === 'antigravity') return t('Delegate one-shot tasks to the local Antigravity ACP server through OAR. OAR enables YOLO mode and auto-approves permission requests; requires {binary} or OAR_ANTIGRAVITY_BIN.', { binary: spec.binary })
+  if (spec.runtime === 'antigravity') return t('Delegate one-shot tasks to the local Antigravity ACP server through OAR. OAR enables YOLO mode and auto-approves permission requests; omdsh detects the installed {binary} CLI automatically, while agy_acp_server.par and OAR_ANTIGRAVITY_BIN remain supported.', { binary: spec.binary })
   if (spec.runtime === 'claude' || spec.runtime === 'codex') return t('Delegate one-shot tasks to the local {binary} CLI through OAR. Uses native login, tools, and settings; requires {binary} on PATH.', { binary: spec.binary })
   return t('Delegate one-shot tasks to the local {binary} CLI through OAR. OAR enables YOLO / auto-approve mode; requires {binary} on PATH.', { binary: spec.binary })
+}
+
+type TextFn = (source: string, values?: Record<string, string | number>) => string
+
+async function inspectRuntime(service: OarRuntimeService, id: string): Promise<OarRuntimeInspection | undefined> {
+  try { return await service.inspect(id) } catch { return undefined }
+}
+
+async function inspectRuntimes(service: OarRuntimeService, specs: readonly OarRuntimeSpec[], cache: Map<string, OarRuntimeInspection>, force = false): Promise<void> {
+  const targets = specs.filter(spec => force || !cache.has(spec.id))
+  await Promise.all(targets.map(async spec => {
+    const inspection = await inspectRuntime(service, spec.id)
+    if (inspection !== undefined) cache.set(spec.id, inspection)
+  }))
+}
+
+function installationRow(spec: OarRuntimeSpec, inspection: OarRuntimeInspection, t: TextFn): PromptSummaryRow {
+  const installation = inspection.installation
+  if (installation.kind === 'available') {
+    if (installation.via === 'bundled') return { label: t('Installation'), value: t('Bundled SDK'), tone: 'muted' }
+    const label = installation.version ?? (installation.command.split(/[\\/]/u).pop() || spec.binary)
+    return { label: t('Installation'), value: installation.version === undefined ? t('Installed · {binary}', { binary: label }) : t('Installed · {version}', { version: installation.version }), tone: 'success' }
+  }
+  if (installation.kind === 'not_found') return { label: t('Installation'), value: t('Not installed'), tone: 'error' }
+  return { label: t('Installation'), value: t('Unavailable · {reason}', { reason: installation.reason }), tone: 'error' }
+}
+
+function authRow(inspection: OarRuntimeInspection, t: TextFn): PromptSummaryRow | undefined {
+  const auth = inspection.auth
+  if (auth === undefined || auth.kind === 'unknown') return undefined
+  if (auth.kind === 'logged_out') return { label: t('Sign-in'), value: t('Sign in required'), tone: 'warning' }
+  const account = auth.account ?? auth.method
+  return { label: t('Sign-in'), value: account === undefined ? t('Signed in') : t('Signed in · {account}', { account }), tone: 'success' }
+}
+
+function runtimeGuidance(spec: OarRuntimeSpec, inspection: OarRuntimeInspection | undefined, t: TextFn): string {
+  if (inspection === undefined) return ''
+  const installation = inspection.installation
+  if (installation.kind === 'unsupported') return t('Could not probe {name}: {reason}', { name: spec.display, reason: installation.reason })
+  if (installation.kind === 'not_found') {
+    if (spec.runtime === 'antigravity') return t('Install the Antigravity CLI (agy) and sign in. omdsh uses agy automatically; agy_acp_server.par or OAR_ANTIGRAVITY_BIN also work.')
+    return t('Install {binary} and sign in. Choose Install runtime to review and run the vendor installer, or install it yourself and choose Recheck.', { binary: spec.binary })
+  }
+  if (inspection.auth?.kind === 'logged_out') return t('Sign in with the native {name} login before delegating.', { name: spec.display })
+  return ''
+}
+
+function formatUnsupportedPlan(plan: Extract<OarRuntimeInstallPlan, { kind: 'unsupported' }>, t: TextFn): string {
+  const parts = [plan.detail ?? t('The vendor installer is not available here ({reason}).', { reason: plan.reason })]
+  if (plan.steps !== undefined && plan.steps.length > 0) parts.push('', ...plan.steps)
+  if (plan.source !== undefined && plan.source !== '') parts.push('', plan.source)
+  return parts.join('\n')
+}
+
+function tailOutput(text: string, limit = 1_500): string {
+  const trimmed = text.trim()
+  return trimmed.length <= limit ? trimmed : `…${trimmed.slice(-limit)}`
+}
+
+function installOutcomeMessage(spec: OarRuntimeSpec, outcome: OarRuntimeInstallOutcome, t: TextFn): string {
+  if (outcome.kind === 'installed') {
+    return outcome.version === undefined ? t('{name} installed.', { name: spec.display }) : t('{name} installed · {version}.', { name: spec.display, version: outcome.version })
+  }
+  if (outcome.kind === 'already_installed') {
+    return outcome.version === undefined ? t('{name} is already installed.', { name: spec.display }) : t('{name} is already installed · {version}.', { name: spec.display, version: outcome.version })
+  }
+  if (outcome.kind === 'unsupported') return formatUnsupportedPlan(outcome, t)
+  const code = outcome.exitCode === null ? '?' : String(outcome.exitCode)
+  const output = tailOutput(outcome.output)
+  return `${t('Install failed (exit code {code}).', { code })}${output === '' ? '' : `\n\n${output}`}`
 }
 
 export function oarSettingsEntries(ctx: Context): PluginSettingsEntry[] {
@@ -209,8 +289,10 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
   const owned = AbortSignal.any([signal, lifetime.signal])
   const prompt = (request: TuiPrompt): Promise<string | null> =>
     ctx.tui.prompt({ ...request, signal: owned, notify: false, onSuperseded: () => lifetime.abort() })
+  const service = runtimeServiceOf(ctx)
   let outcome = ''
   let selected: string | undefined
+  let inspection: OarRuntimeInspection | undefined
   try {
     while (!owned.aborted) {
       const entry = entryOf(editor, spec)
@@ -218,6 +300,7 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
       const active = entry.fiber !== undefined
       const writable = (ctx.get('settings') as { writable?: boolean } | undefined)?.writable !== false
       const editable = active && writable
+      if (active && service !== undefined && inspection === undefined) inspection = await inspectRuntime(service, spec.id)
       const config = object(entry.options.config)
       const model = stringValue(config.model)
       const effort = stringValue(config.effort)
@@ -225,17 +308,38 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
       const args = launchArgs(config.launchArgs)
       const env = object(config.env)
       const permission = permissionsSummary(spec, args, t)
+      const auth = active && inspection !== undefined ? authRow(inspection, t) : undefined
       const summary: PromptSummaryRow[] = [
         { label: t('Status'), value: active ? (writable ? t('Enabled') : t('Read only')) : t('Disabled'), tone: active ? (writable ? 'success' : 'muted') : 'muted' },
+        ...(active && inspection !== undefined ? [installationRow(spec, inspection, t)] : []),
+        ...(auth === undefined ? [] : [auth]),
+        { label: t('Permissions'), value: permission.value, tone: permission.tone },
         { label: t('Runtime'), value: spec.bundled === true ? `${spec.runtime} · ${t('bundled SDK')}` : `${spec.runtime} · ${spec.binary}`, tone: 'muted' },
         { label: t('Model'), value: model ?? t('Native settings'), tone: model === undefined ? 'muted' : 'default' },
         { label: t('Reasoning effort'), value: effort ?? t('Native settings'), tone: effort === undefined ? 'muted' : 'default' },
         { label: t('Timeout'), value: timeout === undefined ? t('Parent cancellation only') : `${timeout} ms`, tone: timeout === undefined ? 'muted' : 'default' },
-        { label: t('Permissions'), value: permission.value, tone: permission.tone },
       ]
       const stateNotice = !writable ? t('This profile is read-only.')
         : !active ? t('Disabled in this profile.') : ''
+      const guidance = active ? runtimeGuidance(spec, inspection, t) : ''
+      const defaultDetail = t('Uses the selected OAR runtime with its native login and settings. Changes write to the profile patch and reload the provider.')
+      const installationOptions: NonNullable<TuiPrompt['options']>[number][] = []
+      if (active && service !== undefined) {
+        if (inspection?.installation.kind === 'not_found' && spec.bundled !== true && spec.runtime !== 'antigravity') {
+          installationOptions.push({
+            label: t('Install runtime'), value: 'install', group: t('Installation'),
+            badge: { label: t('Not installed'), tone: 'error' },
+            preview: t('Review the vendor installer command and install {name} without leaving omdsh.', { name: spec.display }),
+            disabled: !editable,
+          })
+        }
+        installationOptions.push({
+          label: t('Recheck'), value: 'recheck', group: t('Installation'), tone: 'muted',
+          preview: t('Probe the runtime again after installing, signing in, or changing PATH.'),
+        })
+      }
       const options: NonNullable<TuiPrompt['options']>[number][] = active ? [
+        ...installationOptions,
         { label: t('Model'), value: 'model', group: t('Configuration'), badge: { label: model ?? t('Native settings'), tone: 'muted' }, preview: t('Native model id fixed for every delegation. Leave empty to inherit your local CLI model.'), disabled: !editable },
         { label: t('Reasoning effort'), value: 'effort', group: t('Configuration'), badge: { label: effort ?? t('Native settings'), tone: 'muted' }, preview: t('Native reasoning effort where supported. Leave empty to inherit.'), disabled: !editable },
         { label: t('Timeout'), value: 'timeout', group: t('Configuration'), badge: { label: timeout === undefined ? t('Parent cancellation only') : `${timeout} ms`, tone: 'muted' }, preview: t('Optional turn deadline in milliseconds after startup. Leave empty to rely on parent cancellation.'), disabled: !editable },
@@ -248,7 +352,7 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
         question: t('Configure {name}', { name: spec.display }),
         summary,
         detail: outcome !== '' ? outcome : stateNotice !== '' ? stateNotice
-          : t('Uses the selected OAR runtime with its native login and settings. Changes write to the profile patch and reload the provider.'),
+          : guidance !== '' ? `${guidance}\n\n${defaultDetail}` : defaultDetail,
         options,
         ...(selected === undefined ? {} : { initialValue: selected }),
         dismissLabel: t('Back'),
@@ -257,6 +361,11 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
       if (choice === null || choice === 'back' || owned.aborted) return
       selected = choice
       outcome = ''
+      if (choice === 'recheck') {
+        inspection = service === undefined ? undefined : await inspectRuntime(service, spec.id)
+        outcome = t('Runtime status checked.')
+        continue
+      }
       if (!editable) continue
       const save = async (change: (next: Record<string, unknown>, inherited: Record<string, unknown>) => void): Promise<boolean> => {
         const current = entryOf(editor, spec)
@@ -275,6 +384,68 @@ export async function openOarSettings(ctx: Context, id: OarRuntimeSpec['id'], si
       }
       const ask = async (question: string, detail: string, initialInput: string): Promise<string | null> =>
         prompt(askPrompt({ title: spec.label, question, detail, initialInput, signal: owned }))
+      if (choice === 'install' && service !== undefined) {
+        const installLines = inspection?.installLines
+        let line: string | undefined
+        if (installLines !== undefined && installLines.length > 0) {
+          const picked = await prompt(choosePrompt({
+            title: spec.label,
+            question: t('Choose a release line for {name}', { name: spec.display }),
+            options: installLines.map(item => ({ label: item.line, value: item.line, description: item.description })),
+            dismissLabel: t('Cancel'),
+            signal: owned,
+          }))
+          if (picked === null || owned.aborted) continue
+          line = picked
+        }
+        const plan = await service.plan(spec.id, line === undefined ? {} : { line })
+        if (plan.kind === 'unsupported') { outcome = formatUnsupportedPlan(plan, t); continue }
+        const confirmed = await confirmPrompt(prompt, {
+          title: spec.label,
+          question: t('Install {name}?', { name: spec.display }),
+          detail: [
+            t('The vendor installer downloads from the network and changes this machine outside DSH approval prompts.'),
+            '',
+            ...plan.steps.map(step => `  ${step}`),
+            '',
+            plan.source,
+          ].join('\n'),
+          acceptLabel: t('Install'),
+          cancelLabel: t('Cancel'),
+          signal: owned,
+        })
+        if (!confirmed || owned.aborted) continue
+        const progressAbort = new AbortController()
+        const progressDetail = [
+          t('Running the vendor installer…'),
+          '',
+          ...plan.steps.map(step => `  ${step}`),
+          '',
+          t('Esc or Ctrl+C hides this panel; the installer keeps running.'),
+        ].join('\n')
+        const progress = prompt({
+          localize: ['title'],
+          title: t('Install {name}', { name: spec.display }),
+          question: spec.display,
+          presentation: 'progress',
+          detail: progressDetail,
+          refreshDocument: () => progressDetail,
+          notify: false,
+          allowCustom: false,
+          signal: AbortSignal.any([owned, progressAbort.signal]),
+        }).catch(() => null)
+        let result: OarRuntimeInstallOutcome = { kind: 'failed', exitCode: null, output: '' }
+        try {
+          result = await service.install(spec.id, { ...(line === undefined ? {} : { line }), timeoutMs: 600_000 })
+        } finally {
+          progressAbort.abort()
+          await progress
+        }
+        outcome = installOutcomeMessage(spec, result, t)
+        inspection = await inspectRuntime(service, spec.id)
+        selected = undefined
+        continue
+      }
       if (choice === 'model') {
         const raw = await ask(t('Model'), t('Leave empty to inherit your local CLI model.'), model ?? '')
         if (raw === null) continue
@@ -356,6 +527,8 @@ export async function openOarGroupSettings(ctx: Context, signal: AbortSignal): P
   const owned = AbortSignal.any([signal, lifetime.signal])
   const prompt = (request: TuiPrompt): Promise<string | null> =>
     ctx.tui.prompt({ ...request, signal: owned, notify: false, onSuperseded: () => lifetime.abort() })
+  const service = runtimeServiceOf(ctx)
+  const inspections = new Map<string, OarRuntimeInspection>()
   let outcome = ''
   let selected: string | undefined
   const additionalConfirmation = (alsoCore: boolean): Promise<boolean> => confirmPrompt(prompt, {
@@ -379,12 +552,19 @@ export async function openOarGroupSettings(ctx: Context, signal: AbortSignal): P
       const activeSpecs = available.filter(spec => entryOf(editor, spec)?.fiber !== undefined)
       const coreActive = coreOn ? coreSpecs.filter(spec => entryOf(editor, spec)?.fiber !== undefined) : []
       const extraActive = experimentalOn ? extraSpecs.filter(spec => entryOf(editor, spec)?.fiber !== undefined) : []
+      if (service !== undefined && activeSpecs.length > 0) await inspectRuntimes(service, activeSpecs, inspections)
+      const readyCount = activeSpecs.filter(spec => inspections.get(spec.id)?.installation.kind === 'available').length
       const summary: PromptSummaryRow[] = [
         {
           label: t('Status'),
           value: coreOn ? t('Enabled · {active}/{total} active', { active: activeSpecs.length, total: available.length }) : t('Disabled'),
           tone: coreOn ? 'success' : 'muted',
         },
+        ...(service !== undefined && activeSpecs.length > 0 ? [{
+          label: t('Installation'),
+          value: t('{ready} of {total} installed', { ready: readyCount, total: activeSpecs.length }),
+          tone: (readyCount === activeSpecs.length ? 'success' : 'warning') as NonNullable<PromptSummaryRow['tone']>,
+        }] : []),
         { label: t('Default agents'), value: coreOn ? coreActive.map(spec => spec.display).join(', ') || t('Enabled') : t('Disabled'), tone: coreOn ? 'default' : 'muted' },
         { label: t('Additional agents'), value: experimentalOn ? extraActive.map(spec => spec.display).join(', ') || t('Enabled') : t('Off'), tone: experimentalOn ? 'warning' : 'muted' },
       ]
@@ -392,12 +572,32 @@ export async function openOarGroupSettings(ctx: Context, signal: AbortSignal): P
       const runtimeOption = (spec: OarRuntimeSpec, extra: boolean) => {
         const config = object(entryOf(editor, spec)?.options.config)
         const model = stringValue(config.model)
+        const inspection = inspections.get(spec.id)
+        const installation = inspection?.installation
+        const installed = installation?.kind === 'available'
+        const statusText = installation === undefined
+          ? t('Unknown')
+          : installed
+            ? installation.via === 'bundled'
+              ? t('Installed')
+              : installation.version === undefined
+                ? t('Installed')
+                : `${t('Installed')} · ${installation.version}`
+            : installation.kind === 'not_found' ? t('Not installed') : t('Unavailable')
+        const installationBadge = installation === undefined
+          ? { label: t('Unknown'), tone: 'muted' as const }
+          : installed
+            ? { label: t('Installed'), tone: 'success' as const }
+            : { label: installation.kind === 'not_found' ? t('Not installed') : t('Unavailable'), tone: 'error' as const }
         return {
           label: spec.display,
           value: `runtime:${spec.id}`,
           group: t(extra ? 'Additional agents' : 'Default agents'),
-          badge: { label: model ?? t('Native settings'), tone: extra ? 'warning' as const : 'muted' as const },
-          preview: runtimeDescription(spec, t),
+          ...(service === undefined ? {} : { description: model ?? t('Native settings') }),
+          badge: service === undefined
+            ? { label: model ?? t('Native settings'), tone: extra ? 'warning' as const : 'muted' as const }
+            : installationBadge,
+          preview: service === undefined ? runtimeDescription(spec, t) : `${statusText} · ${runtimeDescription(spec, t)}`,
           submitLabel: t('Configure'),
         }
       }
@@ -459,6 +659,13 @@ export async function openOarGroupSettings(ctx: Context, signal: AbortSignal): P
           })
         }
       }
+      if (service !== undefined && activeSpecs.length > 0) {
+        options.push({
+          label: t('Recheck installations'), value: 'recheck-installations', group: t('Manage'), tone: 'muted',
+          preview: t('Probe enabled runtimes again after installing or signing in.'),
+          submitLabel: t('Recheck'),
+        })
+      }
       options.push({ label: t('Back'), value: 'back', tone: 'muted' })
       const choice = await prompt(choosePrompt({
         title: t('External agents (OAR)'),
@@ -478,6 +685,11 @@ export async function openOarGroupSettings(ctx: Context, signal: AbortSignal): P
       outcome = ''
       if (choice.startsWith('runtime:')) {
         await openOarSettings(ctx, choice.slice('runtime:'.length), owned)
+        continue
+      }
+      if (choice === 'recheck-installations') {
+        if (service !== undefined) await inspectRuntimes(service, activeSpecs, inspections, true)
+        outcome = t('Installation status refreshed.')
         continue
       }
       if (!switchable) { outcome = t('Feature toggles are not available in this profile.'); continue }

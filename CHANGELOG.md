@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Mark installed and not-installed OAR runtimes with status badges in **External agents (OAR)**, show installation and sign-in status on each runtime page, offer **Install runtime** to review and run OAR's vendor installer plan with progress, and add **Recheck** after manual installs or sign-in; `omdsh doctor` now reports enabled OAR runtime executable and Antigravity CLI bridge availability without starting processes.
+
+### Fixed
+
+- Bridge the installed Antigravity CLI (`agy acp --process-per-session`) to OAR's legacy `agy_acp_server.par` probe through a generated per-user launcher when no explicit `OAR_ANTIGRAVITY_BIN` or legacy server is present, so Antigravity delegations work without a manual wrapper while existing overrides still take precedence.
+
 ## [0.35.2] - 2026-12-29
 
 ### Changed

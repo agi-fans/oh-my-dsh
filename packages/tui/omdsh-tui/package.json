@@ -178,6 +178,10 @@
     "./timeline-runtime": {
       "types": "./lib/runtime/timeline-runtime.d.ts",
       "default": "./lib/runtime/timeline-runtime.js"
+    },
+    "./oar-runtime": {
+      "types": "./lib/runtime/oar-runtime.d.ts",
+      "default": "./lib/runtime/oar-runtime.js"
     }
   },
   "files": [
