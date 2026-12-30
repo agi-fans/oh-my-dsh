@@ -17,9 +17,11 @@ export const tutorialEntries: NavEntry[] = [
 ]
 
 export const referenceEntries: NavEntry[] = [
+  { slug: 'features', en: 'Feature overview', zh: '功能全览' },
   { slug: 'commands', en: 'Commands', zh: '命令参考' },
   { slug: 'keyboard', en: 'Keyboard and mouse', zh: '快捷键与鼠标' },
   { slug: 'sessions', en: 'Sessions and recovery', zh: '会话与恢复' },
+  { slug: 'context', en: 'Context and safeguards', zh: '上下文与提示保护' },
   { slug: 'subagents', en: 'Subagents and Agent Teams', zh: '子智能体与团队协作' },
   { slug: 'observability', en: 'Status and diagnostics', zh: '状态与诊断' },
   { slug: 'settings', en: 'Settings', zh: '设置' },

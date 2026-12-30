@@ -11,13 +11,13 @@ Every omdsh conversation is stored as a durable local log so you can resume work
 | Action | What it does | When to use it |
 |---|---|---|
 | `/resume` / `omdsh --resume <id>` | Reopens a saved session (with full-text search) | Pick up earlier work |
-| `/continue` / `Alt+R` (empty input) | Resumes a transiently failed generation without re-sending your prompt | Network drop, rate limit, or transient provider error |
-| `/retry` | Re-sends your last human prompt with original text, images, and files | Try a fresh answer after changing models or reasoning effort |
-| `/compact [focus]` | Summarizes earlier turns inside the same session | Context occupancy (`Ctx`) is getting high |
-| `/new` | Starts a fresh, empty session | Switch to an unrelated task (lets you pick a new Agent preset first) |
-| `/clear` | Resets conversation context below a labeled divider | Start fresh while keeping earlier terminal scrollback visible |
+| `/continue` / `Alt+R` (empty composer) | Resumes an eligible transiently failed generation without re-sending your prompt | Only the transient failure codes below, after automatic retries are exhausted |
+| `/retry` | Re-sends your last human prompt with original text, images, and files | Try a fresh answer after changing models or reasoning effort, or after a non-transient ending |
+| `/compact` | Summarizes earlier turns inside the same session (no arguments) | Context occupancy (`Ctx`) is getting high while you stay in the same session |
+| `/new` | Starts a fresh, empty session and model context | Switch to an unrelated task (lets you pick a new Agent preset first) |
+| `/clear` | Clears only the visible transcript below a labeled divider; model context, queues, Todos, and native scrollback stay intact | Reduce on-screen clutter without resetting the conversation |
 
-> **Native scrollback is never wiped:** `/clear`, switching sessions, `/resume`, and branching all append the new view below a labeled divider while keeping your earlier terminal history intact. Normal startup, preset switches, tool-catalog refreshes, and inspecting subagents add no divider; `/new` adds one only when the previous conversation had real content.
+> **Native scrollback is never wiped:** `/clear`, switching sessions, `/resume`, and branching all append the new view below a labeled divider while keeping your earlier terminal history intact. Normal startup, preset switches, tool-catalog refreshes, and inspecting subagents add no divider; `/new` adds one only when the previous live transcript had real content. `/clear` is presentation-only: it does not clear the model's context, active queues, Todos, or status. Use `/compact` to compress context in place or `/new` for a separate empty context.
 
 ## 1. Session Library (`/resume`)
 
@@ -51,34 +51,36 @@ Switching branches changes conversation history only. To also roll back files ed
 3. **Safety guarantees and limits:**
 - Every file is checked against its turn-end state—**files modified later by you or another process are flagged as conflicts and left untouched**; displaced files are kept as `.omdsh-recovery-<id>.backup` backups.
 - Restoration preserves messages, the current branch, and the Git index, and reminds the model on the next step to re-read restored files.
-- Blocked under `Read only` access. Changing directories mid-turn, files over 128 MiB, snapshots over 1 GiB, or workspaces over 10,000 entries skip checkpointing rather than creating partial snapshots.
+- Blocked under `Read only` access; under the confined modes the captured directory must also remain inside the current Access workspace boundary. Changing directories mid-turn, files over 128 MiB, snapshots over 1 GiB, or workspaces over 10,000 entries skip checkpointing rather than creating partial snapshots.
 - Stored locally in `omdsh/file-recovery/` (excluded from `/export archive`) and never pruned automatically; delete the folder anytime to reclaim space.
 
 ## 4. Resuming after model failures (`/continue` and `/retry`)
 
-- After built-in retries exhaust on transient errors (rate limits, server errors, timeouts, dropped streams, empty responses), `/continue` (or `Alt+R` with an empty input box) continues generation without duplicating your prompt.
-- Normal completion, manual interrupts, auth/config errors, and tool errors are not transient failures—use `/retry` when you want a fresh attempt.
-- Both require an idle main session with no pending queue items or open approval prompts.
+- After built-in retries exhaust on transient errors, `/continue` (or `Alt+R` with an empty composer) continues generation without duplicating your prompt. The eligible failure codes are **`RATE_LIMIT`, `SERVER`, `TIMEOUT`, `TRANSPORT`, `EMPTY_RESPONSE`, and `STREAM_CLOSED`**, and the latest request step must have failed after admitted human work.
+- Normal completion, **manual interrupts**, auth/config errors, and tool errors are not transient failures—use `/retry` when you want a fresh attempt.
+- Both require an idle main session (not a subagent view) with no pending queue items or local pending inputs and no open approval prompts or questions.
 
 ## 5. Pending messages while busy (queueing, steering, and recovery)
 
 | Mode | Shortcut | When it delivers | Best for |
 |---|---|---|---|
-| **Queue (next turn)** | `Alt+Enter` (`Ctrl+Q` on Windows/WSL), or `Enter` by default | Starts as the next turn after the active turn finishes | Lining up follow-up work while the current turn is on track |
+| **Queue (next turn)** | `Alt+Enter` (`Ctrl+Q` on Windows/WSL, with `Alt+Enter` also bound), or `Enter` by default | Starts as the next turn after the active turn finishes | Lining up follow-up work while the current turn is on track |
 | **Steer (next step)** | `Alt+S` | Injected before the next model step **without aborting active tools** | Course-correcting or adding a constraint mid-turn |
 
 Change what `Enter` does while busy under `Settings → Terminal → Input → Busy send behavior`; `Cmd+Enter` / `Ctrl+Enter` always runs the opposite action. Both modes preserve text, images, and file attachments.
 
-### Managing the queue (`Alt+↑` and `/queue`)
+### Managing the queue (`Alt+↑`, `/queue`, and `/queue resume`)
 
-- **`Alt+↑`** (empty input box) recalls the latest queued item for editing (preserving any displaced draft if you cancel).
-- **`/queue`** (or **`Alt+Q`**) opens the live queue list grouped by `Steer · next step`, `Queue · next turn`, and `Sending · not yet accepted`:
+- **`Alt+↑`** (empty composer) recalls the latest locally queued item for editing (preserving any displaced draft if you cancel).
+- **`/queue`** (or **`Alt+Q`**) opens the live queue list grouped by `Steer · next step`, `Queue · next turn`, `Sending · not yet accepted`, and `Recovered · review before sending`:
 - `Enter` edits text while keeping attachments; `Alt+S` promotes an accepted queued item to steering while a turn runs; `Alt+D` removes an item; `Alt+↑`/`Alt+↓` reorders within the group; `Esc` closes without losing drafts.
-- **Interrupts & restarts:** Interrupting a turn (`Esc` or `Ctrl+C`) keeps accepted queued items in `/queue`. After a normal exit or session switch, pending items do **not** auto-send on restart—local unaccepted entries appear in `/queue` as **`Recovered · confirm to send`**; press `Alt+R` to send or pull them back into the input box to edit first.
+- On a **recovered** entry, `Alt+R` sends it after the confirmation check; `Enter` edits it first. Recovered entries never send automatically.
+- **Paused after an interrupt:** Pressing `Esc` or `Ctrl+C` interrupts the active turn but keeps accepted queued items in the Harness inbox. When they remain paused, run **`/queue resume`** or press **`Alt+Enter` inside the queue** to wake them; this needs an idle session with queued messages.
+- **Switching sessions vs. normal exit:** Switching sessions saves accepted user inbox messages (both next-step and next-turn) into that session's local recovery store as recovered entries before the previous handle is released, so they appear in `/queue` after the Harness clears its live inbox and can be reviewed and sent explicitly. A **normal exit does not save accepted inbox messages**: Harness disposal cancels them, so they do not reappear in `/queue` after restart; only unsent composer drafts and local pending inputs that were never accepted or remain unconfirmed stay as recovered entries. No path auto-sends recovered input.
 
 ## 6. Unsent drafts and legacy session logs
 
-- **Automatic drafts:** Unsent input, cursor position, collapsed paste originals, and attachments save automatically per session (including per subagent) on pause, session switch, or exit, and clear when sent or explicitly cleared. Drafts are excluded from exports.
+- **Automatic drafts:** Unsent input, cursor position, collapsed paste originals, and attachments save automatically per session (including per subagent) on pause, session switch, or exit, and clear when sent or explicitly cleared. Drafts are excluded from exports. Local pending-input recovery is stored alongside them under `omdsh/drafts/pending/`.
 - **Legacy migrations:** Older logs show `migration required` in `/resume`; confirming writes a versioned successor file while leaving the original untouched. Sessions created in v0.5.0–v0.11.0 may contain an early private event that omdsh still opens; v0.12.0+ sessions are fully readable by standard DSH persistence readers.
 
 ## 7. Portable archives (`/export archive`)
@@ -97,7 +99,8 @@ All local data lives under `$OMDSH_HOME` (falling back to `$DSH_HOME`, then `~/.
 | `cache/session-search.sqlite` | Derived full-text trigram search index (supports substring and CJK search; rebuilt automatically if deleted). |
 | `storages/` | Persistent key-value data, workspace registry, and scheduled reminders. |
 | `profiles/omdsh/` | User plugin profile and persisted settings patch (`cordis.patch.yml`). |
-| `omdsh/drafts/` | Unsent drafts and draft image bytes per session. |
+| `.credentials.yaml` | Versioned plaintext YAML credential document (`refs:` and `records:`), not encrypted; on POSIX it must be owner-only (`0600`) and files readable by other users are refused. Processes running as your OS user—including the agent's tool processes—can read it. |
+| `omdsh/drafts/` | Unsent drafts and draft image bytes per session, plus `pending/` local pending-input recovery entries. |
 | `omdsh/history.jsonl` | Prompt history used by `Ctrl+R`. |
 | `omdsh/keybindings.json` | Custom application keybinding overrides. |
 | `omdsh/model-favorites.json` | Favorite model cycle list (`/model favorite`). |

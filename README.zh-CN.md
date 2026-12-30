@@ -14,7 +14,7 @@ oh-my-dsh 是基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-h
 
 https://github.com/user-attachments/assets/bedf83db-df50-43e4-a786-61ad42cf5a7d
 
-这段 72 秒的完整展示（基于 v0.29.2 真实终端采集）覆盖了 omdsh 对 DeepSeek Harness 四大 Agent 预设（`Standard`、`PTC`、`Minimal`、`Creator`）、`/model` 模型切换、完整六分组 `/settings`（含 Catppuccin 深浅配色实时生效）、`/plugins` 扩展包与 `/mcp` 实时服务，以及日常终端体验（`!shell`、`@` 引用、`/btw`、`/diff`、`#L` 源码预览）和自主协作与恢复能力（`/permission` Auto review、`/team`、`/trajectory`、会话树分支与 `Alt+R` 文件快照恢复）。
+这段 72 秒的完整展示（基于 v0.29.2 真实终端采集）覆盖了 omdsh 对 DeepSeek Harness 四大 Agent 预设（`Standard`、`PTC`、`Minimal`、`Creator`）、`/model` 模型切换、四标签页 `/settings`（含 Catppuccin 深浅配色实时生效）、`/plugins` 扩展包与 `/mcp` 实时服务，以及日常终端体验（`!shell`、`@` 引用、`/btw`、`/diff`、`#L` 源码预览）和自主协作与恢复能力（`/permission` Auto review、`/team`、`/trajectory`、会话树分支与 `Alt+R` 文件快照恢复）。
 
 ## 快速开始
 
@@ -42,6 +42,7 @@ omdsh
 
 | 你想做什么 | 推荐入口 |
 |---|---|
+| 系统理解全部功能与上下文机制 | [功能全览](https://omdsh.agi.fans/zh/docs/features/)、[上下文与提示保护](https://omdsh.agi.fans/zh/docs/context/) |
 | 第一次安装、登录并完成一次代码改动 | [快速上手](https://omdsh.agi.fans/zh/docs/tutorials/first-task/)、[调好终端与模型偏好](https://omdsh.agi.fans/zh/docs/tutorials/environment/) |
 | 提升日常编程效率 | [精准上下文与快捷操作](https://omdsh.agi.fans/zh/docs/tutorials/precise-context/)、[掌控长任务](https://omdsh.agi.fans/zh/docs/tutorials/guide-a-turn/)、[多智能体与 Agent Teams](https://omdsh.agi.fans/zh/docs/tutorials/multi-agent/)、[管理长会话与恢复](https://omdsh.agi.fans/zh/docs/tutorials/long-session/) |
 | 给项目加 Skills、MCP、LSP 或插件 | [Skills 与 MCP 教程](https://omdsh.agi.fans/zh/docs/tutorials/skills-and-mcp/)、[安装插件与内置集成](https://omdsh.agi.fans/zh/docs/tutorials/install-plugin/)、[语言服务器](https://omdsh.agi.fans/zh/docs/language-servers/) |

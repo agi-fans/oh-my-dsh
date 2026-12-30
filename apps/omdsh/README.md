@@ -16,7 +16,7 @@ oh-my-dsh is a terminal coding agent built on [DeepSeek Harness](https://github.
 
 [![Watch the 72-second oh-my-dsh walkthrough](https://raw.githubusercontent.com/agi-fans/oh-my-dsh/main/apps/site/public/omdsh-promo-poster.png)](https://github.com/user-attachments/assets/bedf83db-df50-43e4-a786-61ad42cf5a7d)
 
-A 72-second walkthrough (captured with v0.29.2) showcases omdsh across DeepSeek Harness agent presets (`Standard`, `PTC`, `Minimal`, `Creator`), live `/model`, `/settings` (all six sections with instant Catppuccin Dark and Light switching), `/plugins` bundles, `/mcp` servers, daily terminal craft (`!shell`, `@` mentions, `/btw`, `/diff`, clickable `#L` file previews), and autonomy workflows (`/permission` Auto review, `/team`, `/trajectory`, session branches, and `Alt+R` file recovery).
+A 72-second walkthrough (captured with v0.29.2) showcases omdsh across DeepSeek Harness agent presets (`Standard`, `PTC`, `Minimal`, `Creator`), live `/model`, `/settings` (all four tabs with instant Catppuccin Dark and Light switching), `/plugins` bundles, `/mcp` servers, daily terminal craft (`!shell`, `@` mentions, `/btw`, `/diff`, clickable `#L` file previews), and autonomy workflows (`/permission` Auto review, `/team`, `/trajectory`, session branches, and `Alt+R` file recovery).
 
 ## Quick start
 
@@ -44,6 +44,7 @@ New to omdsh? Start with the [tutorial guide](https://omdsh.agi.fans/docs/tutori
 
 | You want to | Start here |
 |---|---|
+| Understand every capability and how it fits together | [Feature overview](https://omdsh.agi.fans/docs/features/), [Context and safeguards](https://omdsh.agi.fans/docs/context/) |
 | Install, sign in, and complete your first code change | [Complete your first change](https://omdsh.agi.fans/docs/tutorials/first-task/), [Tune your terminal and models](https://omdsh.agi.fans/docs/tutorials/environment/) |
 | Level up your everyday coding workflow | [Give precise context](https://omdsh.agi.fans/docs/tutorials/precise-context/), [Steer long tasks](https://omdsh.agi.fans/docs/tutorials/guide-a-turn/), [Subagents and Agent Teams](https://omdsh.agi.fans/docs/tutorials/multi-agent/), [Manage long sessions](https://omdsh.agi.fans/docs/tutorials/long-session/) |
 | Add Skills, MCP, LSP, or plugins | [Skills and MCP tutorial](https://omdsh.agi.fans/docs/tutorials/skills-and-mcp/), [Install plugins and integrations](https://omdsh.agi.fans/docs/tutorials/install-plugin/), [Language servers](https://omdsh.agi.fans/docs/language-servers/) |

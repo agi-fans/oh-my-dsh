@@ -7,19 +7,22 @@ The CLI package is [@agi-fans/oh-my-dsh](https://www.npmjs.com/package/@agi-fans
 ## Docs
 
 - [Tutorials](https://omdsh.agi.fans/docs/tutorials/): install, first task, context, queued turns, long sessions, environment, Skills, MCP, and plugins
+- [Feature overview](https://omdsh.agi.fans/docs/features/): every user-facing capability explained with entry points, boundaries, and links
 - [Commands](https://omdsh.agi.fans/docs/commands/): the complete slash-command reference
 - [Keyboard and keys](https://omdsh.agi.fans/docs/keyboard/): editing, overlays, and keybindings.json
 - [Sessions and history](https://omdsh.agi.fans/docs/sessions/): durable logs, the Session Library, and local data files
-- [Subagents and delegation](https://omdsh.agi.fans/docs/subagents/): transports, the Agent Hub, and background jobs
+- [Context and safeguards](https://omdsh.agi.fans/docs/context/): model-visible context, history tools, loop reminders, compaction, and pruning
+- [Subagents and delegation](https://omdsh.agi.fans/docs/subagents/): transports, subagent roster, Agent Teams, and limits
 - [Observability](https://omdsh.agi.fans/docs/observability/): the trajectory ledger, context usage, and diffs
 - [Settings](https://omdsh.agi.fans/docs/settings/): appearance, agents, tools, integrations, and the status line
 - [Permissions and access](https://omdsh.agi.fans/docs/permissions/): access presets, sandbox, and approvals
 - [Command line](https://omdsh.agi.fans/docs/cli/): flags, subcommands, and environment variables
-- [Tools](https://omdsh.agi.fans/docs/tools/): what the model can use, grouped by capability
+- [Tools](https://omdsh.agi.fans/docs/tools/): complete built-in tool catalog and preset differences
 - [Troubleshooting](https://omdsh.agi.fans/docs/troubleshooting/): exit, color, scrollback, boot failures, and DeepSeek account sign-in
 - [Skills and MCP](https://omdsh.agi.fans/docs/skills-and-mcp/): reusable instructions and external tools
-- [User plugins](https://omdsh.agi.fans/docs/plugins/): install DSH bundles with `omdsh plugin`
-- [Plugin internals](https://omdsh.agi.fans/docs/plugin-internals/): the ctx.tui surface and the planned contribution layer
+- [Language servers](https://omdsh.agi.fans/docs/language-servers/): configure LSP for read-only code navigation
+- [Plugins and integrations](https://omdsh.agi.fans/docs/plugins/): install and manage bundles and connectors with `/plugins` and `omdsh plugin`
+- [Plugin internals](https://omdsh.agi.fans/docs/plugin-internals/): public extension points, tools, settings, and lifecycle
 - [Architecture](https://omdsh.agi.fans/docs/architecture/): plugin boundaries and runtime data flow
 - [Performance](https://omdsh.agi.fans/docs/performance/): TUI benchmarks and rendering methodology
 - [Changelog](https://omdsh.agi.fans/changelog/): user-visible releases
