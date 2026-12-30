@@ -966,7 +966,6 @@ function groupMemberLines(
   const full = block.kind === 'tool' && (options.toolsExpanded === true || context.matches.has(index) || options.expandedTools?.has(block.callId) === true)
   const raw = block.kind === 'tool' && (options.toolsExpanded === true || options.rawTools?.has(block.callId) === true || context.matches.has(index))
   const thinkingOpen = options.hideThinking === false
-    || options.transcriptView === 'detailed'
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
   const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
   const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, thinkingOpen, options.hideThinking !== false, options.transcriptView ?? 'standard', ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
@@ -1649,8 +1648,7 @@ function cachedBlockLines(
     && cached.expanded === expanded
     && cached.omitReasoning === omitReasoning
     && cached.hideThinking === (options.hideThinking !== false)
-    && cached.thinkingOpen === (block.kind === 'assistant'
-      && (options.expandedReasoning?.has(reasoningKey(block)) === true || options.transcriptView === 'detailed'))
+    && cached.thinkingOpen === (block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true)
     && cached.settledReasoningPreview === settledReasoningPreview
     && cached.mathMode === options.mathMode
     && cached.mermaidMode === options.mermaidMode
@@ -1676,8 +1674,7 @@ function cachedBlockLines(
         ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink }),
         ...(options.linkScope === undefined ? {} : { linkScope: options.linkScope }),
         hideThinking: options.hideThinking !== false,
-        thinkingOpen: block.kind === 'assistant'
-          && (options.expandedReasoning?.has(reasoningKey(block)) === true || options.transcriptView === 'detailed'),
+        thinkingOpen: block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true,
         settledReasoningPreview,
         expandedOutput: options.expandedOutputs?.has(block) === true || (block.kind === 'notice' && expanded),
         outputExpandKey: options.turnDetailsKey ?? 'Ctrl+O',
@@ -2244,17 +2241,19 @@ function renderTranscriptBody(
   const drawnThoughts = new Map<number, number | undefined>()
   const lastOfTurn = new Map<number, number>()
   const lastBlockOfTurn = new Map<number, number>()
-  for (let at = 0; at < state.blocks.length; at += 1) {
-    const candidate = state.blocks[at]!
-    if (candidate.kind === 'workspace' && !showFileChanges) continue
-    const turn = candidate.kind === 'assistant' || candidate.kind === 'workspace'
-      ? candidate.turn
-      : candidate.kind === 'tool'
+  if (performanceUsage === 'detailed') {
+    for (let at = startBlock; at < state.blocks.length; at += 1) {
+      const candidate = state.blocks[at]!
+      if (candidate.kind === 'workspace' && !showFileChanges) continue
+      const turn = candidate.kind === 'assistant' || candidate.kind === 'workspace'
         ? candidate.turn
-        : candidate.kind === 'notice' && candidate.process !== undefined
-          ? candidate.process.turn
-          : undefined
-    if (turn !== undefined) lastBlockOfTurn.set(turn, at)
+        : candidate.kind === 'tool'
+          ? candidate.turn
+          : candidate.kind === 'notice' && candidate.process !== undefined
+            ? candidate.process.turn
+            : undefined
+      if (turn !== undefined) lastBlockOfTurn.set(turn, at)
+    }
   }
   for (let index = resume === undefined ? 0 : resumeTailGroupStart; index < groups.length; index += 1) {
     const group = groups[index]!
@@ -2555,7 +2554,7 @@ function renderTranscriptBody(
     if (performanceUsage === 'detailed' && usageTurn !== undefined
       && lastBlockOfTurn.get(usageTurn) === index
       && !lastOfTurn.has(usageTurn)
-      && !(state.status === 'running' && state.turn === usageTurn && state.turnSpans?.[usageTurn]?.end === undefined)) {
+      && !(state.status !== 'idle' && state.turn === usageTurn && state.turnSpans?.[usageTurn]?.end === undefined)) {
       const usage = state.turnUsage?.[usageTurn]
       if (usage !== undefined) {
         if (lines.length > 0) lines.push('')

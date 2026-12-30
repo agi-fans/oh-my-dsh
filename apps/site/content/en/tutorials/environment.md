@@ -20,7 +20,7 @@ Run `/settings` (alias `/set`) and press `Enter`. The panel **docks directly abo
 
 | Tab | Subpages and settings |
 |---|---|
-| `General` | `Language` (UI language, Response language); `Session controls` (Default access, Current session access, Default Agent preset, Current session preset, Current goal); `Session preferences` (File change summary, Work steps display, When work steps collapse, Replies after collapse, Performance & usage); `Other settings` |
+| `General` | `Language` (UI language, Response language); `Session controls` (Default access, Current session access, Default Agent preset, Current session preset, Current goal); `Session preferences` (Work steps display, When work steps collapse, Replies after collapse, Performance & usage, File change summary); `Other settings` |
 | `Models` | `Model selection` (Model and reasoning, Auxiliary models); `Accounts and API keys` (DeepSeek account, Sign in / add API key, Sign out / remove key); `Connection settings` (Endpoints and model lists) |
 | `Plugins` | `Plugin management` (Manage plugins); `Tools` (Shell, Tool parallelism, File recovery snapshots, Multiplexer location context, Computer use, Keep worktrees when archiving); `Agents` (Subagents); `Integrations` (MCP servers, Web search and fetch); `Optional features`; `Other settings` |
 | `Terminal` | `Appearance` (Theme, Color, Motion, Math in replies, Mermaid in replies, Thinking in turns, Terminal title, Terminal status); `Input` (Editor, Keybindings, Mouse interaction, Send behavior while busy, Paste protection, Copy on select); `Notifications` (Notifications); `Startup` (Update checks, Release notes); `Status line` (Session metrics, Density, Customize items…) |
@@ -59,7 +59,7 @@ When you move through `Terminal` → `Status line` or its `Customize items…` s
 
 ### 3. General session controls and preferences
 
-`General` → `Session controls` sets `Default access` (new sessions), `Current session access` (same as `/permission`), `Default Agent preset`, `Current session preset` (before the first prompt), and `Current goal`. `General` → `Session preferences` controls the `Changed` file summary, Work steps display, When work steps collapse, Replies after collapse, and Performance & usage. Defaults apply to future sessions; current-session controls apply now.
+`General` → `Session controls` sets `Default access` (new sessions), `Current session access` (same as `/permission`), `Default Agent preset`, `Current session preset` (before the first prompt), and `Current goal`. `General` → `Session preferences` controls Work steps display, When work steps collapse, Replies after collapse, Performance & usage, and the `Changed` file summary. Defaults apply to future sessions; current-session controls apply now.
 
 ### 4. Models, accounts, and endpoints
 

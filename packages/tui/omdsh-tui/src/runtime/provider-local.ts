@@ -5582,11 +5582,22 @@ export class LocalTui implements TuiService {
    * leave a thought open inside a transcript that claims to show everything.
    */
   #toggleThinking(): void {
-    const next = !this.#hideThinking
+    const reasoningKeys: string[] = []
+    for (const block of this.#state.blocks) {
+      if (block.kind === 'assistant' && block.reasoning !== '') reasoningKeys.push(reasoningKey(block))
+    }
+    const visible = this.#visibleReasoning()
+    const allShown = reasoningKeys.length > 0
+      ? reasoningKeys.every(key => visible.has(key))
+      : !this.#hideThinking
+    const show = !allShown
     this.#expandedReasoning.clear()
     this.#closedReasoning.clear()
-    this.#applyPrefs({ ...this.prefs(), hideThinking: next }, { persist: true, forceToolsSync: false })
-    this.#showTransientStatus(uiText(resolveUiLanguage(this.#uiLanguage), next ? 'Thinking: hidden' : 'Thinking: shown'))
+    if (!show && (this.#transcriptView === 'detailed' || this.#transcriptView === 'verbose')) {
+      for (const key of reasoningKeys) this.#closedReasoning.add(key)
+    }
+    this.#applyPrefs({ ...this.prefs(), hideThinking: !show }, { persist: true, forceToolsSync: false })
+    this.#showTransientStatus(uiText(resolveUiLanguage(this.#uiLanguage), show ? 'Thinking: shown' : 'Thinking: hidden'))
   }
 
   /** Hand the terminal to the shell and stop until SIGCONT brings it back. */
@@ -7007,7 +7018,7 @@ export class LocalTui implements TuiService {
 
   #visibleReasoning(): ReadonlySet<string> {
     const open = new Set(this.#expandedReasoning)
-    if (!this.#hideThinking) for (const block of this.#state.blocks) {
+    if (!this.#hideThinking || this.#transcriptView === 'detailed' || this.#transcriptView === 'verbose') for (const block of this.#state.blocks) {
       if (block.kind === 'assistant') open.add(reasoningKey(block))
     }
     for (const key of this.#closedReasoning) open.delete(key)

@@ -120,19 +120,21 @@ describe('processGroups', () => {
     expect(body(nextTurn, { transcriptView: 'verbose' })).not.toContain('Worked')
   })
 
-  it('expands thinking inside visible work steps in detailed mode without changing collapse timing', () => {
+  it('keeps only the final reply when a folded run contains several assistant replies', () => {
     const state = fold([
-      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'inspect' }] }, 1),
-      think(1, 1, 'Opening detail line.\n\nSecond paragraph line.', 'All done.', 2),
+      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'do it' }] }, 1),
+      think(1, 1, '', 'Reading them.', 2),
+      think(1, 1, '', 'Intermediate note.', 3),
+      think(1, 2, '', 'The cohort is current.', 4),
     ])
-    const key = processGroups(state.blocks)[0]!.key
-    const openedGroups = new Set([key])
-    const standard = body(state, { openedGroups })
-    const detailed = body(state, { openedGroups, transcriptView: 'detailed' })
-    expect(standard).not.toContain('Opening detail line.')
-    expect(standard).toContain('Second paragraph line.')
-    expect(detailed).toContain('Opening detail line.')
-    expect(body(state, { transcriptView: 'detailed' })).toContain('Worked')
+    const all = body(state)
+    expect(all).toContain('Reading them.')
+    expect(all).toContain('Intermediate note.')
+    expect(all).toContain('The cohort is current.')
+    const finalOnly = body(state, { foldedReplies: 'final' })
+    expect(finalOnly).not.toContain('Reading them.')
+    expect(finalOnly).not.toContain('Intermediate note.')
+    expect(finalOnly).toContain('The cohort is current.')
   })
 
   it('shows per-turn token usage only in detailed performance mode', () => {

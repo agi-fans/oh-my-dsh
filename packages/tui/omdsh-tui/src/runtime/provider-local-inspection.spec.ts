@@ -59,6 +59,34 @@ describe('transcript thinking controls', () => {
     expect(tui.prefs().hideThinking).toBe(true)
     tui.dispose()
   })
+
+  it('expands thoughts by default in detailed and verbose modes while keeping per-thought and Ctrl+T collapse', () => {
+    const term = new ScrollingTerminal(100, 35)
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      tui.applyStoredPrefs({ transcriptView: 'detailed' })
+      tui.event(ev('turn/start', { turn: 1 }, 1))
+      tui.event(ev('assistant/message', { turn: 1, step: 1, message: { role: 'assistant', content: [
+        { type: 'reasoning', text: 'Latest heading\nDETAIL_OPEN' },
+      ] } }, 2))
+      tui.setStatus('running')
+      expect(term.visible().join('\n')).toContain('DETAIL_OPEN')
+      press(term, '\x0f\x1b[D')
+      expect(term.visible().join('\n')).not.toContain('DETAIL_OPEN')
+      expect(tui.prefs().hideThinking).toBe(true)
+      press(term, '\x1b[C')
+      expect(term.visible().join('\n')).toContain('DETAIL_OPEN')
+      press(term, '\x14')
+      expect(term.visible().join('\n')).not.toContain('DETAIL_OPEN')
+      expect(tui.prefs().hideThinking).toBe(true)
+      press(term, '\x14')
+      expect(term.visible().join('\n')).toContain('DETAIL_OPEN')
+      tui.applyStoredPrefs({ transcriptView: 'verbose', hideThinking: true })
+      expect(term.visible().join('\n')).toContain('DETAIL_OPEN')
+    } finally {
+      tui.dispose()
+    }
+  })
 })
 
 describe('completionDescribes', () => {

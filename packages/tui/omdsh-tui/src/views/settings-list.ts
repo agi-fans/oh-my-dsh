@@ -572,7 +572,7 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
           ...agentSettingItems(state.agent).map(item => ({ ...item, resettable: true, behavior: 'Profile · Saves immediately · Next turn',
             description: `${item.description}. Saved in this profile; applies from the next turn.` })),
           { id: 'transcriptView', group: 'Session preferences', label: 'Work steps display',
-            description: 'How much work-step detail to show. Compact hides settled thought previews; Detailed shows thinking expanded inside visible work steps; Verbose never folds completed turns.',
+            description: 'How much work-step detail to show. Compact hides settled thought previews; Detailed and Verbose show thinking expanded inside visible work steps; Verbose never folds completed turns.',
             behavior: 'Profile · Saves immediately · Applies now',
             value: TRANSCRIPT_VIEW_LABELS[state.prefs.transcriptView ?? 'standard'],
             values: Object.values(TRANSCRIPT_VIEW_LABELS), resettable: true },

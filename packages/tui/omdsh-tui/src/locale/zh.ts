@@ -644,7 +644,7 @@ export const zh = {
   "Finish editing the queued follow-up with Enter before steering.": "请先按 Enter 完成排队消息的编辑，再发送插话。",
   "File change summary": "文件变更摘要",
   "Show changed-file summaries. Click a summary or file to review its turn.": "显示文件变更摘要，点击摘要或文件可查看该回合的差异。",
-  "How much work-step detail to show. Compact hides settled thought previews; Detailed shows thinking expanded inside visible work steps; Verbose never folds completed turns.": "选择工作步骤显示多少细节：简洁隐藏已结束思考的首行预览；详细在可见的工作步骤中展开思考内容；完全展开从不折叠已完成回合。",
+  "How much work-step detail to show. Compact hides settled thought previews; Detailed and Verbose show thinking expanded inside visible work steps; Verbose never folds completed turns.": "选择工作步骤显示多少细节：简洁隐藏已结束思考的首行预览；详细与完全展开在可见的工作步骤中展开思考内容；完全展开从不折叠已完成回合。",
   "Compact steps": "简洁",
   "Standard steps": "标准",
   "Detailed steps": "详细",

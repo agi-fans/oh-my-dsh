@@ -293,13 +293,18 @@ function tmuxCommand(processId: number): string {
   ].join('\n')
 }
 
-function zellijCommand(): string {
-  return [
+function zellijCommand(allowSessionFallback: boolean): string {
+  const lines = [
     '[ -n "${ZELLIJ_PANE_ID:-}" ] || exit 1',
     'if zellij action list-panes --json 2>/dev/null; then exit 0; fi',
-    '[ -n "${ZELLIJ_SESSION_NAME:-}" ] || exit 1',
-    'exec zellij -s "$ZELLIJ_SESSION_NAME" action list-panes --json',
-  ].join('\n')
+  ]
+  if (allowSessionFallback) {
+    lines.push('[ -n "${ZELLIJ_SESSION_NAME:-}" ] || exit 1',
+      'exec zellij -s "$ZELLIJ_SESSION_NAME" action list-panes --json')
+  } else {
+    lines.push('exit 1')
+  }
+  return lines.join('\n')
 }
 
 function herdrCommand(): string {
@@ -376,12 +381,13 @@ export async function queryMultiplexerLocation(
   }
   const zellijPaneId = safeEnvValue(env, 'ZELLIJ_PANE_ID')
   if (zellijPaneId !== undefined) {
-    const result = await runQuery(bash, logger, zellijCommand(), signal)
+    const zellijSessionName = safeEnvValue(env, 'ZELLIJ_SESSION_NAME')
+    const result = await runQuery(bash, logger, zellijCommand(zellijSessionName !== undefined), signal)
     if (result?.exitCode === 0) {
       const state = parseZellijLocation(
         result.stdout.text,
         zellijPaneId,
-        safeEnvValue(env, 'ZELLIJ_SESSION_NAME'),
+        zellijSessionName,
       )
       if (state !== undefined) return state
     }

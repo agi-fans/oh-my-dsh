@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 - Migrated existing Profile and home patch rows so a retained `tmux-context` row written with the legacy `@agi-fans/dsh-tui/tmux-settings` package name follows the renamed multiplexer settings entry without losing its `enabled` or refresh configuration, and retired leftover `plugin-market` / `tool-plugin-market` rows during startup cleanup and `omdsh doctor`.
 - Hardened multiplexer location queries: added a 3-second query timeout, validated pane/terminal identifiers and process IDs, rejected option-like or control-character environment values, restored deterministic provider precedence with current Herdr ahead of legacy Zellij variables, validated legacy Herdr pane membership, stopped trusting `HERDR_BIN_PATH`, and logged mount failures even when no TUI notice host is available.
-- Fixed session preference rendering: detailed per-turn usage now appears for completed pure-text turns without a process group, trailing process blocks render when a run is expanded, and **Detailed** work-step display expands thinking inside visible work steps instead of duplicating the **Next message** collapse timing.
+- Fixed session preference rendering: detailed per-turn usage now appears for completed pure-text turns without a process group, trailing process blocks render when a run is expanded, and **Detailed** / **Verbose** work-step display expands thinking inside visible work steps instead of duplicating the **Next message** collapse timing.
 
 ## [0.36.0] - 2026-12-30
 

@@ -193,6 +193,19 @@ describe('multiplexer location providers', () => {
     })).toContain('terminal multiplexer: zellij')
     expect(zellij.commands[0]).toContain('zellij action list-panes --json')
 
+    const zellijFallback = fakeShell(() => runResult('', 1))
+    expect(await queryMultiplexerLocation(zellijFallback.shell, undefined, 123, new AbortController().signal, {
+      ZELLIJ_PANE_ID: 'terminal_2', ZELLIJ_SESSION_NAME: 'dev',
+    })).toBeUndefined()
+    expect(zellijFallback.commands[0]).toContain('zellij -s "$ZELLIJ_SESSION_NAME" action list-panes --json')
+
+    const unsafeSession = fakeShell(() => runResult('', 1))
+    expect(await queryMultiplexerLocation(unsafeSession.shell, undefined, 123, new AbortController().signal, {
+      ZELLIJ_PANE_ID: 'terminal_2', ZELLIJ_SESSION_NAME: '-bad',
+    })).toBeUndefined()
+    expect(unsafeSession.commands).toHaveLength(1)
+    expect(unsafeSession.commands[0]).not.toContain(' -s ')
+
     const currentHerdr = fakeShell(() => runResult(HC_COMBINED))
     expect(await queryMultiplexerLocation(currentHerdr.shell, undefined, 123, new AbortController().signal, {
       HC_TERMINAL_ID: 't9r',
