@@ -30,7 +30,15 @@ export const RETIRED_PROFILE_ROWS: ReadonlySet<string> = new Set([
   'environment-ssh-config',
   'tool-environment',
   'hook-settings',
+  'plugin-market',
+  'tool-plugin-market',
 ])
+
+const MULTIPLEXER_ROW_ID = 'tmux-context'
+const LEGACY_MULTIPLEXER_NAME = '@agi-fans/dsh-tui/tmux-settings'
+const MULTIPLEXER_SETTINGS_NAME = '@agi-fans/dsh-tui/multiplexer-settings'
+
+type PatchLike = { id?: unknown; name?: unknown; insert?: unknown }
 
 function isRetiredId(id: unknown): id is string {
   return typeof id === 'string' && RETIRED_PROFILE_ROWS.has(id)
@@ -42,17 +50,24 @@ function isRetiredId(id: unknown): id is string {
  * defensive in-memory filter; writable files are migrated by
  * {@link migrateRetiredProfileRowsFile} at boot.
  */
-export function stripRetiredProfilePatches<T extends { id?: unknown; insert?: unknown }>(patches: readonly T[]): T[] {
+export function stripRetiredProfilePatches<T extends PatchLike>(patches: readonly T[]): T[] {
   const kept: T[] = []
   for (const patch of patches) {
     if (isRetiredId(patch.id)) continue
-    if (Array.isArray(patch.insert)) {
-      const before = patch.insert as readonly { id?: unknown; insert?: unknown }[]
+    let current = patch
+    if (patch.id === MULTIPLEXER_ROW_ID && patch.name === LEGACY_MULTIPLEXER_NAME) {
+      current = { ...patch, name: MULTIPLEXER_SETTINGS_NAME }
+    }
+    if (Array.isArray(current.insert)) {
+      const before = current.insert as readonly T[]
       const filtered = stripRetiredProfilePatches(before)
       if (before.length > 0 && filtered.length === 0) continue
-      if (filtered.length !== before.length) { kept.push({ ...patch, insert: filtered }); continue }
+      if (filtered.length !== before.length || filtered.some((item, index) => item !== before[index])) {
+        kept.push({ ...current, insert: filtered })
+        continue
+      }
     }
-    kept.push(patch)
+    kept.push(current)
   }
   return kept
 }
@@ -146,6 +161,15 @@ export function migrateRetiredProfileRowsYaml(source: string): { readonly change
         deleteSeqItem(document, seq, index, isRoot)
         changed = true
         changedHere = true
+        continue
+      }
+      if (mapRowId(item) === MULTIPLEXER_ROW_ID) {
+        const name = item.get('name', true)
+        if (isScalar(name) && !isYamlJsScalar(name) && name.value === LEGACY_MULTIPLEXER_NAME) {
+          name.value = MULTIPLEXER_SETTINGS_NAME
+          changed = true
+          changedHere = true
+        }
       }
     }
     return changedHere
@@ -164,13 +188,18 @@ export function migrateRetiredProfileRowsYaml(source: string): { readonly change
   const output = String(document)
   const verified = parseDocument(output, YAML_PARSE_OPTIONS)
   if (verified.errors.length > 0 || !isSeq(verified.contents)) return { changed: false, output: source }
-  const hasRetired = (seq: YAMLSeq): boolean => seq.items.some(item => {
+  const hasPendingMigration = (seq: YAMLSeq): boolean => seq.items.some(item => {
     if (!isMap(item)) return false
-    if (isRetiredId(mapRowId(item))) return true
+    const id = mapRowId(item)
+    if (isRetiredId(id)) return true
+    if (id === MULTIPLEXER_ROW_ID) {
+      const name = item.get('name', true)
+      if (isScalar(name) && !isYamlJsScalar(name) && name.value === LEGACY_MULTIPLEXER_NAME) return true
+    }
     const insert = item.get('insert', true)
-    return isSeq(insert) && hasRetired(insert)
+    return isSeq(insert) && hasPendingMigration(insert)
   })
-  if (hasRetired(verified.contents)) return { changed: false, output: source }
+  if (hasPendingMigration(verified.contents)) return { changed: false, output: source }
   return { changed: true, output }
 }
 

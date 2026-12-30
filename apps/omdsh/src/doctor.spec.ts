@@ -58,6 +58,15 @@ describe('doctor', () => {
       '  disabled: false',
       '- id: tool-exec-host',
       '  disabled: false',
+      '- id: plugin-market',
+      '  config:',
+      '    indexes: []',
+      '- id: tool-plugin-market',
+      '  disabled: false',
+      '- id: tmux-context',
+      '  name: "@agi-fans/dsh-tui/tmux-settings"',
+      '  config:',
+      '    enabled: false',
       '',
     ].join('\n'))
     writeFileSync(homePatch, '- id: environment\n  disabled: false\n')

@@ -7084,7 +7084,6 @@ export class LocalTui implements TuiService {
       mathMode: this.#mathMode,
       mermaidMode: this.#mermaidMode,
       showFileChanges: this.#showFileChanges,
-      foldedReplies: this.#foldedReplies,
     }
   }
 

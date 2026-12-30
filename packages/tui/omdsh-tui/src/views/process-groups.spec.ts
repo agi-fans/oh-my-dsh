@@ -112,12 +112,27 @@ describe('processGroups', () => {
     const state = fold(oneTurn())
     expect(body(state)).toContain('Worked')
     expect(body(state, { collapseTiming: 'next-input' })).not.toContain('Worked')
-    expect(body(state, { transcriptView: 'detailed' })).not.toContain('Worked')
+    expect(body(state, { transcriptView: 'detailed' })).toContain('Worked')
     expect(body(state, { transcriptView: 'verbose' })).not.toContain('Worked')
     const nextTurn = fold([...oneTurn(), ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'again' }] }, 10)])
     expect(body(nextTurn, { collapseTiming: 'next-input' })).toContain('Worked')
     expect(body(nextTurn, { transcriptView: 'detailed' })).toContain('Worked')
     expect(body(nextTurn, { transcriptView: 'verbose' })).not.toContain('Worked')
+  })
+
+  it('expands thinking inside visible work steps in detailed mode without changing collapse timing', () => {
+    const state = fold([
+      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'inspect' }] }, 1),
+      think(1, 1, 'Opening detail line.\n\nSecond paragraph line.', 'All done.', 2),
+    ])
+    const key = processGroups(state.blocks)[0]!.key
+    const openedGroups = new Set([key])
+    const standard = body(state, { openedGroups })
+    const detailed = body(state, { openedGroups, transcriptView: 'detailed' })
+    expect(standard).not.toContain('Opening detail line.')
+    expect(standard).toContain('Second paragraph line.')
+    expect(detailed).toContain('Opening detail line.')
+    expect(body(state, { transcriptView: 'detailed' })).toContain('Worked')
   })
 
   it('shows per-turn token usage only in detailed performance mode', () => {
@@ -134,6 +149,41 @@ describe('processGroups', () => {
     expect(detailed).toContain('Usage')
     expect(detailed).toContain('40% cache')
     expect(detailed).toContain('out')
+  })
+
+  it('shows detailed per-turn usage for a pure text turn with no process group', () => {
+    const state = fold([
+      ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }] }, 1),
+      ev('turn/start', { turn: 1 }, 2),
+      ev('assistant/message', {
+        turn: 1,
+        step: 1,
+        message: { role: 'assistant', content: [{ type: 'text', text: 'Hello.' }] },
+        usage: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 800 },
+      }, 3),
+      ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 4),
+    ])
+    expect(processGroups(state.blocks)).toEqual([])
+    expect(body(state, { performanceUsage: 'compact' })).not.toContain('40% cache')
+    const detailed = body(state, { performanceUsage: 'detailed' })
+    expect(detailed).toContain('Usage')
+    expect(detailed).toContain('40% cache')
+    expect(detailed).toContain('out')
+  })
+
+  it('shows trailing process blocks after an answer when the run is expanded by timing or verbose mode', () => {
+    const state = fold([
+      ev('turn/start', { turn: 1 }, 1),
+      call('c1', 'read', { path: 'leading.txt' }, 2),
+      result('c1', 'ok', 3),
+      think(1, 2, '', 'Answer first.', 4),
+      call('c2', 'read', { path: 'trailing-probe.txt' }, 5),
+      result('c2', 'ok', 6),
+      ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 7),
+    ])
+    expect(body(state)).not.toContain('trailing-probe.txt')
+    expect(body(state, { collapseTiming: 'next-input' })).toContain('trailing-probe.txt')
+    expect(body(state, { transcriptView: 'verbose' })).toContain('trailing-probe.txt')
   })
 
   it('splits two turns that no prompt separates', () => {

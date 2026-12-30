@@ -102,10 +102,18 @@ function runResult(stdout: string, exitCode = 0): ShellRunResult {
   }
 }
 
-function fakeShell(responder: (command: string) => ShellRunResult | Error): { shell: ShellExecutor; commands: string[] } {
+function fakeShell(responder: (command: string) => ShellRunResult | Error): {
+  shell: ShellExecutor
+  commands: string[]
+  requests: { command: string; signal?: AbortSignal; timeoutMs?: number }[]
+} {
   const commands: string[] = []
+  const requests: { command: string; signal?: AbortSignal; timeoutMs?: number }[] = []
   const shell = {
-    resolve: (request: { command: string; signal?: AbortSignal }) => request,
+    resolve: (request: { command: string; signal?: AbortSignal; timeoutMs?: number }) => {
+      requests.push(request)
+      return request
+    },
     execute: async (spec: { command: string }) => {
       commands.push(spec.command)
       const response = responder(spec.command)
@@ -113,7 +121,7 @@ function fakeShell(responder: (command: string) => ShellRunResult | Error): { sh
       return { result: async () => response }
     },
   } as unknown as ShellExecutor
-  return { shell, commands }
+  return { shell, commands, requests }
 }
 
 describe('multiplexer location providers', () => {
@@ -125,6 +133,9 @@ describe('multiplexer location providers', () => {
     expect(hasMultiplexerEnvironment({ HC_TERMINAL_ID: 't9r' }, 'win32')).toBe(false)
     expect(hasMultiplexerEnvironment({ HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1' }, 'linux')).toBe(true)
     expect(hasMultiplexerEnvironment({ HERDR_ENV: '1' }, 'linux')).toBe(false)
+    expect(hasMultiplexerEnvironment({ TMUX_PANE: '-bad' }, 'linux')).toBe(false)
+    expect(hasMultiplexerEnvironment({ ZELLIJ_PANE_ID: 'terminal_1\nfoo' }, 'linux')).toBe(false)
+    expect(hasMultiplexerEnvironment({ HC_TERMINAL_ID: ' ' }, 'linux')).toBe(false)
     expect(hasMultiplexerEnvironment({ TMUX_PANE: '%1' }, 'win32')).toBe(false)
   })
 
@@ -146,6 +157,7 @@ describe('multiplexer location providers', () => {
     expect(zellij).toContain('pane terminal_2 80,1 40x24 focused')
     expect(zellij).not.toContain('terminal_3')
     expect(parseHerdrLocation('not json', 'w1:p2')).toBeUndefined()
+    expect(parseHerdrLocation(HERDR_JSON, 'w1:missing')).toBeUndefined()
     expect(parseZellijLocation('not json', 'terminal_1')).toBeUndefined()
 
     const currentHerdr = parseHerdrHcLocation(HC_COMBINED, 't9r')
@@ -159,6 +171,12 @@ describe('multiplexer location providers', () => {
     const fallbackHerdr = parseHerdrHcLocation(HC_TERMINAL_JSON, 't9r')
     expect(fallbackHerdr).toContain('terminal t9r, where "dsh-tui / 1", space sp7ad4a8427594282411a20202c5cf0db2, tab tbc4916bfa5a378d18f18a7020e27029f5')
     expect(parseHerdrHcLocation(HC_COMBINED, 't9t')).toBeUndefined()
+    const degradedHerdr = parseHerdrHcLocation(
+      HC_TERMINAL_JSON + '\n@@OMDSH_HERDR_APP_LS@@\nnot json\n@@OMDSH_HERDR_APP_STATUS@@\nnot json',
+      't9r',
+    )
+    expect(degradedHerdr).toContain('terminal t9r, where "dsh-tui / 1"')
+    expect(parseHerdrHcLocation('not json', 't9r')).toBeUndefined()
   })
 
   it('queries the provider selected by the environment and falls through when a provider fails', async () => {
@@ -167,6 +185,7 @@ describe('multiplexer location providers', () => {
       .toContain('terminal multiplexer: tmux')
     expect(tmux.commands[0]).toContain('tmux display-message')
     expect(tmux.commands[0]).toContain('pane_tty')
+    expect(tmux.requests[0]?.timeoutMs).toBe(3000)
 
     const zellij = fakeShell(() => runResult(ZELLIJ_JSON))
     expect(await queryMultiplexerLocation(zellij.shell, undefined, 123, new AbortController().signal, {
@@ -186,6 +205,7 @@ describe('multiplexer location providers', () => {
       HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p2',
     })).toContain('terminal multiplexer: herdr')
     expect(herdr.commands[0]).toContain('pane layout --current')
+    expect(herdr.commands[0]).not.toContain('HERDR_BIN_PATH')
 
     const fallback = fakeShell(command => command.includes('tmux display-message')
       ? runResult('', 1)
@@ -194,6 +214,23 @@ describe('multiplexer location providers', () => {
       TMUX_PANE: '%90', HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p2',
     })).toContain('terminal multiplexer: herdr')
     expect(fallback.commands).toHaveLength(2)
+
+    const overlapping = fakeShell(command => command.includes('hc get') ? runResult(HC_COMBINED) : runResult(ZELLIJ_JSON))
+    expect(await queryMultiplexerLocation(overlapping.shell, undefined, 123, new AbortController().signal, {
+      HC_TERMINAL_ID: 't9r', ZELLIJ_PANE_ID: 'terminal_2', ZELLIJ_SESSION_NAME: 'dev',
+    })).toContain('terminal multiplexer: herdr')
+    expect(overlapping.commands).toHaveLength(1)
+    expect(overlapping.commands[0]).toContain('hc get')
+
+    const unsafe = fakeShell(() => runResult(HC_COMBINED))
+    expect(await queryMultiplexerLocation(unsafe.shell, undefined, 123, new AbortController().signal, {
+      HC_TERMINAL_ID: '-bad', ZELLIJ_PANE_ID: '-bad', TMUX_PANE: '-bad',
+    })).toBeUndefined()
+    expect(unsafe.commands).toHaveLength(0)
+    expect(await queryMultiplexerLocation(unsafe.shell, undefined, -1, new AbortController().signal, {
+      TMUX_PANE: '%90',
+    })).toBeUndefined()
+    expect(unsafe.commands).toHaveLength(0)
 
     const warn = vi.fn()
     const broken = fakeShell(() => new Error('executor unavailable'))
@@ -238,5 +275,100 @@ describe('multiplexer location providers', () => {
     const secondStep = await listener!({ agent: { session }, turn: 3, step: 2, signal }, async () => ({ kind: 'enter' as const, messages: [] }))
     expect(secondStep.messages).toEqual([])
     expect(shell.commands).toHaveLength(2)
+  })
+
+  it('projects injected readings, legacy tmux readings, and malformed events defensively', async () => {
+    let listener: ((payload: unknown, next: () => Promise<{ kind: 'enter'; messages: unknown[] }>) => Promise<{ kind: string; messages?: unknown[] }>) | undefined
+    let projection: { apply?: (state: unknown, event: unknown) => unknown } | undefined
+    const ctx = {
+      sessionProjections: {
+        register: async (definition: typeof projection) => {
+          projection = definition
+          return { stateOf: () => null }
+        },
+      },
+      on: (_event: string, callback: typeof listener) => { listener = callback },
+      get: () => undefined,
+      logger: { warn: vi.fn() },
+      fiber: { assertActive: () => {} },
+    } as unknown as Context
+    await apply(ctx, {}, { env: {}, processId: 123 })
+    const applyProjection = (state: unknown, event: unknown) => projection!.apply!(state, event)
+    const text = 'multiplexer location (turn 2):\nterminal multiplexer: tmux\nsession dev'
+    const next = applyProjection(null, {
+      type: 'user/message',
+      time: 1000,
+      data: { source: { kind: 'multiplexer-context' }, content: [{ type: 'text', text }] },
+    })
+    expect(next).toEqual({ state: 'terminal multiplexer: tmux\nsession dev', time: 1000 })
+    const legacy = applyProjection(next, {
+      type: 'user/message',
+      time: 2000,
+      data: { source: { kind: 'tmux-context' }, content: [{ type: 'text', text }] },
+    })
+    expect(legacy).toEqual({ state: 'terminal multiplexer: tmux\nsession dev', time: 2000 })
+    expect(applyProjection(legacy, {
+      type: 'user/message',
+      time: 3000,
+      data: { source: { kind: 'user' }, content: [{ type: 'text', text }] },
+    })).toBe(legacy)
+    expect(applyProjection(legacy, { type: 'user/message', time: 3000, data: { content: [] } })).toBe(legacy)
+    expect(applyProjection(legacy, {
+      type: 'user/message',
+      time: 3000,
+      data: { source: { kind: 'multiplexer-context' }, content: [{ type: 'image' }] },
+    })).toBe(legacy)
+  })
+
+  it('throttles refreshIntervalMs against projected injection times and rejects invalid intervals', async () => {
+    let state: { state: string; time: number } | null = null
+    let listener: ((payload: unknown, next: () => Promise<{ kind: 'enter'; messages: unknown[] }>) => Promise<{ kind: string; messages?: unknown[] }>) | undefined
+    let projection: { apply?: (state: unknown, event: unknown) => unknown } | undefined
+    const shell = fakeShell(() => runResult(TMUX_LINE))
+    const ctx = {
+      sessionProjections: {
+        register: async (definition: typeof projection) => {
+          projection = definition
+          return { stateOf: () => state }
+        },
+      },
+      on: (_event: string, callback: typeof listener) => { listener = callback },
+      get: (service: string) => service === 'shell' ? shell.shell : undefined,
+      logger: { warn: vi.fn() },
+      fiber: { assertActive: () => {} },
+    } as unknown as Context
+    await expect(apply(ctx, { refreshIntervalMs: -1 }, { env: { TMUX_PANE: '%90' }, processId: 123 }))
+      .rejects.toThrow('refreshIntervalMs must be a non-negative safe integer')
+    await expect(apply(ctx, { refreshIntervalMs: 1.5 }, { env: { TMUX_PANE: '%90' }, processId: 123 }))
+      .rejects.toThrow('refreshIntervalMs must be a non-negative safe integer')
+
+    const now = vi.spyOn(Date, 'now')
+    try {
+      now.mockReturnValue(1_000)
+      await apply(ctx, { refreshIntervalMs: 60_000 }, { env: { TMUX_PANE: '%90' }, processId: 123 })
+      const session = { id: 'session-1' }
+      const signal = new AbortController().signal
+      const first = await listener!({ agent: { session }, turn: 1, step: 1, signal }, async () => ({ kind: 'enter' as const, messages: [] }))
+      expect(first.messages).toHaveLength(1)
+      expect(shell.commands).toHaveLength(1)
+      state = projection!.apply!(state, {
+        type: 'user/message',
+        time: 1_000,
+        data: {
+          source: { kind: 'multiplexer-context' },
+          content: [{ type: 'text', text: (first.messages![0] as { content: { text: string }[] }).content[0]!.text }],
+        },
+      }) as { state: string; time: number }
+      now.mockReturnValue(2_000)
+      const throttled = await listener!({ agent: { session }, turn: 2, step: 1, signal }, async () => ({ kind: 'enter' as const, messages: [] }))
+      expect(throttled.messages).toEqual([])
+      expect(shell.commands).toHaveLength(1)
+      now.mockReturnValue(61_000)
+      const elapsed = await listener!({ agent: { session }, turn: 3, step: 1, signal }, async () => ({ kind: 'enter' as const, messages: [] }))
+      expect(elapsed.messages).toEqual([])
+      expect(shell.commands).toHaveLength(2)
+    } finally {
+      now.mockRestore()
+    }
   })
 })

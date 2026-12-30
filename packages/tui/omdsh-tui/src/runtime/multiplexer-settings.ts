@@ -50,7 +50,9 @@ export function apply(ctx: Context, config: Config, runtime: MultiplexerSettings
       key = nextKey
     }).catch(error => {
       if (!disposed) {
-        ctx.get('tui')?.notice('Multiplexer location context is disabled: ' + (error instanceof Error ? error.message : String(error)), { level: 'error' })
+        const message = 'Multiplexer location context is disabled: ' + (error instanceof Error ? error.message : String(error))
+        ctx.logger?.warn(message)
+        ctx.get('tui')?.notice(message, { level: 'error' })
       }
     })
     return pending

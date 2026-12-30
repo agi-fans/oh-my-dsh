@@ -46,6 +46,8 @@ const TMUX_FIELDS = [
 const READING_PREFIX = 'multiplexer location (turn '
 const HERDR_APP_LS_MARKER = '@@OMDSH_HERDR_APP_LS@@'
 const HERDR_APP_STATUS_MARKER = '@@OMDSH_HERDR_APP_STATUS@@'
+const QUERY_TIMEOUT_MS = 3000
+const MAX_ENV_VALUE_CHARS = 512
 
 function warn(logger: Pick<LoggerService, 'warn'> | undefined, message: string): void {
   logger?.warn(message)
@@ -58,6 +60,15 @@ function record(value: unknown): Record<string, unknown> | undefined {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+/** Accept only a bounded single-line target value, and never a command option. */
+function safeEnvValue(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const raw = env[key]
+  if (typeof raw !== 'string') return undefined
+  const value = raw.trim()
+  if (value === '' || value.length > MAX_ENV_VALUE_CHARS || value.startsWith('-')) return undefined
+  return /[\u0000-\u001f\u007f]/u.test(value) ? undefined : value
 }
 
 function numberValue(value: unknown): number | undefined {
@@ -79,10 +90,10 @@ export function hasMultiplexerEnvironment(
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   if (platform === 'win32') return false
-  if (typeof env.TMUX_PANE === 'string' && env.TMUX_PANE.trim() !== '') return true
-  if (typeof env.ZELLIJ_PANE_ID === 'string' && env.ZELLIJ_PANE_ID.trim() !== '') return true
-  if (typeof env.HC_TERMINAL_ID === 'string' && env.HC_TERMINAL_ID.trim() !== '') return true
-  return env.HERDR_ENV === '1' && typeof env.HERDR_PANE_ID === 'string' && env.HERDR_PANE_ID.trim() !== ''
+  if (safeEnvValue(env, 'TMUX_PANE') !== undefined) return true
+  if (safeEnvValue(env, 'HC_TERMINAL_ID') !== undefined) return true
+  if (env.HERDR_ENV === '1' && safeEnvValue(env, 'HERDR_PANE_ID') !== undefined) return true
+  return safeEnvValue(env, 'ZELLIJ_PANE_ID') !== undefined
 }
 
 /** Parse one tmux display-message reading into its stable state block. */
@@ -102,6 +113,8 @@ export function parseTmuxLocation(stdout: string): string | undefined {
 
 /** Parse one Herdr pane.layout CLI response into its stable state block. */
 export function parseHerdrLocation(stdout: string, paneId: string): string | undefined {
+  const targetPane = stringValue(paneId.trim())
+  if (targetPane === undefined) return undefined
   const start = stdout.indexOf('{')
   if (start < 0) return undefined
   let response: unknown
@@ -115,11 +128,12 @@ export function parseHerdrLocation(stdout: string, paneId: string): string | und
   const focused = stringValue(layout.focused_pane_id)
   const panes = Array.isArray(layout.panes) ? layout.panes.map(record).filter((pane): pane is Record<string, unknown> => pane !== undefined) : []
   if (workspace === undefined || tab === undefined || focused === undefined || panes.length === 0) return undefined
+  if (!panes.some(pane => stringValue(pane.pane_id) === targetPane)) return undefined
   const zoomed = layout.zoomed === true
   const splits = Array.isArray(layout.splits) ? layout.splits.map(record).filter((split): split is Record<string, unknown> => split !== undefined) : []
   const lines = [
     'terminal multiplexer: herdr',
-    'workspace ' + workspace + ', tab ' + tab + ', pane ' + paneId + ', focused ' + focused + ', zoomed ' + (zoomed ? 'yes' : 'no'),
+    'workspace ' + workspace + ', tab ' + tab + ', pane ' + targetPane + ', focused ' + focused + ', zoomed ' + (zoomed ? 'yes' : 'no'),
   ]
   for (const pane of panes) {
     const id = stringValue(pane.pane_id)
@@ -292,8 +306,7 @@ function herdrCommand(): string {
   return [
     '[ "${HERDR_ENV:-}" = "1" ] || exit 1',
     '[ -n "${HERDR_PANE_ID:-}" ] || exit 1',
-    'herdr_bin="${HERDR_BIN_PATH:-herdr}"',
-    'exec "$herdr_bin" pane layout --current',
+    'exec herdr pane layout --current',
   ].join('\n')
 }
 
@@ -315,7 +328,7 @@ async function runQuery(
   signal: AbortSignal,
 ): Promise<ShellRunResult | undefined> {
   try {
-    return await (await bash.execute(bash.resolve({ command, signal }))).result()
+    return await (await bash.execute(bash.resolve({ command, signal, timeoutMs: QUERY_TIMEOUT_MS }))).result()
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error)
     warn(logger, 'multiplexer location query failed: ' + message + '; injecting no location this turn')
@@ -324,8 +337,10 @@ async function runQuery(
 }
 
 /**
- * Query the current multiplexer location in provider order (tmux, Zellij, Herdr).
- * Each provider verifies its own pane; failure or an unrecognized reading falls through silently.
+ * Query the current multiplexer location in provider order (tmux, Herdr, Zellij).
+ * Only tmux verifies the process tty against the pane tty; the other providers
+ * require the environment's live pane to exist in the provider's own listing.
+ * Failure or an unrecognized reading falls through silently.
  */
 export async function queryMultiplexerLocation(
   bash: ShellExecutor,
@@ -335,31 +350,39 @@ export async function queryMultiplexerLocation(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<string | undefined> {
   if (process.platform === 'win32') return undefined
-  if (typeof env.TMUX_PANE === 'string' && env.TMUX_PANE.trim() !== '') {
+  const tmuxPane = safeEnvValue(env, 'TMUX_PANE')
+  if (tmuxPane !== undefined && Number.isSafeInteger(processId) && processId > 0) {
     const result = await runQuery(bash, logger, tmuxCommand(processId), signal)
     if (result?.exitCode === 0) {
       const state = parseTmuxLocation(result.stdout.text)
       if (state !== undefined) return state
     }
   }
-  if (typeof env.ZELLIJ_PANE_ID === 'string' && env.ZELLIJ_PANE_ID.trim() !== '') {
-    const result = await runQuery(bash, logger, zellijCommand(), signal)
-    if (result?.exitCode === 0) {
-      const state = parseZellijLocation(result.stdout.text, env.ZELLIJ_PANE_ID.trim(), env.ZELLIJ_SESSION_NAME)
-      if (state !== undefined) return state
-    }
-  }
-  if (typeof env.HC_TERMINAL_ID === 'string' && env.HC_TERMINAL_ID.trim() !== '') {
+  const hcTerminalId = safeEnvValue(env, 'HC_TERMINAL_ID')
+  if (hcTerminalId !== undefined) {
     const result = await runQuery(bash, logger, herdrHcCommand(), signal)
     if (result?.exitCode === 0) {
-      const state = parseHerdrHcLocation(result.stdout.text, env.HC_TERMINAL_ID.trim())
+      const state = parseHerdrHcLocation(result.stdout.text, hcTerminalId)
       if (state !== undefined) return state
     }
   }
-  if (env.HERDR_ENV === '1' && typeof env.HERDR_PANE_ID === 'string' && env.HERDR_PANE_ID.trim() !== '') {
+  const legacyHerdrPane = safeEnvValue(env, 'HERDR_PANE_ID')
+  if (env.HERDR_ENV === '1' && legacyHerdrPane !== undefined) {
     const result = await runQuery(bash, logger, herdrCommand(), signal)
     if (result?.exitCode === 0) {
-      const state = parseHerdrLocation(result.stdout.text, env.HERDR_PANE_ID.trim())
+      const state = parseHerdrLocation(result.stdout.text, legacyHerdrPane)
+      if (state !== undefined) return state
+    }
+  }
+  const zellijPaneId = safeEnvValue(env, 'ZELLIJ_PANE_ID')
+  if (zellijPaneId !== undefined) {
+    const result = await runQuery(bash, logger, zellijCommand(), signal)
+    if (result?.exitCode === 0) {
+      const state = parseZellijLocation(
+        result.stdout.text,
+        zellijPaneId,
+        safeEnvValue(env, 'ZELLIJ_SESSION_NAME'),
+      )
       if (state !== undefined) return state
     }
   }
@@ -407,7 +430,7 @@ export async function apply(
     init: () => null,
     apply: (state, event) => {
       if (event.type !== 'user/message') return state
-      const sourceKind = String((event.data.source as { kind?: unknown }).kind)
+      const sourceKind = String((event.data.source as { kind?: unknown } | undefined)?.kind)
       if (sourceKind !== name && sourceKind !== 'tmux-context') return state
       const [block] = event.data.content
       if (block?.type !== 'text') return state

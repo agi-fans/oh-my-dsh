@@ -99,6 +99,11 @@ describe('omdsh profile', () => {
       '- id: hook-settings',
       '  config:',
       '    bridge: codex',
+      '- id: plugin-market',
+      '  config:',
+      '    indexes: []',
+      '- id: tool-plugin-market',
+      '  disabled: false',
       '# <<< omdsh feature toggles <<<',
       '- id: agent-behavior',
       '  config:',
@@ -117,6 +122,7 @@ describe('omdsh profile', () => {
     expect(readFileSync(patchPath, 'utf8')).toContain('- id: subagent-oar-antigravity')
     expect(readFileSync(patchPath, 'utf8')).toContain('- id: exec-host-policy')
     expect(readFileSync(patchPath, 'utf8')).toContain('- id: hook-settings')
+    expect(readFileSync(patchPath, 'utf8')).toContain('- id: plugin-market')
     expect(readFileSync(join(home, PROFILE_PATCH_FILENAME), 'utf8')).toBe(homePatch)
   })
 
@@ -133,6 +139,11 @@ describe('omdsh profile', () => {
       '- id: hook-settings',
       '  config:',
       '    bridge: codex',
+      '- id: plugin-market',
+      '  config:',
+      '    indexes: []',
+      '- id: tool-plugin-market',
+      '  disabled: false',
       '- id: "quoted-row"',
       '  disabled: true',
       '- id: agent-behavior',
@@ -149,6 +160,7 @@ describe('omdsh profile', () => {
     expect(migrated.output).not.toContain('tool-exec-host')
     expect(migrated.output).not.toContain('id: environment')
     expect(migrated.output).not.toContain('hook-settings')
+    expect(migrated.output).not.toContain('plugin-market')
 
     const home = temp('omdsh-profile-retired-migration-')
     const dir = ensureOmdshProfile(home)
@@ -157,6 +169,44 @@ describe('omdsh profile', () => {
     expect(await migrateRetiredProfileRowsFile(patchPath, { lockPath: join(dir, 'package.json') })).toEqual({ migrated: true })
     expect(readFileSync(patchPath, 'utf8')).toBe(migrated.output)
     expect(await migrateRetiredProfileRowsFile(patchPath)).toEqual({ migrated: false })
+  })
+
+  it('rewrites the legacy tmux-settings name on retained multiplexer rows in files and memory', async () => {
+    const source = [
+      '# keep the user choice',
+      '- id: tmux-context',
+      '  name: "@agi-fans/dsh-tui/tmux-settings"',
+      '  config:',
+      '    enabled: false',
+      '- insert:',
+      '    - id: tmux-context',
+      '      name: "@agi-fans/dsh-tui/tmux-settings"',
+      '      config:',
+      '        enabled: true',
+      '',
+    ].join('\n')
+    const migrated = migrateRetiredProfileRowsYaml(source)
+    expect(migrated.changed).toBe(true)
+    expect(migrated.output).toContain('# keep the user choice')
+    expect(migrated.output).toContain('@agi-fans/dsh-tui/multiplexer-settings')
+    expect(migrated.output).not.toContain('@agi-fans/dsh-tui/tmux-settings')
+    expect(migrated.output).toContain('enabled: false')
+    expect(parseDocument(migrated.output).errors).toEqual([])
+
+    const home = temp('omdsh-profile-multiplexer-name-')
+    const dir = ensureOmdshProfile(home)
+    const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+    writeFileSync(patchPath, source)
+    expect(await migrateRetiredProfileRowsFile(patchPath, { lockPath: join(dir, 'package.json') })).toEqual({ migrated: true })
+    expect(readFileSync(patchPath, 'utf8')).toBe(migrated.output)
+
+    expect(stripRetiredProfilePatches([
+      { id: 'tmux-context', name: '@agi-fans/dsh-tui/tmux-settings', config: { enabled: false } },
+      { insert: [{ id: 'tmux-context', name: '@agi-fans/dsh-tui/tmux-settings', config: { enabled: true } }] },
+    ])).toEqual([
+      { id: 'tmux-context', name: '@agi-fans/dsh-tui/multiplexer-settings', config: { enabled: false } },
+      { insert: [{ id: 'tmux-context', name: '@agi-fans/dsh-tui/multiplexer-settings', config: { enabled: true } }] },
+    ])
   })
 
   it('keeps tail feature-block markers after config rows and survives a later feature write', () => {

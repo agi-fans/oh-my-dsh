@@ -19,6 +19,12 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Removed the Command hooks compatibility bridge: the `hook-settings` wrapper, its **Command hooks** settings form, the `@deepseek-ai/dsh-hooks-codex` / `@deepseek-ai/dsh-hooks-claude-code` dependencies, and the retired `hook-settings` Profile row cleanup. It only covered a synchronous command-hook subset of Claude Code / Codex and is not a native omdsh extension point.
 - Removed the experimental plugin market and `/plugins → Discover`: no plugin index sources ship by default, so Discover opened without browseable content. Plugin installation remains under `/plugins → Install bundle` and `Bundles`. Removed the `@deepseek-ai/dsh-plugin-market` Host row, its Creator preset tool row and package dependencies, the **Plugin market** settings form, and Discover/index-source management UI.
 
+### Fixed
+
+- Migrated existing Profile and home patch rows so a retained `tmux-context` row written with the legacy `@agi-fans/dsh-tui/tmux-settings` package name follows the renamed multiplexer settings entry without losing its `enabled` or refresh configuration, and retired leftover `plugin-market` / `tool-plugin-market` rows during startup cleanup and `omdsh doctor`.
+- Hardened multiplexer location queries: added a 3-second query timeout, validated pane/terminal identifiers and process IDs, rejected option-like or control-character environment values, restored deterministic provider precedence with current Herdr ahead of legacy Zellij variables, validated legacy Herdr pane membership, stopped trusting `HERDR_BIN_PATH`, and logged mount failures even when no TUI notice host is available.
+- Fixed session preference rendering: detailed per-turn usage now appears for completed pure-text turns without a process group, trailing process blocks render when a run is expanded, and **Detailed** work-step display expands thinking inside visible work steps instead of duplicating the **Next message** collapse timing.
+
 ## [0.36.0] - 2026-12-30
 
 ### Changed

@@ -12,15 +12,17 @@ function harness(hasTui = true) {
   const dispose = vi.fn(async () => {})
   const plugin = vi.fn(async () => ({ dispose }))
   const notice = vi.fn()
+  const warn = vi.fn()
   let update: () => Promise<void>
   let cleanup: () => Promise<void>
   const ctx = {
     get: (service: string) => (service === 'tui' && hasTui ? { notice } : undefined),
     plugin,
+    logger: { warn },
     on: (_name: string, callback: () => Promise<void>) => { update = callback },
     effect: (callback: () => () => Promise<void>) => { cleanup = callback() },
   } as unknown as Context
-  return { ctx, config, values, dispose, plugin, notice, update: () => update!(), cleanup: () => cleanup!() }
+  return { ctx, config, values, dispose, plugin, notice, warn, update: () => update!(), cleanup: () => cleanup!() }
 }
 
 describe('default-on multiplexer location context lifecycle', () => {
@@ -39,6 +41,7 @@ describe('default-on multiplexer location context lifecycle', () => {
   it.each([
     ['tmux', { TMUX_PANE: '%1' }],
     ['zellij', { ZELLIJ_PANE_ID: 'terminal_1', ZELLIJ_SESSION_NAME: 'dev' }],
+    ['herdr hc', { HC_TERMINAL_ID: 't9r' }],
     ['herdr', { HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p2', HERDR_SOCKET_PATH: '/tmp/herdr.sock' }],
   ] as const)('mounts inside a POSIX %s pane by default and disposes before remounting or turning off', async (_kind, env) => {
     const h = harness()
@@ -72,7 +75,19 @@ describe('default-on multiplexer location context lifecycle', () => {
       expect.stringContaining('Multiplexer location context is disabled: Minimum refresh interval must be a non-negative integer.'),
       { level: 'error' },
     )
+    expect(h.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Multiplexer location context is disabled: Minimum refresh interval must be a non-negative integer.'),
+    )
     await h.cleanup()
+
+    const failedHeadless = harness(false)
+    failedHeadless.values.enabled = true
+    failedHeadless.values.refreshIntervalMs = -1
+    await apply(failedHeadless.ctx, failedHeadless.config, { platform: 'linux', env: { HC_TERMINAL_ID: 't9r' } })
+    expect(failedHeadless.warn).toHaveBeenCalledWith(
+      expect.stringContaining('Multiplexer location context is disabled:'),
+    )
+    await failedHeadless.cleanup()
 
     const headless = harness(false)
     headless.values.enabled = true

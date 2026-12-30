@@ -39,10 +39,10 @@ Standard、PTC 和 Creator 预设会携带时钟读数，至少每十分钟刷�
 在 POSIX 上的真实 **tmux**、**Herdr** 或 **Zellij** 窗格中运行时，内置的 **终端多路复用位置上下文** 会在回合第一步注入当前位置。它默认开启，不在这些环境中时完全不挂载，因此在普通终端中零开销。
 
 - **tmux：** 先校验进程 tty 与目标 tmux 窗格 tty 一致，再报告 session、window、pane、激活标记和窗口布局。
-- **Herdr：** 同时支持当前 `herdr-core` / `herdr-app` 协议（通过 `HC_TERMINAL_ID`、`hc get` 和 `herdr-app ls/status` 报告空间、标签、窗格、焦点、尺寸与 cwd）以及旧版 `HERDR_ENV` / `HERDR_PANE_ID` 布局 CLI。
-- **Zellij：** 调用 `zellij action list-panes --json`，用 `ZELLIJ_PANE_ID` 校验调用窗格，并报告 session/tab/pane 的位置尺寸、焦点、浮动和全屏状态。
+- **Herdr：** 同时支持当前 `herdr-core` / `herdr-app` 协议（通过 `HC_TERMINAL_ID`、`hc get` 和 `herdr-app ls/status` 报告空间、标签、窗格、焦点、尺寸与 cwd）以及旧版 `HERDR_ENV` / `HERDR_PANE_ID` 布局 CLI。当前协议要求查询到的终端地址与解析出的终端一致；旧版协议要求 `HERDR_PANE_ID` 存在于返回布局中。
+- **Zellij：** 调用 `zellij action list-panes --json`，要求 `ZELLIJ_PANE_ID` 存在于返回的窗格列表中，并报告 session/tab/pane 的位置尺寸、焦点、浮动和全屏状态。
 
-只有稳定位置相对上次注入发生变化时才会再次注入。`refreshIntervalMs`（默认 `0`）可设置两次注入的最小间隔，仍保留在插件高级字段或 YAML 中。只读取自己窗格及同标签窗格的元数据——从不读取窗格正文或屏幕内容——查询失败也不会中断回合。如果同时继承了多个多路复用环境变量，按 tmux、Zellij、Herdr 的顺序尝试。配置入口：`/settings` → **插件 → 工具 → 终端多路复用位置上下文**。
+只有稳定位置相对上次注入发生变化时才会再次注入。`refreshIntervalMs`（默认 `0`）可设置两次注入的最小间隔，仍保留在插件高级字段或 YAML 中。只读取自己窗格及同标签窗格的元数据——从不读取窗格正文或屏幕内容——查询失败也不会中断回合。查询有短超时保护，畸形或以选项形式开头的环境变量会被忽略。只有 tmux 会把进程 tty 与窗格 tty 对比；其他提供方依靠环境中的窗格/终端标识与提供方实时列表匹配，因此嵌套其他终端后继承的变量仍可能指向一个存活的父窗格。如果同时继承了多个多路复用环境变量，按 tmux、当前 Herdr、旧版 Herdr、Zellij 的顺序尝试。配置入口：`/settings` → **插件 → 工具 → 终端多路复用位置上下文**。
 
 ## 4. 引用、历史与交付物
 

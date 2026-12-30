@@ -966,6 +966,7 @@ function groupMemberLines(
   const full = block.kind === 'tool' && (options.toolsExpanded === true || context.matches.has(index) || options.expandedTools?.has(block.callId) === true)
   const raw = block.kind === 'tool' && (options.toolsExpanded === true || options.rawTools?.has(block.callId) === true || context.matches.has(index))
   const thinkingOpen = options.hideThinking === false
+    || options.transcriptView === 'detailed'
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
   const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
   const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, thinkingOpen, options.hideThinking !== false, options.transcriptView ?? 'standard', ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
@@ -1648,7 +1649,8 @@ function cachedBlockLines(
     && cached.expanded === expanded
     && cached.omitReasoning === omitReasoning
     && cached.hideThinking === (options.hideThinking !== false)
-    && cached.thinkingOpen === (block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true)
+    && cached.thinkingOpen === (block.kind === 'assistant'
+      && (options.expandedReasoning?.has(reasoningKey(block)) === true || options.transcriptView === 'detailed'))
     && cached.settledReasoningPreview === settledReasoningPreview
     && cached.mathMode === options.mathMode
     && cached.mermaidMode === options.mermaidMode
@@ -1674,7 +1676,8 @@ function cachedBlockLines(
         ...(options.resolveLink === undefined ? {} : { resolveLink: options.resolveLink }),
         ...(options.linkScope === undefined ? {} : { linkScope: options.linkScope }),
         hideThinking: options.hideThinking !== false,
-        thinkingOpen: block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true,
+        thinkingOpen: block.kind === 'assistant'
+          && (options.expandedReasoning?.has(reasoningKey(block)) === true || options.transcriptView === 'detailed'),
         settledReasoningPreview,
         expandedOutput: options.expandedOutputs?.has(block) === true || (block.kind === 'notice' && expanded),
         outputExpandKey: options.turnDetailsKey ?? 'Ctrl+O',
@@ -2207,7 +2210,7 @@ function renderTranscriptBody(
   // to force its own group open.
   const groups = resumeGroups ?? turnGroups(state)
   let latestCompletedTurn: number | undefined
-  if (transcriptView === 'detailed' || collapseTiming === 'next-input') {
+  if (collapseTiming === 'next-input') {
     for (let index = groups.length - 1; index >= 0; index -= 1) {
       const group = groups[index]!
       if (!group.live && group.turn !== undefined) {
@@ -2240,6 +2243,19 @@ function renderTranscriptBody(
   // navigation offset below may point elsewhere; the mark must not follow it.
   const drawnThoughts = new Map<number, number | undefined>()
   const lastOfTurn = new Map<number, number>()
+  const lastBlockOfTurn = new Map<number, number>()
+  for (let at = 0; at < state.blocks.length; at += 1) {
+    const candidate = state.blocks[at]!
+    if (candidate.kind === 'workspace' && !showFileChanges) continue
+    const turn = candidate.kind === 'assistant' || candidate.kind === 'workspace'
+      ? candidate.turn
+      : candidate.kind === 'tool'
+        ? candidate.turn
+        : candidate.kind === 'notice' && candidate.process !== undefined
+          ? candidate.process.turn
+          : undefined
+    if (turn !== undefined) lastBlockOfTurn.set(turn, at)
+  }
   for (let index = resume === undefined ? 0 : resumeTailGroupStart; index < groups.length; index += 1) {
     const group = groups[index]!
     for (let at = Math.max(startBlock, group.start); at < group.until; at += 1) groupOf[at - startBlock] = index
@@ -2440,7 +2456,7 @@ function renderTranscriptBody(
         // array, and spreading it into a call overflows the argument limit.
         const trailing = state.blocks[at]
         const failed = trailing?.kind === 'notice' && trailing.level === 'error'
-        if (group.live || opened || failed) {
+        if (group.live || shown || failed) {
           const rows = groupMemberLines(at, context)
           if (rows.length > 0 && lines.length > 0 && (!compactProcessRow(at, context) || !compactProcessRow(at - 1, context))) lines.push('')
           offsets.set(at, lines.length - bodyRow)
@@ -2529,6 +2545,23 @@ function renderTranscriptBody(
     regionsAt(index, lines.length, rendered.length, expanded)
     appendAll(lines, rendered)
     blockDrawStarts[index] = blockStarts[index]!
+    const usageTurn = block.kind === 'assistant' || block.kind === 'workspace'
+      ? block.turn
+      : block.kind === 'tool'
+        ? block.turn
+        : block.kind === 'notice' && block.process !== undefined
+          ? block.process.turn
+          : undefined
+    if (performanceUsage === 'detailed' && usageTurn !== undefined
+      && lastBlockOfTurn.get(usageTurn) === index
+      && !lastOfTurn.has(usageTurn)
+      && !(state.status === 'running' && state.turn === usageTurn && state.turnSpans?.[usageTurn]?.end === undefined)) {
+      const usage = state.turnUsage?.[usageTurn]
+      if (usage !== undefined) {
+        if (lines.length > 0) lines.push('')
+        lines.push(turnUsageLine(usage, theme, options.width))
+      }
+    }
     previous = block
   }
   // Streaming text and a call settling change rows in place without changing
