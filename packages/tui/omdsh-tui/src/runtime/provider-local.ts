@@ -5055,6 +5055,8 @@ export class LocalTui implements TuiService {
     const previous = options.persist ? this.prefs() : undefined
     const version = options.persist ? ++this.#prefsVersion : this.#prefsVersion
     const previousMotion = this.#motion
+    const previousHideThinking = this.#hideThinking
+    const previousTranscriptView = this.#transcriptView
     this.#workspacePress = undefined
     this.#linkPress = undefined
     this.#uiLanguage = prefs.uiLanguage ?? 'auto'
@@ -5076,6 +5078,10 @@ export class LocalTui implements TuiService {
     this.#showFileChanges = prefs.showFileChanges !== false
     this.#foldedReplies = prefs.foldedReplies === 'final' ? 'final' : 'all'
     this.#transcriptView = prefs.transcriptView ?? 'standard'
+    if (previousHideThinking !== this.#hideThinking || previousTranscriptView !== this.#transcriptView) {
+      this.#expandedReasoning.clear()
+      this.#closedReasoning.clear()
+    }
     this.#collapseTiming = prefs.collapseTiming ?? 'completion'
     this.#performanceUsage = prefs.performanceUsage ?? 'compact'
     this.#mouseInteraction = prefs.mouseInteraction ?? 'auto'
@@ -5593,10 +5599,10 @@ export class LocalTui implements TuiService {
     const show = !allShown
     this.#expandedReasoning.clear()
     this.#closedReasoning.clear()
+    this.#applyPrefs({ ...this.prefs(), hideThinking: !show }, { persist: true, forceToolsSync: false })
     if (!show && (this.#transcriptView === 'detailed' || this.#transcriptView === 'verbose')) {
       for (const key of reasoningKeys) this.#closedReasoning.add(key)
     }
-    this.#applyPrefs({ ...this.prefs(), hideThinking: !show }, { persist: true, forceToolsSync: false })
     this.#showTransientStatus(uiText(resolveUiLanguage(this.#uiLanguage), show ? 'Thinking: shown' : 'Thinking: hidden'))
   }
 
