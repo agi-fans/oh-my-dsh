@@ -380,7 +380,7 @@ function statusSettingItems(prefs: TuiPrefs): SettingItem[] {
  * config, so it is applied through the `features` apply domain instead.
  */
 function featureSettingItems(features: FeatureStates): SettingItem[] {
-  return FEATURE_TOGGLES.filter(feature => feature.hidden !== true).map(feature => ({
+  return FEATURE_TOGGLES.map(feature => ({
     id: `feature:${feature.id}`,
     group: 'Optional features',
     label: feature.label,
@@ -501,7 +501,7 @@ export function createSettings(
 
 
 interface SettingsSection {
-  id: 'general' | 'models' | 'plugins' | 'terminal' | 'advanced'
+  id: 'general' | 'models' | 'plugins' | 'terminal'
   label: string
   start: number
   end: number
@@ -558,7 +558,6 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
           : ['checkUpdates', 'startupChangelog'].includes(item.id) ? 'Startup' : 'Notifications',
     })), ...actions('Input')].sort((a, b) => ['Appearance', 'Input', 'Notifications', 'Startup'].indexOf(a.group ?? '') - ['Appearance', 'Input', 'Notifications', 'Startup'].indexOf(b.group ?? '')).concat(
       statusSettingItems(state.prefs).map(item => ({ ...item, behavior: 'Profile · Saves immediately · Applies now', resettable: item.action === undefined, group: 'Status line' }))) },
-    { id: 'advanced' as const, label: 'Advanced', items: groupSettingItems(owned('advanced'), ['Additional fields', 'Plugin configuration'], 'Plugin configuration') },
   ].filter(group => group.items.length > 0)
 }
 

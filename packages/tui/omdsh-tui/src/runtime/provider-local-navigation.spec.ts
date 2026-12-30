@@ -223,6 +223,27 @@ it('releases roster selection when the composer is clicked', async () => {
   expect((await submission)?.text).toBe('parent draft')
 })
 
+it('releases Timeline selection when the composer is clicked', async () => {
+  const f = fixture()
+  const off = f.tui.setTimelineHandler(async () => {})
+  try {
+    f.tui.setSession({
+      id: 'root', recent: [],
+      controls: { timeline: { treeId: 't', title: 'Refactor', progress: 0.5, completed: 1, total: 2 } },
+    })
+    f.input.write('\x1b[A')
+    await f.flush()
+    expect(f.rows().join('\n')).toContain('Enter open')
+    f.click(f.rows().findLastIndex(row => row.includes('🐳')), 1)
+    f.input.write('draft')
+    await f.flush()
+    const screen = f.rows().join('\n')
+    expect(screen).toContain('draft')
+    expect(screen).not.toContain('Enter open')
+    expect(screen).toContain('Alt+T')
+  } finally { off() }
+})
+
 it('jumps across prompts with a nonempty draft without forking or changing native history', async () => {
   const f = fixture()
   f.tui.replaceSession(transcript(16), undefined, 'idle', 'open')

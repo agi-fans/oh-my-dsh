@@ -28,8 +28,6 @@ export interface FeatureToggle {
   description: string
   /** Whether the shipped composition mounts it. */
   enabledByDefault: boolean
-  /** Hidden from the generic Optional features list because a dedicated owner exposes it. */
-  hidden?: boolean
 }
 
 export function featureRowIds(feature: FeatureToggle): readonly string[] {
@@ -61,33 +59,10 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
     enabledByDefault: true,
   },
   {
-    id: 'subagent-oar',
-    rowIds: ['subagent-oar-codex', 'subagent-oar-claude', 'tool-subagent-oar'],
-    label: 'OAR external subagents (experimental)',
-    description: 'Delegate one-shot tasks to locally installed Codex or Claude Code through OAR. Off removes subagent_oar and its provider rows; requires codex or claude on PATH.',
-    enabledByDefault: true,
-    hidden: true,
-  },
-  {
-    id: 'subagent-oar-experimental',
-    rowIds: ['subagent-oar-antigravity', 'subagent-oar-grok', 'subagent-oar-kimi', 'subagent-oar-opencode', 'subagent-oar-pi'],
-    label: 'Additional OAR runtimes (experimental)',
-    description: 'Expose Antigravity, Grok, Kimi Code, OpenCode, and Pi through subagent_oar. Off by default: OAR runs the CLI runtimes in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox.',
-    enabledByDefault: false,
-    hidden: true,
-  },
-  {
     id: 'repeat-tool-reminder',
     label: 'Repeat-tool reminder',
     description: 'Nudge the model out of identical tool-call loops. Off removes the advisory text those nudges add to the context.',
     enabledByDefault: true,
-  },
-  {
-    id: 'exec-host-policy',
-    rowIds: ['exec-host', 'exec-host-ssh-config', 'exec-host-policy'],
-    label: 'Remote SSH environments (experimental)',
-    description: 'Discover SSH hosts from ~/.ssh/config and run file, search, shell and PTC tools remotely via /env. Off by default.',
-    enabledByDefault: false,
   },
   {
     id: 'forge',
@@ -104,27 +79,12 @@ export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
   },
 ]
 
-/**
- * Apply one feature toggle while preserving OAR group invariants:
- * turning off core OAR turns off additional runtimes, and enabling additional
- * runtimes enables core OAR so subagent_oar is mounted.
- */
 export function applyFeatureToggle(features: FeatureStates, id: string, enabled: boolean): Record<string, boolean> {
-  const next: Record<string, boolean> = { ...features, [id]: enabled }
-  if (id === 'subagent-oar') {
-    if (!enabled) next['subagent-oar-experimental'] = false
-  } else if (id === 'subagent-oar-experimental' && enabled) {
-    next['subagent-oar'] = true
-  }
-  return next
+  return { ...features, [id]: enabled }
 }
 
-/** Clamp loaded feature states to the OAR group invariants. */
 export function normalizeFeatureStates(features: FeatureStates): Record<string, boolean> {
-  const next: Record<string, boolean> = { ...features }
-  if (next['subagent-oar'] === false) next['subagent-oar-experimental'] = false
-  if (next['subagent-oar-experimental'] === true) next['subagent-oar'] = true
-  return next
+  return { ...features }
 }
 
 /** Opening delimiter of the block this module owns. */
@@ -176,6 +136,8 @@ export function replaceFeatureBlock(text: string, block: string): string {
   const begin = text.indexOf(FEATURE_BLOCK_BEGIN)
   const end = text.indexOf(FEATURE_BLOCK_END)
   if (begin < 0 || end < 0 || end < begin) {
+    const emptyArray = replaceEmptyArrayPatch(text, block)
+    if (emptyArray !== undefined) return emptyArray
     const head = text.trimEnd()
     return head === '' ? block : `${head}\n\n${block}`
   }
@@ -184,6 +146,20 @@ export function replaceFeatureBlock(text: string, block: string): string {
   const head = before === '' ? '' : `${before}\n\n`
   const tail = after.trim() === '' ? '' : `\n${after}`
   return `${head}${block.trimEnd()}${tail}\n`
+}
+
+/** Replace a lone top-level `[]` patch value while keeping surrounding comments. */
+function replaceEmptyArrayPatch(text: string, block: string): string | undefined {
+  const lines = text.split('\n')
+  const content = lines.filter(line => line.trim() !== '' && !line.trimStart().startsWith('#'))
+  if (content.length !== 1 || content[0]!.trim() !== '[]') return undefined
+  const index = lines.findIndex(line => line.trim() === '[]')
+  if (index < 0) return undefined
+  const head = lines.slice(0, index).join('\n').trimEnd()
+  const tail = lines.slice(index + 1).join('\n').trim()
+  const body = block.trimEnd()
+  if (body.split('\n').every(line => line.trim() === '' || line.trimStart().startsWith('#'))) return text
+  return `${head === '' ? '' : `${head}\n`}${body}${tail === '' ? '' : `\n${tail}`}\n`
 }
 
 /**

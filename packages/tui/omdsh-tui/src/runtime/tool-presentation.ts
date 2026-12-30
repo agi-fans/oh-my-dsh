@@ -7,7 +7,6 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ToolCallView, ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import type { TuiToolPresentation } from '../chrome/tool-renderers.ts'
-import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 export const name = 'omdsh-tool-presentation'
@@ -99,9 +98,6 @@ class HarnessToolPresentation implements ToolPresentationBridge {
   }
 
   #location(agent: Agent, initial = false): Location {
-    const policy = !initial && typeof this.#ctx.get === 'function' ? this.#ctx.get('execHostPolicy') : undefined
-    const current = typeof policy?.currentHost === 'function' ? policy.currentHost(agent.session) : undefined
-    if (current?.kind === 'exec-host') return { cwd: current.cwd, remoteHost: current.id }
     const service = typeof this.#ctx.get === 'function' ? this.#ctx.get('workingDirectory') : undefined
     const cwd = initial ? agent.session.header?.cwd ?? service?.defaultDirectory : service?.get(agent.session) ?? agent.session.header?.cwd
     return { cwd, remoteHost: undefined }

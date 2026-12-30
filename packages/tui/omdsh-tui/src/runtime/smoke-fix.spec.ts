@@ -63,7 +63,7 @@ const ok = (id: string, seq: number): SessionEvent =>
 const screen = (t: ScrollingTerminal): string => t.visible().join('\n')
 
 describe('the repaired defects, on a real terminal', () => {
-  it('paints queued tool failure facts before folding the completed turn without replaying native history', () => {
+  it('folds a queued failed call into the completed turn summary without replaying native history', () => {
     const term = new ScrollingTerminal(100, 30)
     term.history.push('existing shell output')
     const tui = new LocalTui(term, 'model', false, 'dark', undefined, { streamRenderMs: 60_000 })
@@ -75,11 +75,11 @@ describe('the repaired defects, on a real terminal', () => {
     expect(term.captured).not.toContain('LAST_TOOL_OUTPUT')
     tui.event(ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 17000))
     const painted = stripAnsi(term.captured)
-    expect(painted.indexOf('LAST_TOOL_OUTPUT')).toBeGreaterThan(-1)
-    expect(painted.indexOf('Worked for 16s')).toBeGreaterThan(painted.indexOf('LAST_TOOL_OUTPUT'))
+    expect(painted).toContain('Worked for 16s')
+    expect(painted).toContain('1 failed')
     expect(screen(term)).toContain('Worked for 16s')
     expect(screen(term)).toContain('FINAL_ANSWER')
-    expect(screen(term)).toContain('LAST_TOOL_OUTPUT')
+    expect(screen(term)).not.toContain('LAST_TOOL_OUTPUT')
     expect(term.scrollback()[0]).toBe('existing shell output')
     expect(term.captured).not.toContain('\x1b[3J')
     const rows = term.visible()
@@ -102,10 +102,14 @@ describe('the repaired defects, on a real terminal', () => {
     })
     // The later tool acknowledgement must not erase the job's failure.
     tui.event(ev('tool/result', { message: { role: 'tool', toolCallId: 'shell-1', content: [{ type: 'text', text: 'started background job bash-1' }] } }, 4))
+    const live = screen(term)
+    expect(live).toContain('Run project tests')
+    expect(live).toContain('exit code: 3')
     tui.event(ev('turn/end', { turn: 1, reason: { kind: 'completed' } }, 5))
     tui.setStatus('idle')
-    expect(screen(term)).toContain('Run project tests')
-    expect(screen(term)).toContain('exit code: 3')
+    expect(screen(term)).toContain('1 failed')
+    expect(screen(term)).not.toContain('Run project tests')
+    expect(screen(term)).not.toContain('exit code: 3')
     expect(screen(term)).not.toContain('Background job')
     expect(term.scrollback().slice(0, history.length)).toEqual(history)
     expect(term.captured).not.toContain('\x1b[3J')

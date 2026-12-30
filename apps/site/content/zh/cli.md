@@ -11,7 +11,7 @@ description: omdsh 命令行完整参考：启动参数、omdsh doctor 诊断、
 ```text
 omdsh [options] [prompt...]
 omdsh doctor [--json]
-omdsh exec --json [--model <route>] [--provider <route>] [--env <host[:path]>] [--resume <id>] [--] [prompt...]
+omdsh exec --json [--model <route>] [--provider <route>] [--resume <id>] [--] [prompt...]
 omdsh plugin add|update|remove|list [args...]
 omdsh completions bash|zsh|fish
 ```
@@ -24,7 +24,6 @@ omdsh completions bash|zsh|fish
 |---|---|
 | `--model <route>` | 指定本次进程的模型（覆盖 `OMDSH_MODEL`，默认 `deepseek-flash`）。 |
 | `--provider <route>` | 指定本次进程的服务商（覆盖 `OMDSH_PROVIDER`，默认 `deepseek-official`）。 |
-| `--env <主机[:路径]>` | 将模型工具定向到已发现的 SSH 主机（或 `local`），本次启动自动临时启用远端 SSH 执行环境，不改动已保存的 profile 补丁。 |
 | `-r, --resume <session-id>` | 恢复指定历史会话。 |
 | `--dump-config` | 打印最终组装的插件与配置树并退出（用于排查配置和插件）。 |
 | `-h, --help` | 显示命令行帮助。 |
@@ -67,9 +66,8 @@ omdsh exec --json "概括当前仓库的目录结构与测试命令" > run.ndjso
 omdsh exec --json "检查 src/auth 是否有未处理的异常" \
   | jq -r 'select(.type == "run.finished") | if .data.error then "ERROR(\(.data.error.code)): \(.data.error.message)" else .data.text end'
 
-# 3. 从标准输入读取长提示（上限 8 MiB）、指定远端 SSH 环境，或续跑已有会话
+# 3. 从标准输入读取长提示（上限 8 MiB）或续跑已有会话
 cat spec.md | omdsh exec --json - > run.ndjson
-omdsh exec --json --env build:/srv/app "在远端运行测试套件" > run.ndjson
 omdsh exec --json --resume <session-id> "继续完成剩余单元测试" > run.ndjson
 ```
 

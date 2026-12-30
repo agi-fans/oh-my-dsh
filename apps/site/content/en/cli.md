@@ -11,7 +11,7 @@ Running `omdsh` launches the interactive TUI by default. Subcommands handle read
 ```text
 omdsh [options] [prompt...]
 omdsh doctor [--json]
-omdsh exec --json [--model <route>] [--provider <route>] [--env <host[:path]>] [--resume <id>] [--] [prompt...]
+omdsh exec --json [--model <route>] [--provider <route>] [--resume <id>] [--] [prompt...]
 omdsh plugin add|update|remove|list [args...]
 omdsh completions bash|zsh|fish
 ```
@@ -24,7 +24,6 @@ Positional prompt arguments launch omdsh and submit the joined text as the first
 |---|---|
 | `--model <route>` | Model for this run (overrides `OMDSH_MODEL`; defaults to `deepseek-flash`). |
 | `--provider <route>` | Provider for this run (overrides `OMDSH_PROVIDER`; defaults to `deepseek-official`). |
-| `--env <host[:path]>` | Run model tools on a discovered SSH host (or `local`), temporarily enabling SSH execution hosts for this run without editing your saved profile patch. |
 | `-r, --resume <session-id>` | Reopen a durable session by ID. |
 | `--dump-config` | Print the resolved plugin and config tree and exit. |
 | `-h, --help` | Show CLI help. |
@@ -67,9 +66,8 @@ omdsh exec --json "Summarize this repository's structure and test commands" > ru
 omdsh exec --json "Check src/auth for unhandled errors" \
   | jq -r 'select(.type == "run.finished") | if .data.error then "ERROR(\(.data.error.code)): \(.data.error.message)" else .data.text end'
 
-# 3. Read a long prompt from stdin (up to 8 MiB), target a remote SSH host, or continue an existing session
+# 3. Read a long prompt from stdin (up to 8 MiB) or continue an existing session
 cat spec.md | omdsh exec --json - > run.ndjson
-omdsh exec --json --env build:/srv/app "Run the remote test suite" > run.ndjson
 omdsh exec --json --resume <session-id> "Finish the remaining unit tests" > run.ndjson
 ```
 

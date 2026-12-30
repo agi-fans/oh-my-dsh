@@ -178,10 +178,6 @@
     "./timeline-runtime": {
       "types": "./lib/runtime/timeline-runtime.d.ts",
       "default": "./lib/runtime/timeline-runtime.js"
-    },
-    "./oar-runtime": {
-      "types": "./lib/runtime/oar-runtime.d.ts",
-      "default": "./lib/runtime/oar-runtime.js"
     }
   },
   "files": [
@@ -215,8 +211,6 @@
     "@deepseek-ai/dsh-credentials": "0.4.0-rc.2",
     "@deepseek-ai/dsh-cua": "0.4.0-rc.2",
     "@deepseek-ai/dsh-deepseek-account": "0.4.0-rc.2",
-    "@deepseek-ai/dsh-exec-host": "0.4.0-rc.2",
-    "@deepseek-ai/dsh-exec-host-policy": "0.4.0-rc.2",
     "@deepseek-ai/dsh-experimental-forge": "0.4.0-rc.2",
     "@deepseek-ai/dsh-experimental-forge-session": "0.4.0-rc.2",
     "@deepseek-ai/dsh-file-reference": "0.4.0-rc.2",

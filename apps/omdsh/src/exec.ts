@@ -33,7 +33,7 @@ export async function readExecPrompt(args: readonly string[], input: NodeJS.Read
 }
 
 export async function runExec(
-  invocation: Pick<OmdshInvocation, 'prompt' | 'resume' | 'env'>,
+  invocation: Pick<OmdshInvocation, 'prompt' | 'resume'>,
   version: string,
   options: { shutdownTimeoutMs?: number } = {},
 ): Promise<number> {
@@ -85,7 +85,7 @@ export async function runExec(
     const prompt = await readExecPrompt(invocation.prompt, process.stdin, stopped.signal)
     if (prompt.trim() === '') throw new ExecInputError('The prompt is empty.')
     stopped.signal.throwIfAborted()
-    ctx = await Promise.race([mountOmdsh({ args: [], mode: 'exec', ...(invocation.env === undefined ? {} : { enableExecHost: true }), exit: code => { fatal = new Error(`A plugin requested application exit (${code}).`); stopped.abort(fatal) },
+    ctx = await Promise.race([mountOmdsh({ args: [], mode: 'exec', exit: code => { fatal = new Error(`A plugin requested application exit (${code}).`); stopped.abort(fatal) },
       onContext: current => {
         ctx = current
         const abortBoot = (): void => { void current.fiber.dispose().catch(onFatal) }
@@ -102,7 +102,6 @@ export async function runExec(
     const consumer = execConsumer({
       prompt,
       ...(invocation.resume === undefined ? {} : { resume: invocation.resume }),
-      ...(invocation.env === undefined ? {} : { env: invocation.env }),
     }, output, stopped.signal)
     executionStarted = true
     await Promise.race([ctx.plugin(consumer.plugin), deadlineReached.promise])

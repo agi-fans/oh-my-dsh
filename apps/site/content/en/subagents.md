@@ -1,5 +1,5 @@
 ---
-description: Complete reference for built-in subagents, /team Agent Teams shared task boards, OAR external subagents, and depth/concurrency limits.
+description: Complete reference for built-in subagents, /team Agent Teams shared task boards, and depth/concurrency limits.
 ---
 
 # Subagents and Agent Teams
@@ -35,21 +35,7 @@ When multiple continuable subagents edit different parts of the same codebase co
 - Running `/team` while viewing a subagent automatically resolves to the root agent’s board.
 - **Concurrency & safety:** Backed by Compare-and-Set updates (up to **256** tasks per session tree). Tasks declare **`writeScopes`** so overlapping file/directory scopes surface explicit warnings before agents collide.
 
-## 3. External subagents: OAR (seven runtimes)
-
-omdsh delegates external one-shot tasks through OAR (`@deepseek-ai/dsh-experimental-subagent-oar` and `@deepseek-ai/dsh-experimental-tool-subagent-oar`), replacing the former bundled Codex and Claude Code platform runtimes with locally installed CLIs and the bundled Pi SDK:
-
-- **Where to configure:** `/settings` → **`Plugins` → `Agents` → `External agents (OAR)`** opens one hub that owns every OAR switch and lists only active runtimes (`Codex`, `Claude Code`, and additional agents once enabled). Open an active row to configure that runtime. OAR has no duplicate rows under **Optional features**.
-- **Default exposure:** `Codex` and `Claude Code` are enabled by default. **Enable additional agents** adds `Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, and `Pi` after a permission-boundary confirmation because OAR runs those CLI runtimes in YOLO / auto-approve mode, and Pi runs in-process with the workspace auto-trusted and no DSH sandbox. **Disable additional agents** removes just those five; **Disable external agents** unloads `subagent_oar` and all OAR runtimes.
-- **Readiness and installation:** the hub and each active runtime page show installation and sign-in status before delegation. A missing CLI runtime offers **Install runtime**, which displays OAR's vendor install plan and runs it after confirmation, plus **Recheck** after a manual install or sign-in. Antigravity is bridged automatically from the installed `agy` CLI (see below); sign-in and updates remain with each native CLI.
-- **Runtime requirements:** `codex`, `claude`, `grok`, `kimi`, and `opencode` must be installed on `PATH` (or named by their `OAR_*_BIN` override), signed in, and configured natively. `antigravity` uses a generated per-user launcher that runs the installed Antigravity CLI (`agy acp --process-per-session`) when needed; an existing `agy_acp_server.par` (or `agy_acp_server.exe` on Windows) on `PATH` or an explicit `OAR_ANTIGRAVITY_BIN` takes precedence. `pi` runs through the bundled Pi SDK with no separate executable. Enabled but missing executables are reported in the OAR hub and by `omdsh doctor`. Only Codex and Claude Code have upstream native e2e coverage; the other runtimes require real-environment verification.
-- **One tool, runtime selection:** the global `subagent_oar` tool accepts `runtime: "codex" | "claude" | "antigravity" | "grok" | "kimi" | "opencode" | "pi"`. When an additional runtime’s optional feature is off, its provider is not active and calls fail at invocation time. Native login, model defaults, tool settings, and native history remain with the selected runtime.
-- **Permissions:** native flags live in each provider’s launch arguments. The defaults are Codex `-c sandbox_mode="workspace-write"` and Claude `--permission-mode dontAsk --permission-prompts none`; there is no DSH approval UI for these external processes, and Claude without an explicit permission mode inherits OAR’s permission-bypass default. The additional CLI runtimes use OAR auto-approve / YOLO, and Pi executes in-process with no DSH sandbox or approval prompt.
-- **Configuration:** each active runtime’s settings page edits Model, Reasoning effort, and Timeout under Configuration, plus Launch arguments (not available for Pi) and Environment overrides under Advanced. Changes write the profile patch and reload the provider; launch arguments are a JSON string array that replaces the whole array.
-- **One-shot text-only tasks:** Returns only the selected root answer or safe failure notice to the parent, with no continuation, progress stream, or local child transcript. OAR owns the native processes, so DSH subprocess sandboxing and managed descendant cleanup do not apply; file changes made before cancellation remain.
-- Credential-shaped ambient environment variables are scrubbed before explicit environment overrides, so parent API keys are not leaked implicitly.
-
-## 4. Limits and advanced overrides
+## 3. Limits and advanced overrides
 
 ### Depth, concurrency, and allowed models
 

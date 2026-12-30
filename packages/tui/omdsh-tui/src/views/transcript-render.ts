@@ -1118,7 +1118,7 @@ function processGroupBody(group: ProcessGroup, context: GroupRenderContext): { l
   return { lines, offsets, spans }
 }
 
-/** A completed turn's duration and any failures remain visible when folded. */
+/** A completed turn's duration and failure count remain visible when folded. */
 function processGroupHeader(group: ProcessGroup, theme: Theme, width: number, elapsed?: string, expandKey = 'Ctrl+O'): string[] {
   const label = elapsed === undefined ? theme.text('Worked') : theme.text('Worked for {elapsed}', { elapsed })
   const failure = group.failures === 0 ? '' : theme.fg('error', ' · ' + theme.text('{count} failed', { count: group.failures }))
@@ -1687,7 +1687,7 @@ const PROCESS_LABELS: readonly { match: RegExp; label: string }[] = [
   { match: /^(web_search)$/, label: 'Search web' },
   { match: /^(web_fetch)$/, label: 'Fetch page' },
   {
-    match: /^(subagent|subagent_fork|subagent_isolated|subagent_codex|subagent_claude_code|subagent_oar|agent|ralph|workflow_run)$/, label: 'Run subagent',
+    match: /^(subagent|subagent_fork|subagent_isolated|subagent_codex|subagent_claude_code|agent|ralph|workflow_run)$/, label: 'Run subagent',
   },
   {
     match: /^(session_search|session_trace|session_event_read|session_event_search|session_event_trace)$/,
@@ -2282,10 +2282,10 @@ function renderTranscriptBody(
     const groupIndex = groupOf[index - startBlock] ?? -1
     if (groupIndex >= 0) {
       // A run is painted whole by its first block: the header, then its rows
-      // when open. A collapsed run still shows the rows that failed, because a
-      // header saying only "something failed" would hide the row that says
-      // what — and forcing the whole run open for one failed grep would undo
-      // the fold for the most common failure there is.
+      // when open. A collapsed run keeps failed calls inside the fold — matching
+      // DeepSeek Harness, where a failed call stays a member of its process
+      // group — while the header's failure count and any independent error
+      // notice keep the failure discoverable without opening every call.
       const group = groups[groupIndex]!
       if (lines.length > 0) lines.push('')
       const headerRow = lines.length
@@ -2321,13 +2321,10 @@ function renderTranscriptBody(
         for (let at = group.start; at < (group.answer ?? group.until); at += 1) {
           const member = state.blocks[at]!
           const reply = member.kind === 'assistant' && member.text !== ''
-          if (!reply && !(member.kind === 'tool' && member.status === 'error')
-            && !(member.kind === 'notice' && member.level === 'error')) continue
+          if (!reply && !(member.kind === 'notice' && member.level === 'error')) continue
           if (reply && lines.length > 0) lines.push('')
           offsets.set(at, lines.length - bodyRow)
-          const rows = member.kind === 'tool' ? toolRowLine(member, theme, options.width, -1, false, ptcSummaries.get(member.callId))
-            : reply ? cachedBlockLines(member, options, theme, themeName, depth, toolsExpanded, true) : groupMemberLines(at, context)
-          if (member.kind === 'tool') disclosureAt(at, lines.length)
+          const rows = reply ? cachedBlockLines(member, options, theme, themeName, depth, toolsExpanded, true) : groupMemberLines(at, context)
           regionsAt(at, lines.length, rows.length)
           appendAll(lines, rows)
         }
@@ -2377,12 +2374,9 @@ function renderTranscriptBody(
         // Appended one at a time: a long run's member can be a very large
         // array, and spreading it into a call overflows the argument limit.
         const trailing = state.blocks[at]
-        const failed = (trailing?.kind === 'notice' && trailing.level === 'error')
-          || (trailing?.kind === 'tool' && trailing.status === 'error')
+        const failed = trailing?.kind === 'notice' && trailing.level === 'error'
         if (group.live || opened || failed) {
-          const rows = !group.live && !opened && trailing?.kind === 'tool'
-            ? toolRowLine(trailing, theme, options.width, -1, false, ptcSummaries.get(trailing.callId))
-            : groupMemberLines(at, context)
+          const rows = groupMemberLines(at, context)
           if (rows.length > 0 && lines.length > 0 && (!compactProcessRow(at, context) || !compactProcessRow(at - 1, context))) lines.push('')
           offsets.set(at, lines.length - bodyRow)
           disclosureAt(at, lines.length)
@@ -3006,7 +3000,7 @@ export function formatAgentElapsed(agent: TuiSubagentView, now = Date.now()): st
   return `${Math.floor(ms / 60_000)}m${String(Math.floor((ms % 60_000) / 1_000)).padStart(2, '0')}s`
 }
 
-function subagentDisplayTitle(agent: { readonly name?: string; readonly label: string }): string {
+export function subagentDisplayTitle(agent: { readonly name?: string; readonly label: string }): string {
   return agent.name !== undefined && agent.name !== '' && agent.name !== agent.label
     ? `${agent.name} · ${agent.label}`
     : agent.label
@@ -3055,7 +3049,7 @@ export function renderSubagents(
   const headerBody = theme.bold(theme.fg('accent', theme.text('Agents')))
     + (counts.length === 0 ? '' : theme.fg('dim', ` · ${counts.join(' · ')}`))
     // Short enough to survive a narrow bar: the counts already use the width.
-    + theme.fg('dim', pointing ? ' · ' + theme.text('↑↓ · Enter open · Esc') : ' · ' + theme.text('↓ select'))
+    + theme.fg('dim', pointing ? ' · ' + theme.text('↑↓ · Enter open · Esc') : ' · ' + theme.text('↑↓ select'))
   const header = '  ' + (pointing ? theme.inverse(headerBody) : headerBody)
   const start = selected === undefined ? rosterPreviewStart(roster) : Math.max(0, Math.min(selected, items.length - SUBAGENT_PREVIEW))
   const end = Math.min(items.length, start + SUBAGENT_PREVIEW)

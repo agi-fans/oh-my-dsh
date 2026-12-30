@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { applyEvent, applyStreamChunk, blockLines, initialTranscript, renderInspectBanner, renderQueuedSubmissions, renderSubagents, renderTodos, renderTurnError, renderView, replayEvents, windowTranscript } from './event-views.ts'
+import { applyEvent, applyStreamChunk, blockLines, initialTranscript, processGroups, renderInspectBanner, renderQueuedSubmissions, renderSubagents, renderTodos, renderTurnError, renderView, replayEvents, windowTranscript } from './event-views.ts'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { createTheme, SPINNER, SYMBOL } from '../chrome/theme.ts'
 import { stripAnsi, visibleWidth } from '../chrome/width.ts'
@@ -833,13 +833,20 @@ describe('applyEvent', () => {
     expect(tools.map((block) => block.status)).toEqual(['ok', 'error'])
     expect(tools[0]?.output).toBe('a b')
     const frame = view(state)
-    // The two calls fold into one run; the failed one keeps its row under it.
+    // The two calls fold into one run; the failed one stays inside the fold
+    // while the header counts it, and opening the run restores its row.
     expect(frame.lines.some((line) => line.includes('Worked'))).toBe(true)
-    expect(frame.lines.some((line) => line.includes('✘ Read file'))).toBe(true)
+    expect(frame.lines.some((line) => line.includes('1 failed'))).toBe(true)
+    expect(frame.lines.some((line) => line.includes('✘'))).toBe(false)
+    const opened = renderView(state, {
+      width: 60, height: 24, model: 'deepseek-v4-flash', input: '', inputCursor: 0, colors: false,
+      openedGroups: new Set(processGroups(state.blocks).map(group => group.key)),
+    })
     // A settled successful call carries no checkmark: the mark said "the row
     // exists", which it always did. The failure is what still marks.
-    expect(frame.lines.some((line) => line.includes('✔'))).toBe(false)
-    expect(frame.lines.some((line) => line.includes('✘'))).toBe(true)
+    expect(opened.lines.some((line) => line.includes('✘ Read file'))).toBe(true)
+    expect(opened.lines.some((line) => line.includes('✔'))).toBe(false)
+    expect(opened.lines.some((line) => line.includes('✘'))).toBe(true)
     // The header is a lockup now, so the only frame on screen is the composer,
     // and that frame is a pair of rules rather than a box.
     expect(frame.lines.some((line) => stripAnsi(line).includes('🐳'))).toBe(true)
@@ -1576,7 +1583,7 @@ describe('renderView', () => {
     })
     const rows = frame.lines.map(stripAnsi)
     const text = rows.join('\n')
-    expect(text).toContain('Agents · 1 running · ↓ select')
+    expect(text).toContain('Agents · 1 running · ↑↓ select')
     expect(text).toContain('Explore auth · Running')
     expect(text).not.toContain('read src/auth.ts')
     // `text` is one joined string, so both sides are compared as character

@@ -103,7 +103,7 @@ Four boundaries keep your plugin well-behaved inside the terminal:
 - **Command names:** Lowercase with no leading `/`. `invocation.rawInput` contains the raw text after the command name.
 - **Prompting the user:** Inject `'tui'` and call `ctx.tui.prompt(...)` for choices, text input, or document readers. Never take over the TTY or read raw terminal bytes directly.
 - **Secrets:** Store sensitive credentials through `ctx.credentials`, never in plain config files.
-- **Plugin settings:** Declare a schema via `ctx.settings`—omdsh automatically renders and validates your fields under `/settings → Advanced`. Do not try to patch the `/settings` UI directly.
+- **Plugin settings:** Declare a schema via `ctx.settings`—omdsh automatically renders and validates your fields under `/plugins → Configure plugins`. Do not try to patch the `/settings` UI directly.
 
 ## Step 3: Install locally, verify, and iterate
 

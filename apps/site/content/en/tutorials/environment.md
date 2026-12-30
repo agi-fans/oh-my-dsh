@@ -10,13 +10,13 @@ The defaults work well out of the box. Use this guide whenever you want to adjus
 
 Run `/settings` and press `Enter`. The panel **docks directly above the live status footer** instead of taking over the whole screen—your conversation stays visible above and your real status footer stays visible right underneath.
 
-The panel is organized into four main tabs (a fifth `Advanced` tab appears only when an installed plugin exposes raw configuration fields):
+The panel is organized into four main tabs:
 
 | Tab | What it controls |
 |---|---|
 | `General` | UI language, update checks, startup release notes, access mode, and default/current Agent preset |
 | `Models` | DeepSeek account, built-in providers, and custom API endpoints |
-| `Plugins` | Built-in features (file recovery snapshots, Tmux context, Auto review, MCP, OAR external subagents) and third-party plugins |
+| `Plugins` | Built-in features (file recovery snapshots, Tmux context, Auto review, MCP) and third-party plugins |
 | `Terminal` | Theme, motion, mouse mode, keybindings, status footer, notifications, and input behavior |
 
 Navigation inside `/settings`:

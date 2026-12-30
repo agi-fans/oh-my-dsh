@@ -6,13 +6,24 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- Mark installed and not-installed OAR runtimes with status badges in **External agents (OAR)**, show installation and sign-in status on each runtime page, offer **Install runtime** to review and run OAR's vendor installer plan with progress, and add **Recheck** after manual installs or sign-in; `omdsh doctor` now reports enabled OAR runtime executable and Antigravity CLI bridge availability without starting processes.
+- Simplified `/settings` to match DeepSeek Harness's curated settings model: removed the top-level **Advanced** tab so unclaimed plugin fields stay under `/plugins → Configure plugins` or in YAML, and trimmed primary forms to their high-frequency fields—Shell now shows only default timeout and output limit, Tmux location context only its toggle, Command hooks only its compatibility selector, and Plugin market only its index URLs; deployment fields such as maximum timeout, spill limit, shutdown grace, refresh interval, hook config path, fetch timeout, and cache TTL remain available in advanced plugin configuration or the profile patch.
 
 ### Fixed
 
-- Bridge the installed Antigravity CLI (`agy acp --process-per-session`) to OAR's legacy `agy_acp_server.par` probe through a generated per-user launcher when no explicit `OAR_ANTIGRAVITY_BIN` or legacy server is present, so Antigravity delegations work without a manual wrapper while existing overrides still take precedence.
+- Hardened startup cleanup of retired Profile rows: trailing feature-toggle comments stay with the remaining file, files reduced to an empty patch stay valid for later feature writes, empty `insert` blocks keep their comments, and `/plugins → Configure plugins` group headings stay contiguous.
+- Fixed Agents bar keyboard navigation: `Up` now enters the nearest visible agent row, traverses every agent before falling back to prompt history when Timeline is unavailable, and typing releases the bar selection instead of being swallowed.
+- Kept external-agent inspection blocks append-only unless the same block is already at the tail, preserving historical block indices and scrollback boundaries when new transcript content arrives.
+- Restored numeric validation for Shell executor fields edited through `/plugins → Configure plugins`, and grouped/labeled advanced entries there so they no longer collide with primary forms.
+- Rendered external subagent inspection as a single structured summary under the agent's name (status, mode, session, parent, depth, activity, and the result or failure diagnostic carried by the parent's settlement notice) instead of a Markdown-collapsed `Completed · —` line, and replaced the previous detail block on repeat opens instead of appending duplicates.
+- Aligned stacked bar navigation with visual order: `Up` from an empty composer now highlights the nearest bar first (Agents before Timeline), `Down` from Timeline moves into Agents instead of leaving both bars selected, and the Agents bar advertises `↑↓` selection.
+- Collapsed turn summaries now hide failed tool-call rows with the rest of the process while keeping the header's failure count and independent error notices visible; expand the turn (`Ctrl+O`) or a call (`Alt+O`) to inspect failure details, matching DeepSeek Harness.
+
+### Removed
+
+- Removed the experimental OAR external-subagent integration: the `subagent_oar` tool, seven OAR runtime provider rows and their **External agents (OAR)** settings hub, the OAR runtime probe and Antigravity bridge services, `omdsh doctor` OAR runtime checks, the `subagent-oar` and `subagent-oar-experimental` feature toggles, and the `@botiverse/oar` and DSH OAR package dependencies; native subagents and `/team` Agent Teams remain unchanged. Existing profiles that still carry retired OAR override rows are migrated at startup: writable Profile and home patches are atomically cleaned with comments and other rows preserved before composition, while read-only layers are filtered in memory, keeping later settings edits and HMR free of rejected-patch warnings.
+- Removed the experimental Remote SSH execution environment feature to align with the desktop plugin set: the `exec-host`, `exec-host-ssh-config`, and `exec-host-policy` rows and their upstream packages and feature toggle, `/env` remote host switching and `/env allow` host management, `--env` CLI and `exec` targeting, and the footer `ssh:<host>` indicator are gone; local `/env dirs` workspace directory management and historical remote-session replay fallback remain. Existing profiles that still reference retired Remote SSH rows (including older `tool-exec-host` and `environment` rows) are cleaned by the same startup migration, or filtered in memory for read-only layers.
 
 ## [0.35.2] - 2026-12-29
 

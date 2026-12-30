@@ -418,6 +418,95 @@ describe('LocalTui (tty)', () => {
     }
   })
 
+  it('renders one structured external-agent detail block instead of appending duplicates', () => {
+    const term = new ScrollingTerminal(100, 40)
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      tui.event(ev('user/message', {
+        content: [
+          { type: 'text', text: 'Background subagent worker-demo finished. It cannot receive follow-up messages.' },
+          { type: 'text', text: 'Its closing message:' },
+          { type: 'text', text: '可用' },
+        ],
+        source: { kind: 'subagent-settled', form: 'notice', summary: 'Background subagent worker-demo finished.', stopReason: 'completed', senderSessionId: 'child-1' },
+        role: 'user', id: 'settled-1',
+      }, 2))
+      const agent = {
+        id: 'child-1', parentId: 'root', depth: 1, name: 'worker-demo', label: '验证 Worker',
+        phase: 'completed' as const, mode: 'external' as const,
+        activity: [{ text: 'read file', status: 'ok' as const }],
+      }
+      tui.setSubagents({ agents: [agent] })
+      press(term, '\x1b[B')
+      press(term, '\r')
+      press(term, '\x1b[B')
+      press(term, '\r')
+      const screen = term.visible().join('\n')
+      expect(screen).toContain('worker-demo · 验证 Worker')
+      expect(screen).toContain('Status: Completed')
+      expect(screen).not.toContain('Completed · —')
+      expect(screen).toContain('Mode: external')
+      expect(screen).toContain('Session:')
+      expect(screen).toContain('Parent:')
+      expect(screen).toContain('Depth: 1')
+      expect(screen).toContain('Result')
+      expect(screen).toContain('可用')
+      expect(screen.split('Status: Completed').length - 1).toBe(1)
+    } finally {
+      tui.dispose()
+    }
+  })
+
+  it('appends a new external-agent detail block after later transcript content', () => {
+    const term = new ScrollingTerminal(100, 60)
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      tui.setSubagents({ agents: [
+        { id: 'child-a', parentId: 'root', depth: 1, name: 'worker-a', label: '验证 A', phase: 'completed', mode: 'external', activity: [] },
+        { id: 'child-b', parentId: 'root', depth: 1, name: 'worker-b', label: '验证 B', phase: 'completed', mode: 'external', activity: [] },
+      ] })
+      press(term, '\x1b[B')
+      press(term, '\r')
+      tui.event(ev('user/message', { content: [{ type: 'text', text: 'intervening message' }], source: { kind: 'user' }, role: 'user', id: 'user-1' }, 3))
+      press(term, '\x1b[B')
+      press(term, '\x1b[B')
+      press(term, '\r')
+      const screen = term.visible().join('\n')
+      expect(screen).toContain('worker-a · 验证 A')
+      expect(screen).toContain('worker-b · 验证 B')
+      expect(screen.split('Status: Completed').length - 1).toBe(2)
+    } finally {
+      tui.dispose()
+    }
+  })
+
+  it('shows a failed external agent settlement diagnostic in its detail block', () => {
+    const term = new ScrollingTerminal(100, 40)
+    const tui = new LocalTui(term, 'm', false)
+    try {
+      tui.event(ev('user/message', {
+        content: [
+          { type: 'text', text: 'Background subagent bad-agent failed before it finished.' },
+          { type: 'text', text: 'It left no closing message.' },
+          { type: 'text', text: 'External subagent failure (stage: installation; category: not-found).' },
+        ],
+        source: { kind: 'subagent-settled', form: 'notice', summary: 'Background subagent bad-agent failed.', stopReason: 'error', senderSessionId: 'bad' },
+        role: 'user', id: 'settled-bad',
+      }, 1))
+      tui.setSubagents({ agents: [{ id: 'bad', depth: 1, name: 'bad-agent', label: '失败测试', phase: 'error', mode: 'external', activity: [] }] })
+      press(term, '\x1b[B')
+      press(term, '\r')
+      const screen = term.visible().join('\n')
+      expect(screen).toContain('bad-agent · 失败测试')
+      expect(screen).toContain('Status: Failed')
+      expect(screen).toContain('Result')
+      expect(screen).toContain('It left no closing message.')
+      expect(screen).toContain('External subagent failure (stage: installation; category: not-found).')
+    } finally {
+      tui.dispose()
+    }
+  })
+
   it('coalesces settlement event renders while busy but keeps control events immediate', () => {
     vi.useFakeTimers()
     const term = new FakeTerminal()

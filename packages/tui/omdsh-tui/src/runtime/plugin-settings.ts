@@ -19,7 +19,6 @@ import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
 import { SUBAGENT_SETTINGS_FIELDS, openSubagentSettings, subagentSettingsEntry } from './subagent-settings.ts'
 import { WEB_SETTINGS_FIELDS, openWebSettings, webSettingsEntry } from './web-settings.ts'
 import { formatAgentPreset } from '../session/session-configuration.ts'
-import { OAR_GROUP_ID, oarSettingsEntries, openOarGroupSettings, openOarSettings } from './oar-settings.ts'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import type { TuiPrompt, TuiService } from '../definition.ts'
@@ -40,13 +39,10 @@ interface ProductForm {
 }
 
 const SHELL_FORM: ProductForm = { label: 'Shell', section: 'tools', staged: true,
-  fields: { timeoutMs: 'Default timeout', maxTimeoutMs: 'Maximum timeout', maxOutputBytes: 'Output limit', maxSpillBytes: 'Retained output limit', graceMs: 'Shutdown grace' },
+  fields: { timeoutMs: 'Default timeout', maxOutputBytes: 'Output limit' },
   help: {
-    timeoutMs: 'Used when a command has no explicit timeout, capped by Maximum timeout. Accepts ms, s, m or h. Applies to new commands.',
-    maxTimeoutMs: 'Caps both default and requested command timeouts. A larger default is clamped to this limit. Applies to new commands.',
+    timeoutMs: 'Used when a command has no explicit timeout. Accepts ms, s, m or h. Applies to new commands.',
     maxOutputBytes: 'Default in-memory limit for each output stream; overflow spills to a temporary file. A command can override its stdout limit. Accepts B, KB, KiB, MB, MiB, GB or GiB.',
-    maxSpillBytes: 'Maximum bytes retained in each stream’s spill file. The in-memory tail has its own Output limit; a spill file may omit excess output. Applies to new commands.',
-    graceMs: 'Time allowed for a process to stop before forced termination. Applies to new commands; must not exceed 2147483647 ms.',
   } }
 
 
@@ -62,9 +58,9 @@ const PRODUCT_FORMS: Record<string, ProductForm> = {
   worktree: { label: 'Keep worktrees when archiving', behavior: 'Profile · Saves immediately · Applies now', section: 'tools', fields: { retainOnArchive: 'Keep worktrees when archiving' }, inline: 'retainOnArchive',
     effect: 'When off, archiving a session removes its clean, unreferenced Git worktree checkout while keeping the branch.' },
   'tmux-context': { label: 'Tmux location context', behavior: 'Profile · Saves immediately · Next turn', section: 'tools',
-    fields: { enabled: 'Tmux location context', refreshIntervalMs: 'Minimum refresh interval' }, inline: 'enabled',
+    fields: { enabled: 'Tmux location context' }, inline: 'enabled',
     effect: 'When enabled inside a real tmux pane, appends session, window, pane and layout context when the pane layout changes.' },
-  'hook-settings': { label: 'Command hooks', section: 'integrations', fields: { bridge: 'Hook compatibility', configPath: 'Configuration file' }, inline: 'bridge' },
+  'hook-settings': { label: 'Command hooks', section: 'integrations', fields: { bridge: 'Hook compatibility' }, inline: 'bridge' },
   web: { label: 'Web providers', section: 'integrations', fields: { searchProvider: 'Search provider', fetchProvider: 'Fetch provider' },
     effect: 'Default: deepseek-search-api and deepseek-fetch-api. Fallbacks: deepseek-official (Messages) and http (local). With more than one provider installed, an empty value is ambiguous.' },
   'web-deepseek-api': { label: 'Web search · API', section: 'integrations',
@@ -74,7 +70,7 @@ const PRODUCT_FORMS: Record<string, ProductForm> = {
     fields: { maxTokens: 'Token limit', maxUses: 'Search limit', apiKey: 'API key', apiKeyEnv: 'API key reference', baseURL: 'Endpoint', model: 'Model', apiVersion: 'API version' },
     effect: 'Fallback search provider: one auxiliary Messages turn. Select it under Web providers.' },
   'plugin-market': { label: 'Plugin market', behavior: 'Profile · Saves immediately · Applies now', section: 'integrations',
-    fields: { indexes: 'Market index URLs', fetchTimeoutMs: 'Fetch timeout', cacheTtlMs: 'Index cache TTL' },
+    fields: { indexes: 'Market index URLs' },
     effect: 'Index URLs browsed under /plugins → Discover. Edits apply immediately without restarting.' },
 }
 
@@ -225,6 +221,17 @@ function parseProductValue(field: ConfigField, text: string): unknown {
   return parseConfigValue(field, text)
 }
 
+const SHELL_NUMERIC_FIELDS: ReadonlySet<string> = new Set(['timeoutMs', 'maxTimeoutMs', 'maxOutputBytes', 'maxSpillBytes', 'graceMs'])
+
+/** Validate Shell executor fields consistently from curated forms and advanced plugin entries. */
+function validateShellFieldValue(ns: string, field: Pick<ConfigField, 'path'>, value: unknown): void {
+  if (ns !== 'bash' && ns !== 'pwsh') return
+  const key = field.path.length === 1 ? field.path[0] : undefined
+  if (key === undefined || !SHELL_NUMERIC_FIELDS.has(key)) return
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error('Enter a positive finite number.')
+  if (key === 'graceMs' && value > 2_147_483_647) throw new Error('Shutdown grace must not exceed 2147483647 ms.')
+}
+
 export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
@@ -272,7 +279,7 @@ export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
         description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
     ]
   })
-  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx, sections), ...modelSettingsEntry(ctx, sections), ...mcpSettingsEntry(ctx, sections), ...webEntries, ...subagentEntries, ...oarSettingsEntries(ctx)]
+  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx, sections), ...modelSettingsEntry(ctx, sections), ...mcpSettingsEntry(ctx, sections), ...webEntries, ...subagentEntries]
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */
@@ -299,8 +306,6 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
   if (id === 'account:deepseek') { await openAccountSettings(ctx, signal); return }
   if (id === AUXILIARY_SETTINGS_ID) { await openAuxiliaryModelSettings(ctx, signal, resetOnly); return }
   if (id === 'models:providers') { await openModelSettings(ctx, signal); return }
-  if (id === OAR_GROUP_ID) { await openOarGroupSettings(ctx, signal); return }
-  if (id.startsWith('oar:')) { await openOarSettings(ctx, id.slice('oar:'.length), signal); return }
   const entry = pluginSettingsEntries(ctx).find(entry => entry.id === id)
   if (entry?.namespace === undefined) return
   const form = entry.section === 'advanced' ? undefined : PRODUCT_FORMS[entry.namespace]
@@ -316,10 +321,7 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
           field.schema(value)
           // The published Shell schema is broader than the executor's runtime
           // checks. Reject unusable drafts before they can break the next command.
-          if (form === SHELL_FORM) {
-            if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error('Enter a positive finite number.')
-            if (key === 'graceMs' && value > 2_147_483_647) throw new Error('Shutdown grace must not exceed 2147483647 ms.')
-          }
+          if (form === SHELL_FORM) validateShellFieldValue(section.ns, field, value)
         } }
     }), signal, resetOnly)
     return
@@ -504,6 +506,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
 }
 
 async function saveValue(ctx: Context, section: SettingsDescriptor, field: ConfigField, value: unknown): Promise<void> {
+  validateShellFieldValue(section.ns, field, value)
   const fields = configFields(new z(section.schema as Partial<z>))
   const envPath = credentialPath(field, fields)
   if (envPath !== undefined) {

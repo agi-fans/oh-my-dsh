@@ -194,20 +194,23 @@ describe('folded group row', () => {
     expect(body(state)).toContain('▸ Worked')
   })
 
-  it('states that a call in the group failed rather than hiding the row', () => {
+  it('keeps a failed call inside the folded group while the header reports its count', () => {
     const state = fold([
       call('c1', 'read', { path: 'a' }, 1), result('c1', 'ok', 2),
       call('c2', 'bash', { command: 'pnpm test' }, 3), result('c2', 'FAIL', 4, true),
     ])
     const text = body(state)
 
-    // The run stays folded — the successful read is not shown — but a header
-    // saying only "something failed" would hide the row that says what, so the
-    // failed call keeps its row under the header.
+    // The run stays folded; the failed call stays a member of it, and the
+    // header's count keeps the failure discoverable until the run is opened.
     expect(text).toContain('▸ Worked')
+    expect(text).toContain('1 failed')
     expect(text).not.toContain('Read file · a')
-    expect(text).toContain('Run command · pnpm test')
-    expect(text).toContain('FAIL')
+    expect(text).not.toContain('Run command · pnpm test')
+    expect(text).not.toContain('FAIL')
+    const opened = body(state, { openedGroups: new Set(processGroups(state.blocks).map(group => group.key)) })
+    expect(opened).toContain('Run command · pnpm test')
+    expect(opened).toContain('FAIL')
   })
 
   it('marks a run that failed', () => {
@@ -369,12 +372,13 @@ describe('a run whose work settles after its answer', () => {
     trailingNotice(turn, source, 0),
   ]
 
-  it('keeps a trailing tool failure visible when the turn folds', () => {
+  it('counts a trailing tool failure without exposing its row when the turn folds', () => {
     const blocks = turnThenNotice(1, 'job-1')
     blocks.push({ kind: 'tool', turn: 1, callId: ToolCallId('late-failure'), name: 'bash', args: '{"command":"pnpm test"}', status: 'error', output: 'Late failure detail' })
     const screen = body(stateOf(blocks))
     expect(screen).toContain('1 failed')
-    expect(screen).toContain('Late failure detail')
+    expect(screen).not.toContain('Late failure detail')
+    expect(screen).not.toContain('Run command · pnpm test')
     expect(screen).toContain('THE ANSWER 1')
     expect(screen).not.toContain('Background job job-1')
   })

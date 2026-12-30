@@ -54,6 +54,28 @@ describe('native plugin management', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
+  it('groups primary plugin forms apart from advanced fields in Configure plugins', async () => {
+    const h = await harness(['configure', null, null], {
+      writable: true,
+      describe: () => [
+        { ns: 'bash', revision: 1, schema: z.object({ timeoutMs: z.number(), maxOutputMs: z.number() }).toJSON(), value: {}, base: {}, user: {} },
+        { ns: 'plugin-market', revision: 1, schema: z.object({ indexes: z.array(z.string()), cacheTtlMs: z.number() }).toJSON(), value: {}, base: {}, user: {} },
+        { ns: 'custom', revision: 1, schema: z.object({ token: z.string() }).toJSON(), value: {}, base: {}, user: {} },
+      ],
+    })
+    try {
+      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
+      const configure = h.prompt.mock.calls.find(([request]) => request.title === 'Plugin settings')![0]
+      const options = configure.options ?? []
+      const groups = options.map(option => option.group)
+      expect(groups.filter((group, index) => group !== groups[index - 1])).toEqual(['Tools', 'Integrations', 'Additional fields', 'Plugin configuration'])
+      expect(options.find(option => option.value === 'bash')).toMatchObject({ group: 'Tools', label: 'Shell' })
+      expect(options.find(option => option.value === 'plugin-market')).toMatchObject({ group: 'Integrations', label: 'Plugin market' })
+      expect(options.find(option => option.value === 'advanced:plugin-market')).toMatchObject({ group: 'Additional fields', label: 'Advanced · Plugin market' })
+      expect(options.find(option => option.value === 'advanced:custom')).toMatchObject({ group: 'Plugin configuration', label: 'Advanced · Custom' })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
   it('saves configuration and credentials through their sibling provider scopes', async () => {
     const mutate = vi.fn(async () => {}), set = vi.fn(async (_reference: string, _value: string) => {})
     const h = await harness(['configure', 'advanced:custom', '0', 'set', 'test-token', null, null], {

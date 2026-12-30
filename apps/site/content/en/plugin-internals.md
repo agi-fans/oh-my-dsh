@@ -13,7 +13,7 @@ omdsh plugins extend the running Cordis plugin tree through published DeepSeek H
 | Slash commands | `commands` (`dsh-commands`) | Enters `/` completion, `/help`, and command execution automatically |
 | Model tools | `tools` (optional `presentCall` / `presentResult`) | Rendered as styled cards with padding, wrapping, and generic fallback |
 | Models & auth | `llm`, `authorization` | Appears in `/model` and `/login` flows automatically |
-| Settings & secrets | `settings`, `credentials` | Live schema fields auto-render under `/settings → Advanced`; secrets stay encrypted |
+| Settings & secrets | `settings`, `credentials` | Live schema fields auto-render under `/plugins → Configure plugins`; secrets stay encrypted |
 | User prompts & notices | `tui` (`prompt`, `notice`, `commandOutput`) | Local terminal owns focus, cancellation, keyboard/mouse input, and composer return |
 | Session behavior | `agent` / `session` services and durable events | Scoped to your plugin’s Cordis lifecycle |
 | Personas & Skills | Agent presets and Skill registry | Chosen via `/agent` (before a recorded turn) or `/<skill-name>` |
@@ -66,7 +66,7 @@ if (choice === null) return { kind: 'success' }
 
 ### Expose plugin settings via `ctx.settings`
 
-Register a live schema with `ctx.settings` and omdsh automatically renders validated fields (with inherited/override status) under `/settings → Advanced`, persisting edits to the user’s profile patch. Store secret values through `ctx.credentials`.
+Register a live schema with `ctx.settings` and omdsh automatically renders validated fields (with inherited/override status) under `/plugins → Configure plugins`, persisting edits to the user’s profile patch. Store secret values through `ctx.credentials`.
 
 ### Respecting Response language in a `complete: true` persona
 

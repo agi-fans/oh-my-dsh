@@ -6,7 +6,6 @@ import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import { configureAgentContext } from '@agi-fans/dsh-tui/agent-profile'
-import { applyEnvironmentSpec } from '@agi-fans/dsh-tui/command-env'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -18,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import type { ExecOutput, ExecResult } from './exec-output.ts'
 
-export interface ExecRequest { prompt: string; resume?: string; env?: string }
+export interface ExecRequest { prompt: string; resume?: string }
 
 const EVENTS: Readonly<Record<string, string>> = {
   'turn/start': 'turn.started', 'turn/end': 'turn.finished', 'step/start': 'step.started', 'step/end': 'step.finished',
@@ -142,16 +141,10 @@ export async function executeAgent(ctx: Context, request: ExecRequest, output: E
     }
     const agent = handle.agent
     root = agent
-    const appliedEnv = request.env === undefined
-      ? undefined
-      : await applyEnvironmentSpec(ctx, agent, request.env, lifetime, { interactive: false })
     output.emit(request.resume === undefined ? 'session.created' : 'session.resumed', {
       sessionId: String(agent.id),
       model: agent.model.current() ?? selectedModel,
       cwd: agent.session.header.cwd,
-      ...(appliedEnv?.host.kind === 'exec-host'
-        ? { environment: { host: appliedEnv.host.id, displayName: appliedEnv.displayName, cwd: appliedEnv.host.cwd } }
-        : {}),
     })
     lifetime.throwIfAborted()
     agent.followup(createUserMessage({ content: [{ type: 'text', text: request.prompt }], source: { kind: 'user' } }))

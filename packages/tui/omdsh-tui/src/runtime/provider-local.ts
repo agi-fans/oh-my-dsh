@@ -176,6 +176,8 @@ import {
   type AsidePanel,
   formatAgentElapsed,
   rosterPreviewStart,
+  SUBAGENT_PREVIEW,
+  subagentDisplayTitle,
   initialTranscript,
   replayEvents,
   renderView,
@@ -1465,8 +1467,26 @@ export class LocalTui implements TuiService {
   }
 
   commandOutput(command: string, text: string, options: TuiOutputOptions = {}): void {
+    this.#appendCommandOutput(command, text, options)
+  }
+
+  /** Append command output, optionally replacing the previous block for one source. */
+  #appendCommandOutput(command: string, text: string, options: TuiOutputOptions, sourceKey?: string): void {
     if (this.#disposed) return
-    this.#state = { ...this.#state, blocks: [...this.#state.blocks, { kind: 'commandOutput', command, text }] }
+    const block: Block = { kind: 'commandOutput', command, text, ...(sourceKey === undefined ? {} : { sourceKey }) }
+    if (sourceKey === undefined) this.#state = { ...this.#state, blocks: [...this.#state.blocks, block] }
+    else {
+      const last = this.#state.blocks.at(-1)
+      // Only replace the terminal block in place so historical block indices
+      // (and scrollback boundaries) remain stable.
+      if (last?.kind === 'commandOutput' && last.sourceKey === sourceKey) {
+        this.#expandedOutputs.delete(last)
+        const blocks = [...this.#state.blocks.slice(0, -1), block]
+        this.#state = { ...this.#state, blocks }
+      } else {
+        this.#state = { ...this.#state, blocks: [...this.#state.blocks, block] }
+      }
+    }
     if (options.focus === true) this.#followTail()
     if (this.#tty) this.#render()
     else this.#plain.print()
@@ -3588,6 +3608,7 @@ export class LocalTui implements TuiService {
           this.#selection.clear()
           this.#processSelection = undefined
           this.#subagentSelection = undefined
+          this.#timelineSelected = false
           this.#transcriptSearch = null
           if (pressed.completion !== undefined && this.#ac !== null && completionRow !== undefined && this.#ac.items[completionRow.index] === pressed.completion) {
             this.#ac.selected = completionRow.index
@@ -4859,8 +4880,14 @@ export class LocalTui implements TuiService {
     for (const listener of this.#inspects) listener(id)
   }
 
+  #timelineBarSelectable(): boolean {
+    return this.#sessionControls?.timeline !== undefined
+      && this.#inspected === undefined
+      && this.#timelineHandler !== undefined
+  }
+
   #handleTimelineBar(event: KeyEvent): boolean {
-    const available = this.#sessionControls?.timeline !== undefined && this.#inspected === undefined
+    const available = this.#timelineBarSelectable()
     if (this.#timelineSelected) {
       if (!available) { this.#timelineSelected = false; return false }
       if (event.type === 'key' && event.id === 'enter') {
@@ -4874,7 +4901,14 @@ export class LocalTui implements TuiService {
         this.#render()
         return false
       }
-      if (event.type === 'key' && (event.id === 'escape' || event.id === 'up' || event.id === 'down')) {
+      if (event.type === 'key' && event.id === 'down') {
+        this.#timelineSelected = false
+        const agents = rosterItems(this.#subagents)
+        if (agents.length > 0) this.#subagentSelection = Math.min(agents.length - 1, Math.max(0, rosterPreviewStart(this.#subagents)))
+        this.#render()
+        return true
+      }
+      if (event.type === 'key' && (event.id === 'escape' || event.id === 'up')) {
         this.#timelineSelected = false
         this.#render()
         return true
@@ -4889,11 +4923,13 @@ export class LocalTui implements TuiService {
     if (this.#queuedSubmissions.length > 0 || this.#queueEditNewer !== null || this.#queueEditPending) return false
     if (this.#aside !== undefined || this.#processSelection !== undefined || this.#fileReviewAbort !== undefined || this.#pasteInFlight > 0) return false
     this.#timelineSelected = true
+    this.#subagentSelection = undefined
     this.#render()
     return true
   }
 
   #handleSubagentLauncher(event: KeyEvent): boolean {
+    if (this.#timelineSelected) return false
     const agents = rosterItems(this.#subagents)
     if (this.#subagentSelection !== undefined) {
       if (agents.length === 0) { this.#subagentSelection = undefined; return false }
@@ -4912,18 +4948,36 @@ export class LocalTui implements TuiService {
       }
       if (event.type === 'key' && (event.id === 'up' || event.id === 'down')) {
         const delta = event.id === 'up' ? -1 : 1
-        // `up` from the first row leaves the bar; `down` stops at the last one.
-        if (at + delta < 0) this.#subagentSelection = undefined
-        else this.#subagentSelection = Math.min(agents.length - 1, at + delta)
+        // `up` from the first row moves to the next docked bar above (Timeline)
+        // or returns to prompt history; `down` stops at the last row.
+        if (at + delta < 0) {
+          this.#subagentSelection = undefined
+          if (this.#timelineBarSelectable()) {
+            this.#timelineSelected = true
+            this.#render()
+            return true
+          }
+          this.#render()
+          return this.#history.length === 0
+        } else this.#subagentSelection = Math.min(agents.length - 1, at + delta)
         this.#render()
         return true
       }
-      return true
+      // Any other key releases the bar selection and falls through to the
+      // editor so typing never gets swallowed while the Agents bar is focused.
+      this.#subagentSelection = undefined
+      this.#render()
+      return false
     }
-    if (agents.length === 0 || event.type !== 'key' || event.id !== 'down') return false
+    if (agents.length === 0 || event.type !== 'key' || (event.id !== 'up' && event.id !== 'down')) return false
     if (this.#editor.text !== '' || this.#images.count > 0 || this.#historyIndex !== 0 || this.#ac !== null) return false
     if (this.#queuedSubmissions.length > 0 || this.#queueEditNewer !== null || this.#queueEditPending) return false
-    this.#subagentSelection = Math.min(agents.length - 1, Math.max(0, rosterPreviewStart(this.#subagents)))
+    if (this.#aside !== undefined || this.#processSelection !== undefined || this.#fileReviewAbort !== undefined || this.#pasteInFlight > 0) return false
+    const previewStart = Math.max(0, rosterPreviewStart(this.#subagents))
+    const previewEnd = Math.min(agents.length, previewStart + SUBAGENT_PREVIEW)
+    this.#subagentSelection = event.id === 'up'
+      ? Math.max(0, previewEnd - 1)
+      : Math.min(agents.length - 1, previewStart)
     this.#render()
     return true
   }
@@ -4938,18 +4992,34 @@ export class LocalTui implements TuiService {
    */
   #openSelectedSubagent(agent: TuiSubagentView): void {
     if (agent.mode === 'external') {
-      this.commandOutput(`Agent · ${agent.label}`, [
-        `${agent.phase === 'completed' ? 'Completed' : agent.phase === 'error' ? 'Failed' : 'Running'} · ${formatAgentElapsed(agent)}`,
+      const elapsed = formatAgentElapsed(agent)
+      const phase = agent.phase === 'completed' ? 'Completed'
+        : agent.phase === 'error' ? 'Failed'
+          : agent.phase === 'stopped' ? 'Stopped'
+            : agent.phase === 'waiting' ? 'Ready' : 'Running'
+      const status = elapsed === '—' ? phase : `${phase} · ${elapsed}`
+      const title = subagentDisplayTitle(agent)
+      let settlement: Extract<Block, { kind: 'notice' }>['settlement']
+      for (let index = this.#state.blocks.length - 1; index >= 0; index -= 1) {
+        const block = this.#state.blocks[index]
+        if (settlement === undefined && block?.kind === 'notice' && block.settlement?.senderId === agent.id) settlement = block.settlement
+        if (settlement !== undefined) break
+      }
+      const lines = [
+        title,
         '',
-        `Mode: ${agent.mode}`,
-        `Session: ${agent.id}`,
-        `Parent: ${agent.parentId ?? 'root session'}`,
-        `Depth: ${agent.depth}`,
-        ...(agent.workflow === undefined ? [] : [`Workflow: ${agent.workflow.name}`, `Phase: ${agent.workflow.phase ?? '—'}`]),
-        ...(agent.activity.length === 0 ? [] : ['', 'Recent activity', ...agent.activity.map(item => `${item.status.padEnd(8)} ${item.text}`)]),
+        `- Status: ${status}`,
+        `- Mode: ${agent.mode}`,
+        `- Session: \`${agent.id}\``,
+        `- Parent: \`${agent.parentId ?? 'root session'}\``,
+        `- Depth: ${agent.depth}`,
+        ...(agent.workflow === undefined ? [] : [`- Workflow: ${agent.workflow.name}`, `- Phase: ${agent.workflow.phase ?? '—'}`]),
+        ...(settlement?.outcome === undefined || settlement.outcome.trim() === '' ? [] : ['', 'Result', '', settlement.outcome.trim()]),
+        ...(agent.activity.length === 0 ? [] : ['', 'Recent activity', '', ...agent.activity.map(item => `- \`${item.status}\` ${item.text}`)]),
         '',
         'An external agent keeps no local transcript; its results arrive in this session.',
-      ].join('\n'))
+      ]
+      this.#appendCommandOutput(`Agent · ${agent.name ?? agent.label}`, lines.join('\n'), {}, 'external-agent')
       return
     }
     this.#openInspect(agent.id)

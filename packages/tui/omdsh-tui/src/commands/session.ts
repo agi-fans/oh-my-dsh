@@ -380,7 +380,6 @@ function contextSnapshot(ctx: Context, invocation: CommandInvocation): ContextOv
     ...(reasoning === undefined ? {} : { reasoning }),
     agent: formatAgentPreset(controls.agentPreset ?? 'standard'), workflow,
     ...(controls.permission === undefined ? {} : { access: formatPermission(controls.permission) }),
-    ...(controls.environment === undefined ? {} : { environment: `${controls.environment.displayName ?? controls.environment.host} · ${controls.environment.cwd}` }),
     ...(dirs.length > 1 ? { workspaceDirectories: dirs } : {}),
     turns: stats.turns, steps: stats.steps, inputTokens: stats.inputTokens, outputTokens: stats.outputTokens,
     followUp: invocation.agent.inbox.nextTurn.length, steering: invocation.agent.inbox.nextStep.length,

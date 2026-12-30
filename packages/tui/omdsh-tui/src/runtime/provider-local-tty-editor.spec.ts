@@ -98,13 +98,13 @@ describe('LocalTui (tty)', () => {
     const term = new ScrollingTerminal(80, 24)
     const tui = new LocalTui(term, 'm', false)
     const settled = Promise.withResolvers<void>()
-    const unbind = tui.bindPluginSettings({ entries: () => [{ id: 'shell', label: 'shell', description: 'Configuration' }],
+    const unbind = tui.bindPluginSettings({ entries: () => [{ id: 'shell', label: 'shell', description: 'Configuration', section: 'tools' as const }],
       edit: async (_id, signal) => {
         await tui.prompt({ title: 'shell', question: 'Choose a field', options: [{ label: 'timeout' }], signal })
         await settled.promise
       } })
     try {
-      press(term, '/settings\r\x1b[Z\r')
+      press(term, '/settings\r\t\r')
       await flushAsyncPaste()
       const closed = unbind()
       let drained = false
@@ -388,25 +388,20 @@ describe('LocalTui (tty)', () => {
     restored.dispose()
   })
 
-  it('persists OAR runtime-group switches through the profile feature patch', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'omdsh-oar-feature-'))
+  it('persists feature switches through the profile feature patch', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'omdsh-feature-'))
     const featurePatch = join(directory, 'cordis.patch.yml')
     writeFileSync(featurePatch, '# keep this row\n- id: custom-plugin\n  disabled: true\n')
     const term = new FakeTerminal()
     const tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
     try {
-      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': false })
-      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(true)
-      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': true })
-      expect(readFileSync(featurePatch, 'utf8')).toContain('- id: subagent-oar-antigravity\n  disabled: false')
+      expect(tui.featureStates()).toMatchObject({ timeline: false })
+      await expect(tui.setFeature('timeline', true)).resolves.toBe(true)
+      expect(tui.featureStates()).toMatchObject({ timeline: true })
+      expect(readFileSync(featurePatch, 'utf8')).toContain('- id: timeline\n  disabled: false')
       expect(readFileSync(featurePatch, 'utf8')).toContain('# keep this row')
-      await expect(tui.setFeature('subagent-oar', false)).resolves.toBe(true)
-      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': false, 'subagent-oar-experimental': false })
-      expect(readFileSync(featurePatch, 'utf8')).toContain('- id: subagent-oar-codex\n  disabled: true')
-      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(true)
-      expect(tui.featureStates()).toMatchObject({ 'subagent-oar': true, 'subagent-oar-experimental': true })
-      await expect(tui.setFeature('subagent-oar-experimental', false)).resolves.toBe(true)
-      expect(readFileSync(featurePatch, 'utf8')).not.toContain('subagent-oar-antigravity')
+      await expect(tui.setFeature('timeline', false)).resolves.toBe(true)
+      expect(readFileSync(featurePatch, 'utf8')).not.toContain('timeline')
       await expect(tui.setFeature('unknown-feature', true)).resolves.toBe(false)
     } finally { tui.dispose(); rmSync(directory, { recursive: true, force: true }) }
   })
@@ -415,7 +410,7 @@ describe('LocalTui (tty)', () => {
     const tui = new LocalTui(new FakeTerminal(), 'm', false)
     try {
       expect(tui.featureStates()).toBeUndefined()
-      await expect(tui.setFeature('subagent-oar-experimental', true)).resolves.toBe(false)
+      await expect(tui.setFeature('timeline', true)).resolves.toBe(false)
     } finally { tui.dispose() }
   })
 

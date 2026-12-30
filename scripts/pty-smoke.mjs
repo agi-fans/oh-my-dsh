@@ -244,32 +244,6 @@ if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: Web sea
 }
 mark = out.length
 term.write('\x15')
-term.write('External agents')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: External agents'), 'OAR hub search result', deadline))) {
-  term.kill()
-  process.exit(1)
-}
-mark = out.length
-term.write('\r')
-if (!(await waitFor(() => {
-  const view = cleanOutput(out.slice(mark))
-  return view.includes('External agents (OAR)') && view.includes('Manage OAR runtimes and switches') && view.includes('Installation') && view.includes('Codex') && view.includes('Claude Code')
-}, 'OAR hub controls without a model request', deadline))) {
-  console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
-}
-mark = out.length
-term.write('\r')
-if (!(await waitFor(() => {
-  const view = cleanOutput(out.slice(mark))
-  return view.includes('Codex (OAR)') && view.includes('Configuration') && view.includes('Permissions') && view.includes('Model') && view.includes('Recheck')
-}, 'OAR runtime details without a model request', deadline))) {
-  console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
-}
-mark = out.length
-term.write('\x1b[27u')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Manage OAR runtimes and switches'), 'return to OAR hub', deadline))) {
-  console.error(cleanOutput(out).slice(-2500)); term.kill(); process.exit(1)
-}
 let settingsClosed = false
 for (let attempt = 0; attempt < 5 && !settingsClosed; attempt += 1) {
   mark = out.length

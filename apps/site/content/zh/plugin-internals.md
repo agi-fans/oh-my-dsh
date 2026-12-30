@@ -13,7 +13,7 @@ omdsh 插件通过已发布的 DeepSeek Harness（DSH）服务扩展运行中的
 | 斜杠命令 | `commands`（`dsh-commands`） | 自动进入 `/` 补全、`/help` 与执行入口 |
 | 模型工具 | `tools`（含可选 `presentCall` / `presentResult`） | TUI 渲染卡片、留白与换行，缺失时自动走通用回退 |
 | 模型与登录授权 | `llm`、`authorization` | 自动进入 `/model` 选择器与 `/login` 引导流程 |
-| 设置与凭据 | `settings`、`credentials` | 声明的 live schema 字段自动出现在 `/settings → 高级`；密钥加密存储 |
+| 设置与凭据 | `settings`、`credentials` | 声明的 live schema 字段自动出现在 `/plugins → 配置插件`；密钥加密存储 |
 | 向用户提问或通知 | `tui`（`prompt`、`notice`、`commandOutput`） | 本地终端负责焦点、取消、键盘鼠标交互及返回输入框 |
 | 会话生命周期 | `agent` / `session` 服务与持久事件 | 在插件自身 Cordis 作用域内监听或扩展行为 |
 | Persona 与技能 | Agent 预设与 Skill 注册表 | `/agent`（在带已记录预设的回合开始前）选择预设，`/<skill-name>` 调用技能 |
@@ -64,9 +64,9 @@ const choice = await ctx.tui.prompt({
 if (choice === null) return { kind: 'success' }
 ```
 
-### 3. 声明配置项（自动进入 `/settings → 高级`）
+### 3. 声明配置项（自动进入 `/plugins → 配置插件`）
 
-只需通过 `ctx.settings` 声明 schema 字段，omdsh 就会自动在 `/settings → 高级` 中生成校验表单、展示继承/覆盖状态并持久化到用户配置补丁；涉及密钥的字段应通过 `ctx.credentials` 保存引用。
+只需通过 `ctx.settings` 声明 schema 字段，omdsh 就会自动在 `/plugins → 配置插件` 中生成校验表单、展示继承/覆盖状态并持久化到用户配置补丁；涉及密钥的字段应通过 `ctx.credentials` 保存引用。
 
 ### 4. 在 `complete: true` 的完整 Persona 中接入回复语言
 

@@ -38,29 +38,18 @@ describe('feature registry', () => {
     }
   })
 
-  it('gives exec-host-policy, forge, and timeline the off-by-default state the composition ships', () => {
-    expect(defaultFeatureStates()['exec-host-policy']).toBe(false)
+  it('gives forge and timeline the off-by-default state the composition ships', () => {
     expect(defaultFeatureStates()['forge']).toBe(false)
     expect(defaultFeatureStates()['timeline']).toBe(false)
+    expect(FEATURE_TOGGLES.some(feature => feature.id === 'exec-host-policy')).toBe(false)
     expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'forge')!)).toEqual(['forge', 'forge-github', 'forge-gitlab', 'forge-session'])
-    expect(defaultFeatureStates()['subagent-oar']).toBe(true)
-    expect(defaultFeatureStates()['subagent-oar-experimental']).toBe(false)
-    expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'subagent-oar')!)).toEqual(['subagent-oar-codex', 'subagent-oar-claude', 'tool-subagent-oar'])
-    expect(featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'subagent-oar-experimental')!)).toEqual(['subagent-oar-antigravity', 'subagent-oar-grok', 'subagent-oar-kimi', 'subagent-oar-opencode', 'subagent-oar-pi'])
   })
 
-  it('keeps OAR runtime groups linked when toggled in either order', () => {
+  it('applies one toggle without altering unrelated features', () => {
     const defaults = defaultFeatureStates()
-    expect(applyFeatureToggle(defaults, 'subagent-oar-experimental', true)).toMatchObject({
-      'subagent-oar': true, 'subagent-oar-experimental': true,
-    })
-    expect(applyFeatureToggle({ ...defaults, 'subagent-oar-experimental': true }, 'subagent-oar', false)).toMatchObject({
-      'subagent-oar': false, 'subagent-oar-experimental': false,
-    })
-    expect(normalizeFeatureStates({ ...defaults, 'subagent-oar': false, 'subagent-oar-experimental': true })).toMatchObject({
-      'subagent-oar': false, 'subagent-oar-experimental': false,
-    })
-    expect(normalizeFeatureStates({ ...defaults, 'subagent-oar-experimental': true })['subagent-oar']).toBe(true)
+    expect(applyFeatureToggle(defaults, 'timeline', true)).toMatchObject({ timeline: true, forge: false })
+    expect(normalizeFeatureStates({ ...defaults, timeline: true })).toMatchObject({ timeline: true, forge: false })
+    expect(FEATURE_TOGGLES.some(feature => feature.id.startsWith('subagent-oar'))).toBe(false)
   })
 
   it('derives the patch path from the profile home', () => {
@@ -113,6 +102,21 @@ describe('feature block round trip', () => {
     expect(featureStatesFromPatch(twice)['workspace-changes']).toBe(true)
   })
 
+  it('replaces a lone empty patch array instead of appending after it', () => {
+    const next = replaceFeatureBlock('[]\n', renderFeatureBlock({ ...defaultFeatureStates(), timeline: true }))
+    expect(next.startsWith(FEATURE_BLOCK_BEGIN)).toBe(true)
+    expect(next).not.toContain('[]')
+    const commented = replaceFeatureBlock('# header\n[]\n# tail\n', renderFeatureBlock({ ...defaultFeatureStates(), timeline: true }))
+    expect(commented).toContain('# header')
+    expect(commented).toContain('# tail')
+    expect(commented).not.toContain('[]')
+    expect(commented.indexOf('# header')).toBeLessThan(commented.indexOf(FEATURE_BLOCK_BEGIN))
+  })
+
+  it('leaves a lone empty array untouched when the rendered block has no rows', () => {
+    expect(replaceFeatureBlock('[]\n', renderFeatureBlock(defaultFeatureStates()))).toBe('[]\n')
+  })
+
   it('keeps content that follows the block', () => {
     const withTail = `${HAND_WRITTEN}\n${renderFeatureBlock(defaultFeatureStates())}\n- id: after-block\n  disabled: true\n`
     const next = replaceFeatureBlock(withTail, renderFeatureBlock({ ...defaultFeatureStates(), 'workspace-changes': false }))
@@ -137,16 +141,16 @@ describe('feature block round trip', () => {
     expect(featureStatesFromPatch(text)['workspace-changes']).toBe(false)
   })
 
-  it('toggles every composition row owned by exec-host-policy together and requires all rows to be enabled', () => {
-    const enabled = { ...defaultFeatureStates(), 'exec-host-policy': true }
+  it('toggles every composition row owned by forge together and requires all rows to be enabled', () => {
+    const enabled = { ...defaultFeatureStates(), forge: true }
     const patch = replaceFeatureBlock(HAND_WRITTEN, renderFeatureBlock(enabled))
-    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'exec-host-policy')!)
-    expect(rows).toEqual(['exec-host', 'exec-host-ssh-config', 'exec-host-policy'])
+    const rows = featureRowIds(FEATURE_TOGGLES.find(feature => feature.id === 'forge')!)
+    expect(rows).toEqual(['forge', 'forge-github', 'forge-gitlab', 'forge-session'])
     for (const id of rows) expect(patch).toContain(`- id: ${id}\n  disabled: false`)
     expect(featureStatesFromPatch(patch)).toEqual(enabled)
 
-    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: exec-host-policy\n  disabled: false\n${FEATURE_BLOCK_END}\n`
-    expect(featureStatesFromPatch(partial)['exec-host-policy']).toBe(false)
+    const partial = `${FEATURE_BLOCK_BEGIN}\n- id: forge-github\n  disabled: false\n${FEATURE_BLOCK_END}\n`
+    expect(featureStatesFromPatch(partial).forge).toBe(false)
 
     const restored = replaceFeatureBlock(patch, renderFeatureBlock(defaultFeatureStates()))
     for (const id of rows) expect(restored).not.toContain(id)

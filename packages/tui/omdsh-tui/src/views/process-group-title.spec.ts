@@ -46,11 +46,15 @@ describe('completed turn summary', () => {
     expect(screen).not.toContain('to expand')
     expect(screen).not.toMatch(/[╭╰]─.*bash/u)
   })
-  it('keeps failure facts outside the fold', () => {
+  it('keeps the failure count outside the fold and the failure details inside it', () => {
     const screen = view(transcript(1, true)).map(stripAnsi).join('\n')
     expect(screen).toContain('1 failed')
-    expect(screen).toContain('Permission denied')
+    expect(screen).not.toContain('Permission denied')
+    expect(screen).not.toContain('Run command · pwd')
     expect(screen).toContain('Answer two.')
+    const opened = view(transcript(1, true), true).map(stripAnsi).join('\n')
+    expect(opened).toContain('Run command · pwd')
+    expect(opened).toContain('Permission denied')
   })
   it.each([false, true])('fits summary rows at narrow widths (colors=%s)', colors => {
     for (const width of [12, 20, 40, 80]) {

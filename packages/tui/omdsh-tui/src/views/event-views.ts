@@ -109,6 +109,15 @@ function turnTriggerTitle(source: Record<string, unknown>): string {
   }
 }
 
+/** Extract the settlement body (closing text and/or provider diagnostic) from a notice's content blocks. */
+function subagentSettlementOutcome(content: readonly { readonly type: string; readonly text?: string }[]): string | undefined {
+  const texts = content.flatMap(block => block.type === 'text' && typeof block.text === 'string' && block.text !== '' ? [block.text] : [])
+  const rest = texts.slice(1)
+  if (rest.length === 0) return undefined
+  const outcome = rest[0] === 'Its closing message:' ? rest.slice(1).join('\n') : rest.join('\n')
+  return outcome === '' ? undefined : outcome
+}
+
 /** Build a single-line waking-trigger notice with optional Ctrl+O detail. */
 function formatTurnTriggerNotice(source: unknown, content: string): { text: string; detail?: string } {
   const record = typeof source === 'object' && source !== null && !Array.isArray(source)
@@ -547,7 +556,17 @@ function foldEvent(
         const notice = contentToText(event.data.content).trim()
         if (notice === '') return state
         const noticeBlocks = editableBlocks(state, mutable)
-        noticeBlocks.push({ kind: 'notice', level: 'info', text: notice })
+        const senderId = source.kind === 'subagent-settled' && 'senderSessionId' in source && typeof source.senderSessionId === 'string'
+          ? source.senderSessionId : undefined
+        const stopReason = source.kind === 'subagent-settled' && 'stopReason' in source && typeof source.stopReason === 'string'
+          ? source.stopReason : undefined
+        const outcome = source.kind === 'subagent-settled' ? subagentSettlementOutcome(event.data.content) : undefined
+        const settlement = senderId === undefined ? undefined : {
+          senderId,
+          ...(stopReason === undefined ? {} : { stopReason }),
+          ...(outcome === undefined ? {} : { outcome }),
+        }
+        noticeBlocks.push({ kind: 'notice', level: 'info', text: notice, ...(settlement === undefined ? {} : { settlement }) })
         return { ...state, blocks: noticeBlocks }
       }
       if (source.kind !== 'user' && source.kind !== 'user-question-reply') {

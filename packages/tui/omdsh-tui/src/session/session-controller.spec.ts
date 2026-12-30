@@ -23,7 +23,6 @@ import {
   SessionRuntime,
   DefaultModelSaveError,
   sessionControls,
-  sessionEnvironment,
   shouldRefreshSessionInfoAfter,
   sessionStats,
   userSkillCommands,
@@ -2118,31 +2117,6 @@ describe('SessionRuntime background session coordination', () => {
       await ctx.fiber.dispose()
       await agentCtx.fiber.dispose()
     }
-  })
-})
-
-describe('sessionEnvironment', () => {
-  it('returns undefined when execHostPolicy is unmounted despite historical remote projections', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    ctx.on('session/flush', () => {})
-    const session = createStoredSession(ctx, SessionId('env-proj'))
-    session.append('workspace-root/change', { cwd: '/local', host: { id: 'ssh-build', cwd: '/srv/app' } })
-    ctx.provide('workingDirectory', {
-      get: () => '/local',
-      defaultDirectory: '/local',
-      host: () => ({ id: 'ssh-build', cwd: '/srv/app' }),
-    } as never)
-    try {
-      expect(sessionEnvironment(ctx, session)).toBeUndefined()
-      ctx.provide('execHosts', {
-        list: () => [{ handle: 'ssh-build', displayName: 'build' }],
-      } as never)
-      ctx.provide('execHostPolicy', {
-        currentHost: () => ({ kind: 'exec-host', id: 'ssh-build', cwd: '/srv/app' }),
-      } as never)
-      expect(sessionEnvironment(ctx, session)).toEqual({ host: 'ssh-build', displayName: 'build', cwd: '/srv/app' })
-    } finally { await ctx.fiber.dispose() }
   })
 })
 

@@ -13,7 +13,7 @@ _omdsh() {
   prev="\${COMP_WORDS[COMP_CWORD-1]}"
   if [[ "$prev" == "completions" ]]; then COMPREPLY=( $(compgen -W "bash zsh fish" -- "$cur") ); return; fi
   if [[ "\${COMP_WORDS[1]}" == "doctor" ]]; then COMPREPLY=( $(compgen -W "--json --help" -- "$cur") ); return; fi
-  if [[ "\${COMP_WORDS[1]}" == "exec" ]]; then COMPREPLY=( $(compgen -W "--json --model --provider --env --resume --help" -- "$cur") ); return; fi
+  if [[ "\${COMP_WORDS[1]}" == "exec" ]]; then COMPREPLY=( $(compgen -W "--json --model --provider --resume --help" -- "$cur") ); return; fi
   COMPREPLY=( $(compgen -W "${words}" -- "$cur") )
 }
 complete -F _omdsh omdsh
@@ -34,7 +34,7 @@ ${options} \\
     args)
       if [[ $words[2] == completions ]]; then _values 'shell' bash zsh fish
       elif [[ $words[2] == doctor ]]; then _values 'option' --json --help
-      elif [[ $words[2] == exec ]]; then _values 'option' --json --model --provider --env --resume --help; fi ;;
+      elif [[ $words[2] == exec ]]; then _values 'option' --json --model --provider --resume --help; fi ;;
   esac
 }
 _omdsh "$@"
@@ -52,7 +52,7 @@ function fish(): string {
   return ['# fish completion for omdsh', ...options, ...commands, "complete -c omdsh -f -n '__fish_seen_subcommand_from completions' -a 'bash zsh fish'",
     "complete -c omdsh -f -n '__fish_seen_subcommand_from doctor' -l json -d 'Print diagnostic JSON'",
     "complete -c omdsh -f -n '__fish_seen_subcommand_from exec' -l json -d 'Stream execution JSON'",
-    "complete -c omdsh -f -n '__fish_seen_subcommand_from exec' -l env -r -d 'Execution environment (local or host[:path])'", ''].join('\n')
+    ''].join('\n')
 }
 
 export function generateCompletions(shell: CompletionShell): string {

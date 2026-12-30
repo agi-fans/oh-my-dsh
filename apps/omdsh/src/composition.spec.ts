@@ -764,25 +764,16 @@ describe('upstream capability adaptation rows', () => {
     expect(row('tui-command-team')?.name).toBe('@agi-fans/dsh-tui/command-team')
   })
 
-  it('ships experimental SSH execution environments disabled by default with command-env mounted', () => {
+  it('does not ship remote SSH execution rows while keeping local environment commands', () => {
     const rows = productRows()
     const row = (id: string) => rows.find(entry => entry.id === id)
-    const index = (id: string) => rows.findIndex(entry => entry.id === id)
-    expect(row('exec-host')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host', disabled: true })
-    expect(row('exec-host-ssh-config')).toMatchObject({ name: '@deepseek-ai/dsh-exec-host-ssh-config', disabled: true })
-    expect(row('exec-host-policy')).toMatchObject({
-      name: '@deepseek-ai/dsh-exec-host-policy',
-      disabled: true,
-      config: { style: 'switch' },
-    })
+    for (const retired of ['exec-host', 'exec-host-ssh-config', 'exec-host-policy']) {
+      expect(row(retired), retired).toBeUndefined()
+    }
     expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
     expect(row('tui-command-worktree')?.name).toBe('@agi-fans/dsh-tui/command-worktree')
     const cordis = pluginTree(presetPlugins('cordis'))
     expect(cordis.some(entry => entry.id === 'tool-plugin-market' && entry.name === '@deepseek-ai/dsh-plugin-market/tools')).toBe(true)
-    expect(index('working-directory')).toBeLessThan(index('exec-host'))
-    expect(index('subprocess')).toBeLessThan(index('exec-host'))
-    expect(index('exec-host')).toBeLessThan(index('exec-host-ssh-config'))
-    expect(index('exec-host')).toBeLessThan(index('exec-host-policy'))
   })
 
   it('mounts auxiliary-model slots and session-environment aligned with upstream base', () => {

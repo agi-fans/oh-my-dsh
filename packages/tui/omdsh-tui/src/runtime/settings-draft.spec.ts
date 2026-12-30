@@ -30,7 +30,7 @@ describe('staged Shell and tool parallelism settings', () => {
     try {
       const entry = pluginSettingsEntries(h.ctx).find(entry => entry.id === ns)!
       expect(entry.description).toContain('Apply')
-      expect(pluginSettingsEntries(h.ctx).find(entry => entry.id === `advanced:${ns}`)?.fields).toEqual(['executable'])
+      expect(pluginSettingsEntries(h.ctx).find(entry => entry.id === `advanced:${ns}`)?.fields).toEqual(['maxTimeoutMs', 'maxSpillBytes', 'graceMs', 'executable'])
       await h.run()
       expect(h.prompt.mock.calls[0]![0].options?.find(row => row.value === '@apply')?.disabled).toBe(true)
       expect(h.mutate).not.toHaveBeenCalled()
@@ -50,7 +50,7 @@ describe('staged Shell and tool parallelism settings', () => {
   })
 
   it('cancels edited and restored fields without saving', async () => {
-    const h = harness(['timeoutMs', '40s', '@restore', 'graceMs', '@cancel'])
+    const h = harness(['timeoutMs', '40s', '@restore', 'maxOutputBytes', '@cancel'])
     try { await h.run(); expect(h.mutate).not.toHaveBeenCalled() }
     finally { await h.ctx.fiber.dispose() }
   })
@@ -71,19 +71,11 @@ describe('staged Shell and tool parallelism settings', () => {
 
   it('rejects unusable Shell values before saving and retains invalid input for correction', async () => {
     const h = harness(['timeoutMs', '0', request => { expect(request.initialInput).toBe('0'); expect(request.detail).toContain('positive finite'); return '-1' }, '1e400', '30s',
-      'graceMs', '2147483648', request => { expect(request.detail).toContain('must not exceed'); return '2s' }, '@apply'])
+      'maxOutputBytes', '0', request => { expect(request.detail).toContain('positive finite'); return '2 MiB' }, '@apply'])
     try {
       await h.run()
       expect(h.mutate).toHaveBeenCalledOnce()
-      expect(h.mutate.mock.calls[0]![1]).toEqual([{ op: 'set', path: ['timeoutMs'], value: 30000 }, { op: 'set', path: ['graceMs'], value: 2000 }])
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('leaves default timeout clamping to the executor instead of inventing a cross-field constraint', async () => {
-    const h = harness(['timeoutMs', '20m', 'maxTimeoutMs', '1m', '@apply'])
-    try {
-      await h.run()
-      expect(h.mutate).toHaveBeenCalledWith('bash', [{ op: 'set', path: ['timeoutMs'], value: 1200000 }, { op: 'set', path: ['maxTimeoutMs'], value: 60000 }], 7)
+      expect(h.mutate.mock.calls[0]![1]).toEqual([{ op: 'set', path: ['timeoutMs'], value: 30000 }, { op: 'set', path: ['maxOutputBytes'], value: 2097152 }])
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -140,12 +132,12 @@ describe('staged Shell and tool parallelism settings', () => {
   it('reloads unrelated external edits while preserving the staged change', async () => {
     const h = harness(['timeoutMs', '20s', () => {
       h.section.revision++
-      h.section.value = { ...h.section.value, graceMs: 4000 }
-      h.section.user = { ...h.section.user, graceMs: 4000 }
+      h.section.value = { ...h.section.value, maxOutputBytes: 131072 }
+      h.section.user = { ...h.section.user, maxOutputBytes: 131072 }
       return '@apply'
     }, '@reload', request => {
       expect(request.options?.find(row => row.value === 'timeoutMs')?.badge?.label).toContain('20s · Draft')
-      expect(request.options?.find(row => row.value === 'graceMs')?.badge?.label).toContain('4s')
+      expect(request.options?.find(row => row.value === 'maxOutputBytes')?.badge?.label).toContain('128 KiB')
       return '@apply'
     }])
     try {
@@ -215,5 +207,23 @@ describe('staged Shell and tool parallelism settings', () => {
     }, '30s', '@apply'], 'bash', 'zh-CN')
     try { await h.run(); expect(h.notice).toHaveBeenCalledWith('Shell: 设置已保存。', { transient: true }) }
     finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('validates hidden Shell fields when edited through plugin advanced configuration', async () => {
+    const h = harness(['2', 'set', '2147483648', null, null], 'bash')
+    try {
+      await editSettingsEntry(h.ctx, 'advanced:bash', new AbortController().signal)
+      expect(h.mutate).not.toHaveBeenCalled()
+      expect(h.prompt.mock.calls.some(([request]) => (request.detail ?? '').includes('must not exceed 2147483647'))).toBe(true)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('rejects non-positive hidden Shell fields through plugin advanced configuration', async () => {
+    const h = harness(['0', 'set', '0', null, null], 'bash')
+    try {
+      await editSettingsEntry(h.ctx, 'advanced:bash', new AbortController().signal)
+      expect(h.mutate).not.toHaveBeenCalled()
+      expect(h.prompt.mock.calls.some(([request]) => (request.detail ?? '').includes('positive finite'))).toBe(true)
+    } finally { await h.ctx.fiber.dispose() }
   })
 })

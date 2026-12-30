@@ -57,8 +57,6 @@ import type {} from '@deepseek-ai/dsh-goal'
 import type { GoalProjection } from '@deepseek-ai/dsh-goal/types'
 import type { UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type {} from '@deepseek-ai/dsh-exec-host'
-import type {} from '@deepseek-ai/dsh-exec-host-policy'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { SubagentDescendantListEntry, SubagentPromptRequestId } from '@deepseek-ai/dsh-subagent'
@@ -187,16 +185,6 @@ export function sessionControls(projection?: TuiStatsProjection, livePlan?: { ac
       pendingQuestions: projection.userQuestions.active.filter(question => question.state === 'continued').length,
     }),
   }
-}
-
-/** Active non-local execution environment selected for the session, if any. */
-export function sessionEnvironment(ctx: Context, session: Session): TuiSessionControls['environment'] {
-  const policy = ctx.get('execHostPolicy')
-  if (policy === undefined) return undefined
-  const current = policy.currentHost(session)
-  if (current.kind !== 'exec-host') return undefined
-  const displayName = ctx.get('execHosts')?.list().find(host => String(host.handle) === current.id)?.displayName
-  return { host: current.id, ...(displayName === undefined ? {} : { displayName }), cwd: current.cwd }
 }
 
 /** A completed goal renders nothing, mirroring the projection's own visibility rule. */
@@ -2592,14 +2580,12 @@ export class SessionRuntime {
       controls.goal.activation = liveGoal.activation
     }
     const failure = active.handle.agent.status === 'idle' ? continuableFailure(active.handle.agent.session.snapshotEvents()) : undefined
-    const environment = sessionEnvironment(this.#ctx, active.handle.agent.session)
     const timeline = timelineStatus(this.#ctx, active.handle.agent.session)
     return {
       ...controls,
       ...(timeline === undefined ? {} : { timeline }),
       ...(failure === undefined ? {} : { continuation: failure }),
       agentPreset: active.agentPreset,
-      ...(environment === undefined ? {} : { environment }),
     }
   }
 

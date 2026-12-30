@@ -67,7 +67,7 @@ Settings → Models 的模型服务商入口由现有 settings consumer 提供�
 
 ## Web 搜索与抓取契约
 
-Plugins → Web search and fetch 合并 `web` 的服务商选择、`web-deepseek-api` 的 `count`／`searchBilling`／`fetchBilling`（`auto`／`account`／`api-key`）和旧版 `web-search-deepseek` 的密钥、地址、`maxUses`。`web-deepseek-api` 的其余速率、端点和密钥引用字段进入 Advanced，组合行不写无效的 `apiKeyEnv`。列表区分未加载与注册但不可用的服务商，保留已保存的未知 ID，注册变化刷新，读取失败保留上次目录并允许重试。默认仍为 DeepSeek Search API／Fetch API，托管抓取规避本地 fake-IP DNS；Direct fetch（`http`）保持可选并明确说明可直连本机与内网地址，这一默认值差异是产品选择。
+Plugins → Web search and fetch 合并 `web` 的服务商选择、`web-deepseek-api` 的 `count`／`searchBilling`／`fetchBilling`（`auto`／`account`／`api-key`）和旧版 `web-search-deepseek` 的密钥、地址、`maxUses`。`web-deepseek-api` 的其余速率、端点和密钥引用字段不进入 `/settings` 主表单，保留在 `/plugins → Configure plugins` 的高级条目或 YAML 中，组合行不写无效的 `apiKeyEnv`。列表区分未加载与注册但不可用的服务商，保留已保存的未知 ID，注册变化刷新，读取失败保留上次目录并允许重试。默认仍为 DeepSeek Search API／Fetch API，托管抓取规避本地 fake-IP DNS；Direct fetch（`http`）保持可选并明确说明可直连本机与内网地址，这一默认值差异是产品选择。
 
 `0.2.2-rc.3` 已发布 `web.listProviders()` 与 `web/providers-changed`，注册、目录、重复 ID 拒绝和事件都由上游拥有。宿主的 `web-runtime` 适配插件仍然保留，但只补一项上游目录没有的信息：每个已注册服务商的 `available()` 快照。它通过公开注册方法跟踪 provider 对象，服务商卸载时清理，事件观察者失败不影响注册；不读取私有注册表，不修改参考仓库。上游目录项只含 id、title 和 description，不判断可用性，因此设置页的不可用标记仍由适配层读取 provider。
 
@@ -75,15 +75,15 @@ Plugins → Web search and fetch 合并 `web` 的服务商选择、`web-deepseek
 
 ## 子代理设置契约
 
-Plugins → Subagents 合并 `subagent` 的深度／容量和 `subagent-model-selection-settings` 的开关／允许路由，任一 namespace 可独立存在；额外字段留在 Advanced。字段修改与恢复继承均先暂存，Apply 才写入。开关与名单通过同一次 revision 校验写入；开启必须有模型，关闭保留名单。两个 namespace 独立保存，失败保留原草稿与版本，成功后清理对应草稿；取消只放弃未保存内容，不回滚已经成功的部分。
+Plugins → Subagents 合并 `subagent` 的深度／容量和 `subagent-model-selection-settings` 的开关／允许路由，任一 namespace 可独立存在；额外字段不进入主表单，保留在 `/plugins → Configure plugins` 的高级条目或 YAML 中。字段修改与恢复继承均先暂存，Apply 才写入。开关与名单通过同一次 revision 校验写入；开启必须有模型，关闭保留名单。两个 namespace 独立保存，失败保留原草稿与版本，成功后清理对应草稿；取消只放弃未保存内容，不回滚已经成功的部分。
 
 模型目录消费已发布 `llm.listProviders/listModels`，分别处理各服务商结果，刷新响应带代次且关闭后失效。适配器／设置事件刷新目录，手动 Refresh models 可重试；已保存的缺失路由保持可选和可删除，同一次选择过程中已经显示的路由也不移除，避免刷新丢失勾选。界面明确深度从主代理 0 开始且工具自身的限制优先，并发数跨所有层级且排除主代理；降低限制不停止已有子代理。模型策略由 Harness 实时持有并作用于所有会话的下一次委派，fork 子代理继续继承父路由且不被 TUI 改写。
 
 ## Shell 与工具并行度设置契约
 
-Shell 和 Tool parallelism 共用单 namespace 的字段草稿表单；分别绑定已挂载的 `bash`／`pwsh` 和 `agent-loop`，不改变命名空间或执行器配置语义。编辑、空输入和 Ctrl+R 恢复继承均只修改草稿；Apply 以打开表单时的 revision 一次提交变更字段，unset 恢复继承。取消不写入，保存失败保留输入和版本供重试，并发修改拒绝覆盖。平台专有字段仍在 Advanced；其他即时设置保持原入口。
+Shell 和 Tool parallelism 共用单 namespace 的字段草稿表单；分别绑定已挂载的 `bash`／`pwsh` 和 `agent-loop`，不改变命名空间或执行器配置语义。Shell 主表单只呈现默认超时与输出上限；编辑、空输入和 Ctrl+R 恢复继承均只修改草稿；Apply 以打开表单时的 revision 一次提交变更字段，unset 恢复继承。取消不写入，保存失败保留输入和版本供重试，并发修改拒绝覆盖。最大超时、spill 上限、终止宽限与平台专有字段不进入主表单，保留在插件高级配置或 YAML；其他即时设置保持原入口。
 
-单位解析与有效值格式化复用现有字段逻辑，产品说明区分内存尾部与 spill 文件上限、默认与最大超时、终止宽限时间和工具并行度。已发布 Shell schema 比运行时检查宽，表单补充正有限数及 `graceMs <= 2147483647` 的同等校验，不添加默认超时必须低于最大超时等执行器没有的限制。Shell 参数用于新命令，工具并行度由 Harness 在后续工具批次读取；TUI 不重配正在运行的进程或子代理。
+单位解析与有效值格式化复用现有字段逻辑，产品说明区分内存输出上限与工具并行度。Shell 主表单保留正有限数校验；已发布 Shell schema 比运行时检查宽，隐藏字段继续由 schema 与执行器约束，不添加默认超时必须低于最大超时等额外限制。Shell 参数用于新命令，工具并行度由 Harness 在后续工具批次读取；TUI 不重配正在运行的进程或子代理。
 
 ## Plan 行为契约
 
@@ -109,15 +109,15 @@ Shell 和 Tool parallelism 共用单 namespace 的字段草稿表单；分别绑
 
 ## 转录渐进展开契约
 
-转录使用“回合过程 → 单项”两层展开，不引入 Web 分组面板。运行中默认只显示思考摘要和工具事实行；正文回复完整保留，失败原因直接可见。Ctrl+O 进入键盘过程浏览，↑↓ 选择、Enter 切换、←→ 收起与展开；Esc、Ctrl+O、End 返回实时底部。输入与粘贴交还 composer 焦点，保留草稿。单项展开优先呈现命令与输出、文件内容、Diff 和搜索位置；Alt+O 提供当前回合的完整参数与结果。左侧箭头与标题前留白支持鼠标点击，区域内轻微移动与同项预览更新不会取消点击。标题与正文保留选中复制；拖出点击区、Shift 点击和目标位置变化不会触发展开。已展开并正在浏览的过程在回合结束时保持位置；退出浏览才恢复整体折叠。
+转录使用“回合过程 → 单项”两层展开，不引入 Web 分组面板。运行中默认只显示思考摘要和工具事实行；正文回复完整保留，折叠头保留失败计数，失败调用与其他过程行一样留在折叠内，展开回合或单项后直接可见失败原因（与 DeepSeek Harness 将失败调用保留在过程组内的交互一致），独立错误通知仍在折叠外提示。Ctrl+O 进入键盘过程浏览，↑↓ 选择、Enter 切换、←→ 收起与展开；Esc、Ctrl+O、End 返回实时底部。输入与粘贴交还 composer 焦点，保留草稿。单项展开优先呈现命令与输出、文件内容、Diff 和搜索位置；Alt+O 提供当前回合的完整参数与结果。左侧箭头与标题前留白支持鼠标点击，区域内轻微移动与同项预览更新不会取消点击。标题与正文保留选中复制；拖出点击区、Shift 点击和目标位置变化不会触发展开。已展开并正在浏览的过程在回合结束时保持位置；退出浏览才恢复整体折叠。
 
-默认思考偏好改为折叠，已有显式 Shown 配置继续有效；单项展开不修改持久设置。完成后所有助手回复与错误事实都留在摘要之外。搜索使用实际展开行的显示单元定位，能命中折叠的思考和工具内容。样式由 omdsh 渲染器拥有：紧凑行使用轻量箭头与选择标记，详情使用对应状态的底色与左右留白，正文对齐箭头后的文字。思考预览随最新段落更新，流式首行完整后才切换，避免逐字抖动。原生历史仍是不可改写的当时快照。
+默认思考偏好改为折叠，已有显式 Shown 配置继续有效；单项展开不修改持久设置。完成后所有助手回复、失败计数与独立错误通知都留在摘要之外。搜索使用实际展开行的显示单元定位，能命中折叠的思考和工具内容。样式由 omdsh 渲染器拥有：紧凑行使用轻量箭头与选择标记，详情使用对应状态的底色与左右留白，正文对齐箭头后的文字。思考预览随最新段落更新，流式首行完整后才切换，避免逐字抖动。原生历史仍是不可改写的当时快照。
 
 ## 有意保留的终端差异
 
 - Settings 中明确标注的 Current session 操作是便捷入口；默认设置与当前状态分别呈现。
 - `/model --session` 和选择器的 This session only 是 omdsh 的附加能力；收藏保留明确保存的 effort。
-- Settings 把常用插件配置放在 Plugins 分类，Advanced 保留尚未收编的字段；`/plugins` 的 Plugin entries 提供安装条目与状态，不照搬 Web 的独立侧栏。
+- Settings 把常用插件配置放在 Plugins 分类，不再设全局 Advanced 标签；尚未收编的字段通过 `/plugins → Configure plugins` 或 YAML 配置，`/plugins` 的 Plugin entries 提供安装条目与状态，不照搬 Web 的独立侧栏。
 - 默认 Agent 的修改只作用于之后创建的会话，不自动重组已存在的空白会话；当前空白会话以及尚未记录 preset 的恢复会话（在下一回合开始前）可以显式选择 preset。
 - 原生 scrollback、底部 composer、Ctrl-C 和键盘选择遵守仓库终端契约。
 

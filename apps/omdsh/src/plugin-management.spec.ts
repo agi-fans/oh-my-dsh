@@ -51,12 +51,11 @@ try {
   await ctx.settings.mutate(registrySetting.ns, [{ op: 'unset', path: ['selectedDefault'] }], restoredPreset.revision)
   assert.equal(ctx.agentPresets.defaultId, originalPreset)
 
-  assert.equal(forms.find(row => row.id === 'integration:codex'), undefined, 'legacy bundle integrations are replaced by OAR')
-  assert.ok(forms.some(row => row.id === 'oar:runtimes' && row.section === 'integrations' && row.subgroup === 'Agents' && row.label === 'External agents (OAR)' && /2 of 7 enabled/.test(row.summary ?? '')), 'External agents (OAR) hub entry')
-  assert.ok(!forms.some(row => /^oar:(?!runtimes$)/u.test(row.id)), 'OAR runtime detail pages live behind the hub, not in the main list')
+  assert.equal(forms.find(row => row.id === 'integration:codex'), undefined, 'legacy bundle integrations are absent')
+  assert.ok(!forms.some(row => row.id.startsWith('oar:')), 'OAR settings entries are absent')
   const featureStates = ctx.get('tui')?.featureStates?.()
-  assert.equal(featureStates?.['subagent-oar'], true, 'core OAR feature is on by default')
-  assert.equal(featureStates?.['subagent-oar-experimental'], false, 'additional OAR runtimes stay off by default')
+  assert.equal(Object.keys(featureStates ?? {}).some(id => id.startsWith('subagent-oar')), false, 'OAR feature toggles are absent')
+  assert.equal(Object.keys(featureStates ?? {}).includes('exec-host-policy'), false, 'Remote SSH feature toggle is absent')
   if (process.platform === 'darwin' || process.platform === 'win32') {
     const cua = ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'ui-cua')
     assert.equal(cua?.value?.enabled, false, 'Computer use stays off by default despite upstream default-on')
@@ -75,15 +74,8 @@ try {
   assert.ok(plugins.some(row => row.patchId === 'timeline' && row.moduleName === '@agi-fans/dsh-tui/timeline-runtime' && row.enabled === false), 'Timeline wrapper row ships disabled')
   assert.ok(plugins.some(row => row.patchId === 'deliverable-file-references' && row.enabled === true), 'deliverable-file-references mounted')
   assert.ok(plugins.some(row => row.patchId === 'session-title-llm' && row.moduleName === '@deepseek-ai/dsh-session-title-all-prompts-llm' && row.enabled === true), 'all-prompts title provider mounted by default')
-  for (const runtime of ['codex', 'claude']) {
-    const id = 'subagent-oar-' + runtime
-    assert.ok(plugins.some(row => row.patchId === id && row.moduleName === '@deepseek-ai/dsh-experimental-subagent-oar' && row.enabled === true), id + ' mounts by default')
-  }
-  for (const runtime of ['antigravity', 'grok', 'kimi', 'opencode', 'pi']) {
-    const id = 'subagent-oar-' + runtime
-    assert.ok(plugins.some(row => row.patchId === id && row.moduleName === '@deepseek-ai/dsh-experimental-subagent-oar' && row.enabled === false), id + ' stays off by default')
-  }
-  assert.ok(plugins.some(row => row.patchId === 'tool-subagent-oar' && row.moduleName === '@deepseek-ai/dsh-experimental-tool-subagent-oar' && row.enabled === true), 'OAR subagent tool mounts by default')
+  assert.ok(!plugins.some(row => typeof row.patchId === 'string' && (row.patchId.startsWith('subagent-oar-') || row.patchId === 'tool-subagent-oar' || row.patchId === 'oar-runtimes')), 'OAR provider, tool, and runtime service rows are absent')
+  assert.ok(!plugins.some(row => typeof row.patchId === 'string' && ['exec-host', 'exec-host-ssh-config', 'exec-host-policy'].includes(row.patchId)), 'Remote SSH execution rows are absent')
   for (const name of [
     '@deepseek-ai/dsh-experimental-auto-review',
     '@deepseek-ai/dsh-experimental-tool-worktree',

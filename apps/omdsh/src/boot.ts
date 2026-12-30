@@ -24,6 +24,7 @@ import {
   normalizeDeepSeekRuntimeConfig,
 } from './deepseek-config-migration.ts'
 import { composeLaunch, homePatchPath, INSTALL_ANCHOR, PROFILE_NAME } from './profile.ts'
+import { migrateRetiredProfileRowsFile } from './profile-patch-migration.ts'
 import { omdshHome } from './config-paths.ts'
 import { appendConsoleLogSync, installConsoleLogSink } from './console-log.ts'
 import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
@@ -119,7 +120,6 @@ export function materializeOverlayPaths(
 export async function runOmdsh(
   prompt: readonly string[],
   resume?: string,
-  env?: string,
 ): Promise<{ ctx: Context; shutdown: ProcessShutdown }> {
   const environment = prepareLaunchEnvironment()
   // The interactive provider owns stdout; plugin console output must not write
@@ -140,12 +140,10 @@ export async function runOmdsh(
   installFailLoud(NAME, process, async () => { await app.current?.fiber.dispose() })
   const launchArgs = [
     ...(resume === undefined ? [] : ['--resume', resume]),
-    ...(env === undefined ? [] : ['--env', env]),
     ...prompt,
   ]
   const ctx = await mountOmdsh({
     args: launchArgs,
-    ...(env === undefined ? {} : { enableExecHost: true }),
     environment,
     exit: code => { void shutdown.shutdown(code) },
     onContext: hostCtx => { app.current = hostCtx },
@@ -159,7 +157,6 @@ export async function mountOmdsh(options: {
   args: readonly string[]
   exit(code: number): void
   mode?: 'interactive' | 'exec'
-  enableExecHost?: boolean
   onContext?(ctx: Context): void
   environment?: LaunchEnvironmentSnapshot
 }): Promise<Context> {
@@ -176,6 +173,7 @@ export async function mountOmdsh(options: {
     { filePath: homePatchPath() },
   ]
   for (const target of migrationTargets) {
+    await migrateRetiredProfileRowsFile(target.filePath, target.lockPath === undefined ? {} : { lockPath: target.lockPath })
     const result = await migrateDeepSeekImageLimitFile(target.filePath, target.lockPath === undefined ? {} : { lockPath: target.lockPath })
     for (const finding of result.findings) {
       const diagnostic = formatDeepSeekImageLimitDiagnostic(finding)
@@ -196,19 +194,12 @@ export async function mountOmdsh(options: {
     || entry.name === '@deepseek-ai/dsh-host-webserver' || entry.name === '@deepseek-ai/dsh-hmr'
     || entry.name?.startsWith('@agi-fans/dsh-tui/command-'),
   ).map(entry => ({ id: entry.id, disabled: true })) : []
-  const execHostPatches = options.enableExecHost === true
-    ? [
-      { id: 'exec-host', disabled: false },
-      { id: 'exec-host-ssh-config', disabled: false },
-      { id: 'exec-host-policy', disabled: false },
-    ]
-    : []
   // The Profile facts every profile-scoped plugin reads: `dsh-settings` and
   // `config-editor` persist edits into `patchPath`, and the composition
   // preflight judges profile rows against the running DSH release. Overlay
   // files sit above the Profile and home patches so a reconciliation re-derives
   // the exact runtime overlays `mountOmdsh` booted with.
-  const runtimeOverlays = [...composed.overlays, ...frontendPatches, ...execHostPatches]
+  const runtimeOverlays = [...composed.overlays, ...frontendPatches]
   // Initial package table: installation packages first
   // (every `@deepseek-ai/*` and `@agi-fans/dsh-tui` module resolves from the
   // omdsh installation), then the Profile's own `node_modules`, then the
@@ -237,7 +228,7 @@ export async function mountOmdsh(options: {
     let ready = false
     const readyListeners = new Set<() => void>()
     const cleanupOverlays = overlays.cleanup
-    ctx = await boot(NAME, composed.rootConfig, structuredClone([...composed.patches, ...frontendPatches, ...execHostPatches]), async (hostCtx) => {
+    ctx = await boot(NAME, composed.rootConfig, structuredClone([...composed.patches, ...frontendPatches]), async (hostCtx) => {
       options.onContext?.(hostCtx)
       attachLocalEnvironmentFallback(hostCtx)
       const reportedDiagnostics = new Set<string>()

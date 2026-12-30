@@ -311,11 +311,11 @@ describe('plugin configuration', () => {
   it.each(['bash', 'pwsh'])('presents the mounted %s owner as Shell and preserves platform-specific fields', async ns => {
     const h = await harness(['@restore', 'timeoutMs', '@apply'])
     h.section.ns = ns
-    h.section.schema = z.object({ timeoutMs: z.number(), maxOutputBytes: z.number(), executable: z.string() }).toJSON()
+    h.section.schema = z.object({ timeoutMs: z.number(), maxTimeoutMs: z.number(), maxOutputBytes: z.number(), maxSpillBytes: z.number(), graceMs: z.number(), executable: z.string() }).toJSON()
     try {
       expect(config.pluginSettingsEntries(h.ctx)).toMatchObject([
         { id: ns, label: 'Shell', section: 'tools', fields: ['timeoutMs', 'maxOutputBytes'] },
-        { id: `advanced:${ns}`, fields: ['executable'] },
+        { id: `advanced:${ns}`, fields: ['maxTimeoutMs', 'maxSpillBytes', 'graceMs', 'executable'] },
       ])
       await config.editSettingsEntry(h.ctx, ns, new AbortController().signal)
       expect(h.mutate).toHaveBeenCalledWith(ns, [{ op: 'unset', path: ['timeoutMs'] }], 7)
@@ -529,6 +529,24 @@ describe('plugin configuration', () => {
       expect(entries.some(entry => entry.id === 'models:providers')).toBe(true)
       expect(entries.some(entry => entry.id === 'mcp:servers')).toBe(true)
       expect(h.describe).toHaveBeenCalledTimes(1)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('keeps secondary Tmux, hooks, and market fields out of their primary forms', async () => {
+    const h = await harness([])
+    h.describe.mockReturnValue([
+      { ...h.section, ns: 'tmux-context', schema: z.object({ enabled: z.boolean(), refreshIntervalMs: z.number() }).toJSON() },
+      { ...h.section, ns: 'hook-settings', schema: z.object({ bridge: z.union(['off', 'codex', 'claude-code'] as const), configPath: z.string() }).toJSON() },
+      { ...h.section, ns: 'plugin-market', schema: z.object({ indexes: z.array(z.string()), fetchTimeoutMs: z.number(), cacheTtlMs: z.number() }).toJSON() },
+    ])
+    try {
+      const entries = config.pluginSettingsEntries(h.ctx)
+      expect(entries.find(entry => entry.id === 'tmux-context')).toMatchObject({ fields: ['enabled'] })
+      expect(entries.find(entry => entry.id === 'advanced:tmux-context')).toMatchObject({ fields: ['refreshIntervalMs'] })
+      expect(entries.find(entry => entry.id === 'hook-settings')).toMatchObject({ fields: ['bridge'] })
+      expect(entries.find(entry => entry.id === 'advanced:hook-settings')).toMatchObject({ fields: ['configPath'] })
+      expect(entries.find(entry => entry.id === 'plugin-market')).toMatchObject({ fields: ['indexes'] })
+      expect(entries.find(entry => entry.id === 'advanced:plugin-market')).toMatchObject({ fields: ['fetchTimeoutMs', 'cacheTtlMs'] })
     } finally { await h.ctx.fiber.dispose() }
   })
 })

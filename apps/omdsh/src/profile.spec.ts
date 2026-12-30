@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { initProfile, loadOptionalPatches, PROFILE_PATCH_FILENAME } from '@deepseek-ai/dsh-app-boot'
+import { parseDocument } from 'yaml'
 import {
   AUTO_REVIEW_BUNDLE,
   composeLaunch,
@@ -14,7 +15,11 @@ import {
   PROFILE_NAME,
   PROFILE_PATCH_LABEL,
   PROFILE_ROOT_FILENAME,
+  RETIRED_PROFILE_ROWS,
+  stripRetiredProfilePatches,
 } from './profile.ts'
+import { migrateRetiredProfileRowsFile, migrateRetiredProfileRowsYaml } from './profile-patch-migration.ts'
+import { FEATURE_BLOCK_BEGIN, FEATURE_BLOCK_END, defaultFeatureStates, renderFeatureBlock, replaceFeatureBlock } from '../../../packages/tui/omdsh-tui/src/session/feature-toggles.ts'
 
 const roots: string[] = []
 
@@ -71,6 +76,143 @@ describe('omdsh profile', () => {
     const before = readFileSync(path, 'utf8')
     ensureOmdshProfile(home)
     expect(readFileSync(path, 'utf8')).toBe(before)
+  })
+
+  it('ignores retired integration patch rows without rewriting the user files', () => {
+    const home = temp('omdsh-profile-retired-oar-')
+    const dir = ensureOmdshProfile(home)
+    const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+    const profilePatch = [
+      '# >>> omdsh feature toggles >>>',
+      '- id: subagent-oar-antigravity',
+      '  disabled: false',
+      '- id: tool-subagent-oar',
+      '  disabled: false',
+      '- id: exec-host',
+      '  disabled: false',
+      '- id: exec-host-policy',
+      '  disabled: false',
+      '- id: tool-exec-host',
+      '  disabled: false',
+      '- id: environment',
+      '  disabled: false',
+      '# <<< omdsh feature toggles <<<',
+      '- id: agent-behavior',
+      '  config:',
+      '    language: en',
+      '',
+    ].join('\n')
+    const homePatch = '- id: oar-runtimes\n  disabled: true\n'
+    writeFileSync(patchPath, profilePatch)
+    writeFileSync(join(home, PROFILE_PATCH_FILENAME), homePatch)
+    const composed = composeLaunch(temp('omdsh-profile-retired-cwd-'), { OMDSH_HOME: home })
+    const profileLayer = composed.layers.find(layer => layer.label === PROFILE_PATCH_LABEL)?.patches ?? []
+    expect(profileLayer).toEqual(expect.arrayContaining([{ id: 'agent-behavior', config: { language: 'en' } }]))
+    expect(profileLayer.some(patch => typeof patch.id === 'string' && RETIRED_PROFILE_ROWS.has(patch.id))).toBe(false)
+    expect(composed.layers.find(layer => layer.label === PROFILE_PATCH_FILENAME)?.patches).toEqual([])
+    expect(composed.patches.some(patch => typeof patch.id === 'string' && (RETIRED_PROFILE_ROWS.has(patch.id) || patch.id.startsWith('subagent-oar-')))).toBe(false)
+    expect(readFileSync(patchPath, 'utf8')).toContain('- id: subagent-oar-antigravity')
+    expect(readFileSync(patchPath, 'utf8')).toContain('- id: exec-host-policy')
+    expect(readFileSync(join(home, PROFILE_PATCH_FILENAME), 'utf8')).toBe(homePatch)
+  })
+
+  it('migrates retired rows out of writable patch files while preserving comments and other rows', async () => {
+    const source = [
+      '# keep this comment',
+      '- id: subagent-oar-codex',
+      '  config:',
+      '    model: custom',
+      '- id: tool-exec-host',
+      '  disabled: false',
+      '- id: environment',
+      '  disabled: false',
+      '- id: "quoted-row"',
+      '  disabled: true',
+      '- id: agent-behavior',
+      '  config:',
+      '    language: en',
+      '',
+    ].join('\n')
+    const migrated = migrateRetiredProfileRowsYaml(source)
+    expect(migrated.changed).toBe(true)
+    expect(migrated.output).toContain('# keep this comment')
+    expect(migrated.output).toContain('- id: "quoted-row"')
+    expect(migrated.output).toContain('id: agent-behavior')
+    expect(migrated.output).not.toContain('subagent-oar-codex')
+    expect(migrated.output).not.toContain('tool-exec-host')
+    expect(migrated.output).not.toContain('id: environment')
+
+    const home = temp('omdsh-profile-retired-migration-')
+    const dir = ensureOmdshProfile(home)
+    const patchPath = join(dir, PROFILE_PATCH_FILENAME)
+    writeFileSync(patchPath, source)
+    expect(await migrateRetiredProfileRowsFile(patchPath, { lockPath: join(dir, 'package.json') })).toEqual({ migrated: true })
+    expect(readFileSync(patchPath, 'utf8')).toBe(migrated.output)
+    expect(await migrateRetiredProfileRowsFile(patchPath)).toEqual({ migrated: false })
+  })
+
+  it('keeps tail feature-block markers after config rows and survives a later feature write', () => {
+    const source = [
+      '- id: agent-behavior',
+      '  config:',
+      '    language: en',
+      '',
+      FEATURE_BLOCK_BEGIN,
+      '- id: exec-host-policy',
+      '  disabled: false',
+      FEATURE_BLOCK_END,
+      '',
+    ].join('\n')
+    const migrated = migrateRetiredProfileRowsYaml(source)
+    expect(migrated.changed).toBe(true)
+    expect(migrated.output).toContain('agent-behavior')
+    expect(migrated.output).not.toContain('exec-host-policy')
+    expect(migrated.output.indexOf('agent-behavior')).toBeLessThan(migrated.output.indexOf(FEATURE_BLOCK_BEGIN))
+    const next = replaceFeatureBlock(migrated.output, renderFeatureBlock({ ...defaultFeatureStates(), timeline: true }))
+    expect(next).toContain('agent-behavior')
+    expect(next).toContain('- id: timeline\n  disabled: false')
+    expect(parseDocument(next).errors).toEqual([])
+  })
+
+  it('turns files with only retired rows or an emptied feature block into a valid writable empty patch', () => {
+    for (const source of [
+      '- id: subagent-oar-codex\n  disabled: false\n',
+      `${FEATURE_BLOCK_BEGIN}\n- id: exec-host-policy\n  disabled: false\n${FEATURE_BLOCK_END}\n`,
+    ]) {
+      const migrated = migrateRetiredProfileRowsYaml(source)
+      expect(migrated.changed).toBe(true)
+      expect(migrated.output.trim()).toBe('[]')
+      expect(parseDocument(migrated.output).errors).toEqual([])
+      const next = replaceFeatureBlock(migrated.output, renderFeatureBlock({ ...defaultFeatureStates(), timeline: true }))
+      expect(next).toContain(FEATURE_BLOCK_BEGIN)
+      expect(next).toContain('- id: timeline\n  disabled: false')
+      expect(parseDocument(next).errors).toEqual([])
+    }
+  })
+
+  it('preserves empty insert-block comments and filters retired insert rows in memory', () => {
+    const source = [
+      '# top',
+      '- id: keep',
+      '  disabled: true',
+      '# user comment on insert',
+      '- insert:',
+      '    # nested retired row comment',
+      '    - id: subagent-oar-antigravity',
+      '      disabled: false',
+      '',
+    ].join('\n')
+    const migrated = migrateRetiredProfileRowsYaml(source)
+    expect(migrated.changed).toBe(true)
+    expect(migrated.output).toContain('# top')
+    expect(migrated.output).toContain('id: keep')
+    expect(migrated.output).toContain('# user comment on insert')
+    expect(migrated.output.indexOf('# user comment on insert')).toBeLessThan(migrated.output.indexOf('# nested retired row comment'))
+    expect(migrated.output).not.toContain('subagent-oar-antigravity')
+    expect(parseDocument(migrated.output).errors).toEqual([])
+    expect(stripRetiredProfilePatches([{ insert: [{ id: 'subagent-oar-codex' }, { id: 'agent-behavior' }] }]))
+      .toEqual([{ insert: [{ id: 'agent-behavior' }] }])
+    expect(stripRetiredProfilePatches([{ insert: [{ id: 'subagent-oar-codex' }] }])).toEqual([])
   })
 
   it('drops retired bundled subagent layers while keeping user layers', () => {

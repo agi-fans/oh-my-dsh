@@ -595,7 +595,7 @@ async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSi
   }
 }
 
-/** Retired bundled Codex/Claude providers replaced by the default OAR rows. */
+/** Retired bundled Codex/Claude providers no longer shipped by omdsh. */
 const RETIRED_BUNDLES = new Set([
   '@deepseek-ai/dsh-subagent-codex',
   '@deepseek-ai/dsh-subagent-claude-code',
@@ -1021,15 +1021,31 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
       while (!signal.aborted) {
         const entries = pluginSettingsEntries(configurationCtx).filter(entry => ['tools', 'agent', 'integrations', 'advanced'].includes(entry.section ?? 'advanced'))
         const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+        const t = (text: string) => uiText(language, text)
+        const groupLabel = (section: string | undefined): string => section === 'tools' ? t('Tools')
+          : section === 'agent' ? t('Agents') : section === 'integrations' ? t('Integrations') : t('Other settings')
+        const groupOrder = [t('Tools'), t('Agents'), t('Integrations'), t('Other settings'), t('Additional fields'), t('Plugin configuration')]
+        const groupRank = (group: string | undefined): number => {
+          const index = group === undefined ? -1 : groupOrder.indexOf(group)
+          return index < 0 ? groupOrder.length : index
+        }
+        const options = entries.map(entry => {
+          const detail = entry.summary ?? entry.description
+          const advanced = entry.section === 'advanced'
+          const primary = advanced ? entries.find(other => other.section !== 'advanced' && other.id === entry.namespace) : undefined
+          const baseLabel = entry.rawLabel === true ? entry.label : t(entry.label)
+          const label = advanced
+            ? `${t('Advanced')} · ${primary === undefined ? baseLabel : primary.rawLabel === true ? primary.label : t(primary.label)}`
+            : baseLabel
+          return {
+            label,
+            value: entry.id,
+            group: advanced ? t(entry.subgroup ?? 'Plugin configuration') : groupLabel(entry.section),
+            description: entry.rawDescription === true || entry.rawValue === true ? detail : t(detail),
+          }
+        }).sort((left, right) => groupRank(left.group) - groupRank(right.group))
         const id = await browse({ localize: ['title', 'question', 'actions'], ...list, title: 'Plugin settings', question: 'Choose a plugin to configure',
-          options: entries.map(entry => {
-            const detail = entry.summary ?? entry.description
-            return {
-              label: entry.rawLabel === true ? entry.label : uiText(language, entry.label),
-              value: entry.id,
-              description: entry.rawDescription === true || entry.rawValue === true ? detail : uiText(language, detail),
-            }
-          }), signal })
+          options, signal })
         if (id === null || signal.aborted) break
         if (entries.some(entry => entry.id === id)) await editSettingsEntry(configurationCtx, id, signal)
       }

@@ -105,7 +105,7 @@ export function apply(ctx) {
 - **命令名**：全小写、不带前导 `/`，`invocation.rawInput` 是命令名后面的原始参数字符串。
 - **向用户提问**：需要弹出选择框、输入框或文档阅读器时，先在 `inject` 里声明 `'tui'`，再调用 `ctx.tui.prompt(...)`；**不要**直接接管 TTY 或监听底层终端字节。
 - **保存密钥**：通过 `ctx.credentials` 读写敏感凭据，不要明文写进配置文件。
-- **提供用户设置**：通过 `ctx.settings` 声明 schema 配置项即可——omdsh 会自动把你的插件设置呈现在 `/settings → 高级` 中供用户编辑和校验，不需要（也不应）自行侵入 `/settings` 界面。
+- **提供用户设置**：通过 `ctx.settings` 声明 schema 配置项即可——omdsh 会自动把你的插件设置呈现在 `/plugins → 配置插件` 中供用户编辑和校验，不需要（也不应）自行侵入 `/settings` 界面。
 
 ## 第三步：本地安装、验证与迭代调试
 

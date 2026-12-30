@@ -87,7 +87,7 @@ export type Block =
     /** The turn that made the call, so two turns with no prompt between them still read as two runs. */
     turn?: number
   }
-  | { kind: 'commandOutput'; command: string; text: string; surface?: 'aside' }
+  | { kind: 'commandOutput'; command: string; text: string; surface?: 'aside'; sourceKey?: string }
   | {
     /**
      * A finished side question, kept as one line.
@@ -150,6 +150,8 @@ export type Block =
      * kind alone and every one of them in the session would share one key.
      */
     process?: { turn: number; source?: string }
+    /** Subagent settlement details carried by the parent's durable notice, keyed by child session id. */
+    settlement?: { senderId: string; stopReason?: string; outcome?: string }
   }
 
 /** Live session activity controlling the composer and activity row. */

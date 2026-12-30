@@ -23,6 +23,8 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { omdshHome } from './config-paths.ts'
 import { loadLspPatches } from './lsp-config.ts'
+import { stripRetiredProfilePatches } from './profile-patch-migration.ts'
+export { RETIRED_PROFILE_ROWS, stripRetiredProfilePatches } from './profile-patch-migration.ts'
 import { loadMcpPatches } from './mcp-config.ts'
 
 type PatchOptions = ConfigDumpLayer['patches'][number]
@@ -32,7 +34,7 @@ export const PROFILE_NAME = 'omdsh'
 export const PRODUCT_BUNDLE = '@agi-fans/oh-my-dsh'
 export const AUTO_REVIEW_BUNDLE = '@deepseek-ai/dsh-experimental-auto-review'
 export const WORKTREE_BUNDLE = '@deepseek-ai/dsh-experimental-tool-worktree'
-/** Retired bundled external-subagent layers replaced by OAR. */
+/** Retired bundled external-subagent layers no longer shipped by omdsh. */
 export const LEGACY_SUBAGENT_BUNDLES = [
   '@deepseek-ai/dsh-subagent-codex',
   '@deepseek-ai/dsh-subagent-claude-code',
@@ -157,7 +159,7 @@ export function homePatchPath(environment: NodeJS.ProcessEnv = process.env): str
   return join(omdshHome(environment), PROFILE_PATCH_FILENAME)
 }
 
-/** Keep the product bundle first and drop retired subagent bundles replaced by OAR. */
+/** Keep the product bundle first and drop retired subagent bundles. */
 export function ensureProductBundleFirst(dir: string): void {
   const manifest = readProfileManifest(NAME, dir)
   const bundles = [...(manifest.dsh?.profile?.bundles ?? [])]
@@ -228,10 +230,12 @@ export function composeLaunch(
     patches: layer.patches,
   }))
   if (userLayer && existsSync(profile.patchPath)) {
-    layers.push({ label: PROFILE_PATCH_LABEL, patches: profile.patches })
+    layers.push({ label: PROFILE_PATCH_LABEL, patches: stripRetiredProfilePatches(profile.patches) })
   }
   const homePatches = loadOptionalPatches(NAME, homePatchPath(environment))
-  if (homePatches !== undefined) layers.push({ label: PROFILE_PATCH_FILENAME, patches: homePatches })
+  if (homePatches !== undefined) {
+    layers.push({ label: PROFILE_PATCH_FILENAME, patches: stripRetiredProfilePatches(homePatches) })
+  }
   const mcp = loadMcpPatches(cwd, environment)
   if (mcp.length > 0) layers.push({ label: 'mcp.json', patches: mcp })
   const lsp = loadLspPatches(cwd, environment)

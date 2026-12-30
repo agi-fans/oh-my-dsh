@@ -1703,12 +1703,12 @@ describe('MainScreenRenderer a height burst that ends where it started', () => {
   })
 })
 
-describe('MainScreenRenderer reflow across a collapsed run with a failure', () => {
-  // A collapsed run paints its header plus the rows that failed. Members it did
-  // not paint resolve to the header, so a successful call can have a *lower*
-  // row than the failure beside it and the offsets are not monotonic. The
-  // boundary mapper infers a block's span from its neighbours, so this is the
-  // shape it has to survive.
+describe('MainScreenRenderer reflow across a collapsed run with an interleaved reply', () => {
+  // A collapsed run paints its header plus the replies inside it. Members it
+  // did not paint resolve to the header, so a tool call after an intermediate
+  // reply maps to a *higher* row than that reply and the offsets are not
+  // monotonic. The boundary mapper infers a block's span from its neighbours,
+  // so this is the shape it has to survive.
   //
   // The offsets come from the real renderer rather than being written by hand:
   // a hand-written table is exactly what hid this case before, since the
@@ -1734,11 +1734,13 @@ describe('MainScreenRenderer reflow across a collapsed run with a failure', () =
   const tool = (id: string, status: 'ok' | 'error'): Block => ({
     kind: 'tool', callId: ToolCallId(id), name: 'bash', args: '{"command":"run"}', status, output: 'ok', turn: 1,
   })
-  // ok, error, ok: the middle failure is the only row a collapsed run shows, so
-  // the last call's offset sits *below* the successful one before it.
+  // ok, intermediate reply, error, ok: the reply is painted inside the folded
+  // run while the calls around it resolve to the header, making offsets drop.
   const collapsed = (): Block[] => [
     { kind: 'user', text: 'go' },
-    tool('a', 'ok'), tool('b', 'error'), tool('c', 'ok'),
+    tool('a', 'ok'),
+    { kind: 'assistant', turn: 1, step: 1, text: 'progress', reasoning: '', streaming: false },
+    tool('b', 'error'), tool('c', 'ok'),
     { kind: 'assistant', turn: 1, step: 2, text: 'the answer', reasoning: '', streaming: false },
   ]
   // The same blocks; only the reader's decision differs. Reusing one block list

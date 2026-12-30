@@ -1,5 +1,5 @@
 ---
-description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 OAR 外部子智能体、Git Worktree、自动审查与 Tmux 上下文。
+description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 Git Worktree、自动审查与 Tmux 上下文。
 ---
 
 # 安装插件与内置集成
@@ -25,21 +25,12 @@ description: 在 /plugins 中浏览和安装第三方插件包，以及开启和
 
 omdsh 安装后已经自带了一批实用扩展，不需要额外下载，按需打开即可：
 
-### 1. OAR 外部子智能体（Codex / Claude Code 默认开启）
-
-如果你本地已经安装了 Codex 或 Claude Code，可以通过 OAR 把独立任务委派给它们：
-
-1. 确认 `PATH` 中已安装并登录 `codex` 和/或 `claude`，并完成各自的本地配置。
-2. 运行 `/settings` → **`插件`（`Plugins`）→ `子代理`（`Agents`）→ `外部代理（OAR）`**，选择 **`Codex`** 或 **`Claude Code`**，可在「配置」中编辑模型、推理强度、超时，在「高级」中编辑启动参数与环境变量覆盖。
-3. Codex 默认参数为 `-c sandbox_mode="workspace-write"`，Claude Code 默认参数为 `--permission-mode dontAsk --permission-prompts none`；两者默认开启，开关统一放在 **外部代理（OAR）** Hub 中。
-4. 另有五个 OAR 运行时（`Antigravity`、`Grok`、`Kimi Code`、`OpenCode`、`Pi`）默认关闭；在同一个 Hub 中选择 **启用额外代理** 并确认权限边界后启用。OAR 会以 YOLO / 自动放行模式运行这些 CLI 运行时，Pi 则在进程内运行并自动信任工作区、没有 DSH 沙箱。
-
-### 2. Git Worktree 隔离工作区与自动审查（默认开启）
+### 1. Git Worktree 隔离工作区与自动审查（默认开启）
 
 - **Git Worktree**（`@deepseek-ai/dsh-experimental-worktree`）：需要让助手在独立的 Git 工作树里做实验性改动、不干扰当前分支时使用。可以在 `/settings` → `插件` 中配置归档时是否保留 worktree，不需要时可在 `/plugins` → `插件包` 里禁用。
 - **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`）：为 `/permission` 提供 `自动审查`（`Auto review`）模式，在敏感操作前多一道自动审查。不需要时同样可以在 `/plugins` → `插件包` 里禁用。
 
-### 3. Tmux 位置上下文（在 tmux 中默认开启）
+### 2. Tmux 位置上下文（在 tmux 中默认开启）
 
 如果你在 `tmux` 窗格里运行 omdsh，内置的 **Tmux 位置上下文**插件会自动感应当前 session、window、pane 布局并告诉助手（非 tmux 环境下零开销）。如需关闭或调整刷新间隔，打开 `/settings` → **`插件` → `工具` → `Tmux 位置上下文`**。
 
@@ -69,7 +60,7 @@ omdsh plugin remove @scope/my-plugin  # 卸载插件包
 
 ## 常见问题
 
-- **为什么某些随包自带的插件不能卸载？** 内置扩展（Git Worktree、Auto review、Tmux 位置上下文与 OAR runtime 行）随 `omdsh` 本体一起更新，无法单独卸载；Git Worktree 与 Auto review 可在 `/plugins` → `插件包` 中禁用，OAR runtime 行在 `/settings` → **`插件` → `子代理` → `外部代理（OAR）`** 中控制。
+- **为什么某些随包自带的插件不能卸载？** 内置扩展（Git Worktree、Auto review 与 Tmux 位置上下文）随 `omdsh` 本体一起更新，无法单独卸载；Git Worktree 与 Auto review 可在 `/plugins` → `插件包` 中禁用。
 - **安装了插件但没出现新命令？** 先运行 `omdsh doctor` 检查插件与当前 DeepSeek Harness 运行时版本是否兼容；如果是从命令行安装的，重启一次 `omdsh` 即可加载。
 
 ## 下一步

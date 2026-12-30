@@ -28,7 +28,7 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/settings`（别名 `/set`） | 在实时状态栏上方打开底部停靠设置面板。 |
 | `/permission` | 切换当前会话权限模式（`只读` / `工作区可写` / `完全访问` / `自动审查`），或管理记住的审批规则。 |
 | `/agent` | 在空白会话或尚未记录预设的恢复会话中选择 Agent 预设（Standard / PTC / Minimal / Creator）；`/agent inspect [预设ID]` 查看预设包含的组件；`/agent creator` 直接进入插件开发模式（不改全局默认预设）。 |
-| `/env [主机 [路径]\|local\|allow ...\|dirs ...\|status]` | 管理 Workspace v3 多目录工作区（`/env dirs [list\|add <路径>\|remove <路径>]`，未开启远端 SSH 时也可用）；在 `/settings` 开启**远端 SSH 执行环境**（或启动时传入 `--env`）后，可在本机与发现的 SSH 主机间切换或通过 `/env allow` 为会话授权多台主机（启用模型 `list_host` / `change_host` 切换），支持连接/初始化阶段进度提示、SHA256 主机密钥确认与分类错误指引（`@` 补全、`/diff` 与 `!` 仍作用于本机工作区）。 |
+| `/env [dirs ...\|status]` | 管理 Workspace v3 多目录工作区（`/env dirs [list\|add <路径>\|remove <路径>]`）并查看当前会话的工作区目录。 |
 | `/worktree [status\|create [分支 [基准]]\|enter <名称>\|exit\|restore\|cancel]` | 查看当前会话的 Git worktree 状态，或创建（带基准分支选择器）、进入、退出、恢复缺失的 worktree，以及取消待处理的 worktree 请求。 |
 
 ### `/model` 全部用法
@@ -76,7 +76,7 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/diff [branch\|uncommitted\|unstaged\|staged\|路径\|turn [回合号]]` | 打开交互式 Diff 阅读器查看 `uncommitted`（默认）、`branch`、`unstaged`、`staged` 四种 Git 范围、单个文件或某回合快照（`/diff turn`）；支持切换对比范围（`C`）与显式文件操作（`S` 暂存、`U` 取消暂存、`X` 确认后恢复/删除、`Shift+S` 暂存全部、`Shift+U` 取消暂存全部）。 |
 | `/trajectory` | 查看回合、步骤和每次工具调用的耗时、状态、输入、结果与原始事件；支持按耗时排序（`s`）、仅看报错（`e`）和全记录搜索（`/`）。 |
 | `/mcp` | 实时添加、启停、探测（`probe`）、重启和移除 MCP 服务器，并查看静态 `mcp.json` 状态、可用工具与本会话最近 10 次调用。 |
-| `/plugins` | 浏览插件市场（`发现` 中按 `Alt+U` 可增删市场索引 URL）、安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Worktree / 插件市场 / 自动审查，OAR runtime 在设置中管理），或启动 `/agent creator`。 |
+| `/plugins` | 浏览插件市场（`发现` 中按 `Alt+U` 可增删市场索引 URL）、安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Worktree / 插件市场 / 自动审查），或启动 `/agent creator`。 |
 | `/pr [URL\|discover]`（别名 `/mr`） | 启用 Forge 集成后查看并操作绑定到当前会话的变更请求：跟踪 URL、自动识别当前 Git 远程与分支（`/pr discover`）、查看我的评审、复用阅读器查看 Diff、浏览检查项与评审讨论、回复或标记解决/重新打开讨论、引用反馈到输入框，以及确认后执行合并、自动合并、更新分支、重跑失败检查和状态切换（ready/draft/close/reopen）。GitHub 读取 `gh auth login` 凭据库，并忽略 `GH_TOKEN`/`GITHUB_TOKEN`。 |
 | `/tools` | 搜索当前对模型可见的所有工具并阅读完整说明。 |
 

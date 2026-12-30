@@ -78,29 +78,14 @@ describe('omdsh arguments', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(() => parseOmdshArgs(['--dump-config', 'hi'], '0.1.0')).toThrow('exit 2')
     expect(() => parseOmdshArgs(['--dump-config', '--resume', 'session-1'], '0.1.0')).toThrow('exit 2')
-    expect(() => parseOmdshArgs(['--dump-config', '--env', 'build:/srv/app'], '0.1.0')).toThrow('exit 2')
     expect(err.mock.calls.flat().join('\n')).toContain('--dump-config cannot be combined')
   })
 
-  it('parses --env for interactive and exec invocations and rejects missing values', () => {
-    expect(parseOmdshArgs(['--env', 'build:/srv/app', 'run', 'tests'], '0.34.2')).toMatchObject({
-      env: 'build:/srv/app',
-      prompt: ['run', 'tests'],
-    })
-    expect(parseOmdshArgs(['--resume', 'session-1', '--env', 'local'], '0.34.2')).toMatchObject({
-      resume: 'session-1',
-      env: 'local',
-      prompt: [],
-    })
-    expect(parseOmdshArgs(['exec', '--json', '--env', 'ssh-build:/srv/app', 'check'], '0.34.2')).toMatchObject({
-      exec: { json: true },
-      env: 'ssh-build:/srv/app',
-      prompt: ['check'],
-    })
+  it('rejects the removed --env option for interactive and exec invocations', () => {
     vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exit 2') }) as typeof process.exit)
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    expect(() => parseOmdshArgs(['--env'], '0.34.2')).toThrow('exit 2')
-    expect(() => parseOmdshArgs(['--env', '--model'], '0.34.2')).toThrow('exit 2')
-    expect(() => parseOmdshArgs(['exec', '--json', '--env'], '0.34.2')).toThrow('exit 2')
+    expect(() => parseOmdshArgs(['--env', 'build:/srv/app', 'run'], '0.34.2')).toThrow('exit 2')
+    expect(() => parseOmdshArgs(['--resume', 'session-1', '--env', 'local'], '0.34.2')).toThrow('exit 2')
+    expect(() => parseOmdshArgs(['exec', '--json', '--env', 'ssh-build:/srv/app', 'check'], '0.34.2')).toThrow('exit 2')
   })
 })

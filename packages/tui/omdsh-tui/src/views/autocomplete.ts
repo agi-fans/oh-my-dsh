@@ -201,7 +201,7 @@ const COMMAND_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   plan: ['planning', '计划', '规划'],
   plans: ['plan', 'history', '计划', '历史'],
   worktree: ['git', 'branch', '工作树', '分支'],
-  env: ['environment', 'ssh', 'dirs', 'workspace', '环境', '目录'],
+  env: ['environment', 'dirs', 'workspace', '环境', '目录'],
   login: ['account', 'credentials', '登录', '账户', '密钥'],
   settings: ['preferences', '设置', '配置'],
   plugins: ['extensions', '插件', '扩展'],

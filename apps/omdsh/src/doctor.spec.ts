@@ -45,6 +45,29 @@ describe('doctor', () => {
     expect(existsSync(join(home, 'profiles'))).toBe(false)
   })
 
+  it('ignores retired patch rows without reporting composition failures or modifying files', async () => {
+    const { home, options } = fixture()
+    const dir = join(home, 'profiles', 'omdsh')
+    mkdirSync(dir, { recursive: true })
+    const profilePatch = join(dir, 'cordis.patch.yml')
+    const homePatch = join(home, 'cordis.patch.yml')
+    writeFileSync(profilePatch, [
+      '- id: subagent-oar-codex',
+      '  disabled: false',
+      '- id: exec-host-policy',
+      '  disabled: false',
+      '- id: tool-exec-host',
+      '  disabled: false',
+      '',
+    ].join('\n'))
+    writeFileSync(homePatch, '- id: environment\n  disabled: false\n')
+    const before = snapshot(home)
+    const report = await runDoctor(options)
+    expect(report.checks.find(check => check.id === 'composition')?.status).toBe('ok')
+    expect(report.checks.filter(check => check.status === 'failed')).toEqual([])
+    expect(snapshot(home)).toEqual(before)
+  })
+
   it('continues independent checks after malformed layers and never prints their payloads', async () => {
     const { cwd, home, options } = fixture()
     const secret = 'private-key-should-never-appear'
@@ -335,45 +358,5 @@ describe('doctor', () => {
     const projectReport = JSON.parse(withProjectEnv.stdout)
     expect(projectReport.checks.find((check: { id: string }) => check.id === 'home-patch')?.status).toBe('failed')
     expect(existsSync(join(home, 'profiles'))).toBe(false)
-  })
-
-  it('reports OAR runtime and Antigravity CLI readiness without writing or running probes', async () => {
-    const { home, options } = fixture()
-    const userHome = mkdtempSync(join(tmpdir(), 'omdsh-doctor-user-'))
-    roots.push(userHome)
-    options.environment = { OMDSH_HOME: home, HOME: userHome, USERPROFILE: userHome, PATH: '' }
-    const profile = join(home, 'profiles', 'omdsh')
-    mkdirSync(profile, { recursive: true })
-    writeFileSync(join(profile, 'package.json'), JSON.stringify({ dsh: { profile: { bundles: [PRODUCT_BUNDLE] } } }))
-    writeFileSync(join(profile, 'cordis.patch.yml'), [
-      '- id: subagent-oar-codex',
-      '  disabled: true',
-      '- id: subagent-oar-claude',
-      '  disabled: true',
-      '- id: subagent-oar-antigravity',
-      '  disabled: false',
-      '',
-    ].join('\n'))
-    const before = snapshot(home)
-    const missing = await runDoctor(options)
-    const missingCheck = missing.checks.find(check => check.id === 'oar-runtime:antigravity')
-    expect(missingCheck?.status).toBe('not-configured')
-    expect(missingCheck?.summary).toContain('neither agy')
-    expect(missingCheck?.remedy).toContain('Antigravity CLI')
-    const output = formatDoctorReport(missing)
-    expect(output).toContain('[not-configured] oar-runtime:antigravity:')
-    expect(output).toContain('Fix: Install the Antigravity CLI')
-    expect(snapshot(home)).toEqual(before)
-
-    const cliDir = join(userHome, '.local', 'bin')
-    mkdirSync(cliDir, { recursive: true })
-    const agy = join(cliDir, process.platform === 'win32' ? 'agy.exe' : 'agy')
-    writeFileSync(agy, '#!/bin/sh\nexit 0\n')
-    chmodSync(agy, 0o755)
-    const ready = await runDoctor(options)
-    expect(ready.checks.find(check => check.id === 'oar-runtime:antigravity')).toMatchObject({
-      status: 'ok',
-      summary: expect.stringContaining('bridge'),
-    })
   })
 })

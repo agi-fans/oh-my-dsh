@@ -107,9 +107,8 @@ describe('tuiSettingItems / applySettingValue', () => {
       { id: 'child-models', label: 'Subagent models', description: 'Child model selection', section: 'agent' as const },
       { id: 'parallel', label: 'Tool parallelism', description: 'Concurrency', section: 'agent' as const },
       { id: 'shell', label: 'Shell', description: 'Timeout', section: 'tools' as const },
-      { id: 'custom', label: 'Custom plugin', description: 'Advanced' },
     ]
-    const categories = [['parallel', 'Plugins'], ['child-models', 'Plugins'], ['shell', 'Plugins'], ['advisor', 'Plugins'], ['custom', 'Advanced']]
+    const categories = [['parallel', 'Plugins'], ['child-models', 'Plugins'], ['shell', 'Plugins'], ['advisor', 'Plugins']]
     for (const [id, label] of categories) {
       const state = createSettings(prefs, `plugin:${id}`, agent, defaultFeatureStates(), plugins)
       expect(applySettingsEvent(state, key('enter'))).toEqual({ kind: 'open-plugin', id })
@@ -126,14 +125,14 @@ describe('tuiSettingItems / applySettingValue', () => {
     }
   })
   it('keeps plugin entries in their own section and opens them without cycling a preference', () => {
-    const plugins = [{ id: 'shell', label: 'Shell', description: 'Live plugin settings' }]
+    const plugins = [{ id: 'shell', label: 'Shell', description: 'Live plugin settings', section: 'tools' as const }]
     const state = createSettings(prefs, 'plugin:shell', undefined, undefined, plugins)
     expect(applySettingsEvent(state, { type: 'key', id: 'enter' })).toEqual({ kind: 'open-plugin', id: 'shell' })
     expect(applySettingsEvent(state, { type: 'text', value: ' ' })).toEqual({ kind: 'open-plugin', id: 'shell' })
     expect(applySettingsEvent(state, { type: 'key', id: 'right' })).toEqual({ kind: 'ignore' })
     for (const width of [32, 80]) {
       const rendered = renderSettings(state, createTheme(false, 'dark'), width, 20)
-      expect(rendered.lines.join('\n')).toContain('● Advanced')
+      expect(rendered.lines.join('\n')).toContain('● Plugins')
       expect(rendered.lines.join('\n')).toContain('Shell')
       for (const row of rendered.lines) expect(visibleWidth(row)).toBeLessThanOrEqual(width)
     }
@@ -146,7 +145,7 @@ describe('tuiSettingItems / applySettingValue', () => {
     const frame = renderSettings(state, zh, 100, 24).lines.join('\n')
     expect(frame).toContain('User · high')
     expect(frame).not.toContain('用户')
-    const plugin = { id: 'third-party', label: 'Model', description: 'Current · inherited', section: 'advanced' as const,
+    const plugin = { id: 'third-party', label: 'Model', description: 'Current · inherited', section: 'tools' as const,
       rawLabel: true, rawDescription: true, rawValue: true, summary: 'Current' }
     const pluginState = createSettings(prefs, 'plugin:third-party', undefined, undefined, [plugin])
     const pluginFrame = renderSettings(pluginState, zh, 120, 24).lines.join('\n')
@@ -158,8 +157,8 @@ describe('tuiSettingItems / applySettingValue', () => {
 
   it('does not match raw plugin labels or field paths through translated text', () => {
     const plugins = [
-      { id: 'cancel', label: 'Cancel', description: 'Plugin', section: 'advanced' as const, rawLabel: true, rawDescription: true },
-      { id: 'third-party', label: 'Third party', description: 'Plugin', section: 'advanced' as const, rawLabel: true, rawDescription: true, rawKeywords: ['Cancel'] },
+      { id: 'cancel', label: 'Cancel', description: 'Plugin', section: 'tools' as const, rawLabel: true, rawDescription: true },
+      { id: 'third-party', label: 'Third party', description: 'Plugin', section: 'tools' as const, rawLabel: true, rawDescription: true, rawKeywords: ['Cancel'] },
     ]
     const state = createSettings({ ...prefs, uiLanguage: 'zh-CN' }, undefined, undefined, undefined, plugins)
     const matched = applySettingsEvent(state, { type: 'text', value: '取消' })
@@ -174,10 +173,15 @@ describe('tuiSettingItems / applySettingValue', () => {
     }
   })
 
-it('hides Advanced when no plugin exposes unclaimed fields', () => {
-    const state = createSettings(prefs, 'theme', agent, defaultFeatureStates(), [])
-    const rendered = renderSettings(state, createTheme(false, 'dark'), 100, 24)
-    expect(rendered.lines.join('\n')).not.toContain('● Advanced')
+it('never renders an Advanced tab and ignores advanced plugin entries in Settings', () => {
+    const state = createSettings(prefs, 'theme', agent, defaultFeatureStates(), [
+      { id: 'extra', label: 'Extra runtime', description: 'Extras', section: 'advanced' as const, subgroup: 'Additional fields' },
+      { id: 'custom', label: 'Custom plugin', description: 'Plugin', section: 'advanced' as const },
+    ])
+    const rendered = renderSettings(state, createTheme(false, 'dark'), 100, 24).lines.join('\n')
+    expect(rendered).not.toContain('● Advanced')
+    expect(rendered).not.toContain('Custom plugin')
+    expect(rendered).not.toContain('Extra runtime')
   })
 
   it('exposes theme and color cycle rows', () => {
@@ -434,12 +438,6 @@ describe('Features section', () => {
     expect(command.kind === 'apply' && command.state.prefs).toEqual(prefs)
   })
 
-  it('hides OAR feature rows from Optional features because External agents owns those switches', () => {
-    const items = tuiSettingItems(prefs, undefined, defaultFeatureStates())
-    expect(items.some(item => item.id === 'feature:subagent-oar' || item.id === 'feature:subagent-oar-experimental')).toBe(false)
-    expect(items.some(item => item.id === 'feature:workspace-changes')).toBe(true)
-  })
-
   it('turns a shipped-off feature on without touching the others', () => {
     const items = tuiSettingItems(prefs, undefined, features)
     const start = createSettings(prefs, undefined, undefined, features)
@@ -693,7 +691,7 @@ it.each(['en', 'zh-CN'] as const)('groups Models by task, searches localized hea
 })
 
 
-it.each(['en', 'zh-CN'] as const)('groups General, plugins and Advanced while keeping item navigation stable (%s)', language => {
+it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item navigation stable (%s)', language => {
   const plugins = [
     { id: 'permission', label: 'Default access', description: 'Default', section: 'general' as const, subgroup: 'Session controls' },
     { id: 'preset', label: 'Default Agent preset', description: 'Default', section: 'general' as const, subgroup: 'Session controls' },
@@ -701,8 +699,6 @@ it.each(['en', 'zh-CN'] as const)('groups General, plugins and Advanced while ke
     { id: 'subagents', label: 'Subagents', description: 'Children', section: 'agent' as const },
     { id: 'codex', label: 'Codex', description: 'Integration', section: 'integrations' as const, subgroup: 'Agents' },
     { id: 'web', label: 'Web search and fetch', description: 'Web', section: 'integrations' as const },
-    { id: 'extra', label: 'Extra runtime', description: 'Extras', section: 'advanced' as const, subgroup: 'Additional fields' },
-    { id: 'custom', label: 'Custom plugin', description: 'Plugin', section: 'advanced' as const },
   ]
   const actions = [
     { id: 'access', label: 'Current session access', description: 'Access', group: 'General', subgroup: 'Session controls', value: 'Full access', values: [], action: 'permission' },
@@ -716,7 +712,7 @@ it.each(['en', 'zh-CN'] as const)('groups General, plugins and Advanced while ke
     ['uiLanguage', 'Language'], ['access', 'Session controls'], ['showFileChanges', 'Transcript display'],
     ['plugin:preset', 'Session controls'], ['preset', 'Session controls'], ['plugins', 'Plugin management'],
     ['plugin:shell', 'Tools'], ['plugin:subagents', 'Agents'], ['plugin:codex', 'Agents'], ['plugin:web', 'Integrations'],
-    ['feature:workspace-changes', 'Optional features'], ['plugin:extra', 'Additional fields'], ['plugin:custom', 'Plugin configuration'],
+    ['feature:workspace-changes', 'Optional features'],
   ]
   for (const color of [false, true]) {
     const localized = createTheme(color, 'truecolor', 'dark', undefined, language)

@@ -1,5 +1,5 @@
 ---
-description: omdsh /settings 完整指南：按真实标签页顺序（常规、模型、插件、终端、高级）说明每项设置的用途、默认值与推荐配置。
+description: omdsh /settings 完整指南：按真实标签页顺序（常规、模型、插件、终端）说明每项设置的用途、默认值与推荐配置。
 ---
 
 # 设置
@@ -62,24 +62,23 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 
 ### 工具（`Tools`）
 
-- **Shell**：配置当前平台 Shell（macOS/Linux 为 Bash，Windows 为 PowerShell）的默认超时（默认 120s）、最大超时、内存输出上限、临时文件保留上限和终止宽限时间；支持 `30s`、`2m`、`512 KiB`、`2 MiB` 等直观单位。
+- **Shell**：配置当前平台 Shell（macOS/Linux 为 Bash，Windows 为 PowerShell）的默认超时（默认 120s）与每条输出流的内存上限；支持 `30s`、`2m`、`512 KiB`、`2 MiB` 等直观单位。最大超时、临时文件保留上限、终止宽限时间与平台可执行文件字段保留在 `/plugins → 配置插件` 的高级字段或 `cordis.patch.yml` 中。
 - **工具并行度（`Tool parallelism`）**：限制单步内允许并行执行的只读/安全工具数（不影响子智能体并发上限）；修改后立即保存。
 - **文件恢复快照（`File recovery snapshots`）**：默认关闭。开启后为新回合捕获文件快照，改乱代码时可在会话树按 `Alt+R` 逐文件比对恢复，详见[会话与恢复](sessions.md#三按回合恢复文件文件恢复快照)。
-- **Tmux 位置上下文（`Tmux location context`）**：默认开启。仅在真实 POSIX `tmux` 窗格（`$TMUX_PANE`）内自动生效，向模型同步 session/window/pane 与布局变化（可调最短刷新间隔，默认 `0`）；非 tmux 环境零开销。
+- **Tmux 位置上下文（`Tmux location context`）**：默认开启。仅在真实 POSIX `tmux` 窗格（`$TMUX_PANE`）内自动生效，向模型同步 session/window/pane 与布局变化；非 tmux 环境零开销。最短刷新间隔保留在插件高级字段或 YAML 中。
 - **电脑操作（`Computer use`）**：仅在 macOS 与 Windows 显示，默认关闭（上游已改为默认开启，omdsh 显式保持关闭）。免重启实时开关内置桌面自动化能力（`PTC` 预设下在 `run_code` 中直接提供 `cua`，其他预设提供 `cua_run_code`）；开启时自动检查并引导补齐缺失的 macOS 辅助功能/屏幕录制权限或 Windows 桌面状态（macOS 开启屏幕录制后需点**退出并重新打开**或在此关开一次重启助手），支持控制全局系统键鼠输入策略（启用后默认允许，可手动禁止以仅限窗口级自动化），并可清除已保存的应用允许/拒绝记录。首次访问应用时会显示一次性说明；应用与系统键鼠审批默认有 30 秒 Host 超时，TUI 会显示倒计时，按 Ctrl+T 或开始输入答案可暂停倒计时；启用期间会注册上游的 `computer-use` skill。
 - **归档时保留 worktree**：当内置 Git Worktrees 扩展启用时显示，默认开启（`true`），在 `/resume` 归档会话时保留该会话创建的 Git worktree；关闭后归档时会一并清理。
 
 ### 子代理（`Agents` / `Subagents`）
 
 - **通用设置（`Subagents`）**：统一配置最大派生深度（默认 `1`）、最大并行子智能体数、可选的**默认模型**（未显式指定路由时替代继承父会话模型，独立于白名单生效），以及是否启用“允许的子智能体模型”白名单（修改对后续委派生效）。
-- **外部代理（OAR）**：`插件` → `子代理` 中仅有 **`外部代理（OAR）`** 一个入口，打开后在同一个 Hub 中管理所有 OAR 运行时与开关。Codex 与 Claude Code 默认开启并使用保守权限参数；**启用额外代理** 会在确认权限边界后加入 Antigravity、Grok、Kimi Code、OpenCode 与 Pi，因为 OAR 会对这些 CLI 运行时自动放行（YOLO），Pi 则在进程内运行、自动信任工作区且没有 DSH 沙箱。Hub 与每个已启用代理页会显示安装与登录状态，提供确认后查看并执行官方安装程序的**安装运行时**，以及手动安装或登录后的**重新检查**；Antigravity 会自动使用本机已安装的 `agy` CLI。Hub 只列出已启用的代理；打开某个代理后，可在「配置」中编辑**模型**、**推理强度**与**超时**，在「高级」中编辑**启动参数**（Pi 不支持）与**环境变量覆盖**。OAR 开关只在这个 Hub 中管理，不再重复出现在可选功能。
 
 ### 集成（`Integrations`）
 
 - **MCP 服务器**：打开实时 `/mcp` 管理界面，免重启添加、启停、探测、重启或移除 MCP 服务器，详见 [Skills 与 MCP](skills-and-mcp.md)。
 - **网页搜索与抓取**：选择搜索与抓取后端（默认使用 DeepSeek 官方托管接口 `deepseek-search-api` / `deepseek-fetch-api`，可避免本地代理 DNS 导致的抓取出错；如需访问内网/本机地址，可将抓取切为 **`直接抓取`** `http`），支持配置每次搜索结果数（1–50）及计费鉴权来源（`auto` / `account` / `api-key`）。
-- **命令钩子（`Command hooks`）**：兼容同步命令钩子（可选 `off` / `codex` / `claude-code`，默认 `off`），并可指定配置文件路径（留空默认读取 `.codex/hooks.json` 或 `.claude/settings.json`；修改文件内容后需重启或重新开关生效）。
-- **插件市场（`Plugin market`）**：配置插件市场索引 URL（`indexes`，也可在 `/plugins → 发现` 中按 `Alt+U` 直接增删）、抓取超时与索引缓存有效期，修改后免重启实时生效。
+- **命令钩子（`Command hooks`）**：兼容同步命令钩子（可选 `off` / `codex` / `claude-code`，默认 `off`）；默认读取 `.codex/hooks.json` 或 `.claude/settings.json`，自定义配置文件路径保留在插件高级字段或 YAML 中。修改文件内容后需重启或重新开关生效。
+- **插件市场（`Plugin market`）**：配置插件市场索引 URL（`indexes`，也可在 `/plugins → 发现` 中按 `Alt+U` 直接增删），修改后免重启实时生效。抓取超时与索引缓存有效期保留在插件高级字段或 YAML 中。
 
 ### 可选功能开关
 
@@ -90,7 +89,6 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 | **记录文件变更** | 开 | 不再逐回合记录改动文件，也不做回合起止 Git 快照 |
 | **会话历史工具** | 开 | 模型不再拥有历史会话检索/追踪工具（`session_search` 等） |
 | **重复工具提醒** | 开 | 不再在模型重复相同工具调用时插入防死循环提醒 |
-| **远端 SSH 执行环境（实验性）** | 关 | 从 `~/.ssh/config` 发现 SSH 主机，开启后可用 `/env` 切至远端运行模型工具（默认关闭，不读取 SSH 配置也不改动工具 schema） |
 | **Forge PR/MR 集成（实验性）** | 关 | 启用 `/pr` 与 `/mr` 查看绑定的变更请求、检查项与评审讨论；需要 `gh` 或 `glab` CLI |
 | **Timeline 任务树（实验性）** | 关 | 启用 Timeline 进度条与任务树面板（`Alt+T` / 无参 `/timeline`）；定时报告在启用前保持关闭 |
 
@@ -137,15 +135,11 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 
 ---
 
-## 5. 高级（`Advanced`）
-
-只有当已安装的插件声明了尚未纳入上方产品表单的额外配置项时，才会显示 **`高级`** 标签。每个字段都标明当前值来自“继承”还是“本地覆盖”，按插件 schema 实时校验，并支持 **`恢复继承`**。
-
----
-
 ## 配置保存位置
 
 所有通过 `/settings`、`/model`、`/login` 修改的偏好均保存在 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`（API Key 单独加密保存在本地凭据库，共享的 DeepSeek 账户使用独立账号存储）。如果其他进程并发改写了配置文件，草稿表单会提示你载入最新值并逐项保留或合并你的修改，避免覆盖丢失。完整本地文件路径见[会话与恢复](sessions.md#八本地数据文件清单)。
+
+`/settings` 不再提供顶层**高级**标签。未纳入产品表单的内置插件字段不再显示在设置面板中，可在 `/plugins → 配置插件` 的高级条目或配置补丁中编辑；第三方插件声明的 schema 仍会在 `/plugins → 配置插件` 中生成校验表单。
 
 ## 相关
 

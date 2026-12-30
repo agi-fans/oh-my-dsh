@@ -1,5 +1,5 @@
 ---
-description: Complete /settings guide organized in the exact UI tab order (General, Models, Plugins, Terminal, Advanced) with defaults and recommended setups.
+description: Complete /settings guide organized in the exact UI tab order (General, Models, Plugins, Terminal) with defaults and recommended setups.
 ---
 
 # Settings
@@ -62,24 +62,23 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 
 ### Tools
 
-- **Shell:** Platform-specific default timeout (120s), max timeout, in-memory output cap, retained temp-file cap, and shutdown grace period (accepts readable units like `30s`, `2m`, `512 KiB`, `2 MiB`).
+- **Shell:** Platform-specific default timeout (120s) and in-memory output cap for each stream (accepts readable units like `30s`, `2m`, `512 KiB`, `2 MiB`). Maximum timeout, retained spill-file limit, shutdown grace, and platform-specific executable fields remain in `/plugins → Configure plugins` advanced fields or `cordis.patch.yml`.
 - **Tool parallelism:** Maximum safe parallel tool calls in a single step (separate from subagent concurrency); edits save immediately.
 - **File recovery snapshots:** Off by default. Captures per-turn snapshots so you can restore files via `Alt+R` in the Session Tree. See [Sessions and recovery](sessions.md#3-recovering-turn-files-file-recovery-snapshots).
-- **Tmux location context:** On by default inside real POSIX `tmux` panes (`$TMUX_PANE`), injecting session/window/pane layout context on layout changes (configurable minimum refresh interval; zero overhead outside tmux).
+- **Tmux location context:** On by default inside real POSIX `tmux` panes (`$TMUX_PANE`), injecting session/window/pane layout context on layout changes (zero overhead outside tmux). The minimum refresh interval remains available as an advanced plugin field or in YAML.
 - **Computer use:** Available on macOS and Windows (off by default, even though upstream defaults it on). Enables built-in desktop automation (`cua` inside `run_code` under `PTC`, `cua_run_code` under other presets) live without restarting, automatically guides through missing macOS Accessibility/Screen Recording permissions or Windows desktop issues on activation (on macOS, choose **Quit & Reopen** or toggle Computer use off and back on after granting Screen Recording), controls whether the model may send system-wide mouse and keyboard input (allowed by default once enabled; block it to keep automation window-only), and lets you clear saved per-application approvals or denials. On first application access it shows a one-time notice, and application/system-input approvals default to a 30-second Host timeout; the TUI shows a countdown and Ctrl+T (or starting an answer) pauses it. The upstream `computer-use` skill is registered while enabled.
 - **Retain worktree on archive:** Shown when Git Worktrees is enabled; defaults to `true` so archiving a session in `/resume` keeps its worktree until you turn this off.
 
 ### Agents / Subagents
 
 - **Subagents:** Configure max delegation depth (default `1`), max concurrent subagents, an optional default subagent model (`defaultModel`, independent of the allowlist; leave unset to inherit the parent route), and an optional allowed-model allowlist.
-- **External agents (OAR):** One **External agents (OAR)** entry under `Plugins → Agents` opens a hub that manages all OAR runtimes and switches in one place. Codex and Claude Code are enabled by default and start with conservative permissions. **Enable additional agents** adds Antigravity, Grok, Kimi Code, OpenCode, and Pi after a permission-boundary confirmation because OAR runs those CLI runtimes in YOLO / auto-approve mode and Pi runs in-process with the workspace auto-trusted and no DSH sandbox. The hub and each active runtime page show installation and sign-in status, offer **Install runtime** to review and run the vendor installer after confirmation, and offer **Recheck** after a manual install or sign-in; Antigravity uses the installed `agy` CLI automatically. The hub lists only active agents; open one to edit **Model**, **Reasoning effort**, and **Timeout** under Configuration, plus **Launch arguments** (not available for Pi) and **Environment overrides** under Advanced. OAR switches live only in this hub, not under Optional features.
 
 ### Integrations
 
 - **MCP servers:** Opens the live `/mcp` manager to add, toggle, probe, restart, or remove servers without restarting omdsh. See [Skills and MCP](skills-and-mcp.md).
 - **Web search and fetch:** Choose search/fetch backends (defaults to hosted `deepseek-search-api` and `deepseek-fetch-api` to avoid local proxy/DNS failures; switch fetch to **`Direct fetch`** `http` when accessing localhost or internal networks), results per search (1–50), and billing source (`auto` / `account` / `api-key`).
-- **Command hooks:** Enable synchronous command hooks (`off` / `codex` / `claude-code`, default `off`) and optional config path (defaults to `.codex/hooks.json` or `.claude/settings.json`; toggle or restart after editing the hook file).
-- **Plugin market:** Configure market index URLs (`indexes`, also editable inline via `Alt+U` in `/plugins → Discover`), fetch timeout, and index cache TTL; edits apply live without restarting.
+- **Command hooks:** Enable synchronous command hooks (`off` / `codex` / `claude-code`, default `off`); the default config path is `.codex/hooks.json` or `.claude/settings.json` and a custom path remains an advanced plugin field or YAML setting. Toggle or restart after editing the hook file.
+- **Plugin market:** Configure market index URLs (`indexes`, also editable inline via `Alt+U` in `/plugins → Discover`); edits apply live without restarting. Fetch timeout and index cache TTL remain advanced plugin fields or YAML settings.
 
 ### Optional features
 
@@ -90,7 +89,6 @@ Toggle individual optional capabilities to trim context or noise (applies live):
 | **Record file changes** | On | Stops per-turn changed-file tracking and Git snapshots |
 | **Session history tools** | On | Removes `session_search`, `session_trace`, and related history tools from the model |
 | **Repeat tool reminder** | On | Stops injecting reminders when the model repeats the same tool call |
-| **Remote SSH environments (experimental)** | Off | Discovers SSH hosts from `~/.ssh/config` and enables `/env` remote tool execution (`Off` leaves SSH configs and tool schemas untouched) |
 | **Forge PR/MR integration (experimental)** | Off | Enables `/pr` and `/mr` to inspect bound change requests, checks, and review threads; requires the `gh` or `glab` CLI |
 | **Timeline task tree (experimental)** | Off | Enables the Timeline bar and task-tree panel (`Alt+T` / bare `/timeline`); timed report generation stays off until enabled |
 
@@ -137,15 +135,11 @@ Changes under `Status line` **update immediately on the live status footer benea
 
 ---
 
-## 5. Advanced
-
-Shown only when an installed plugin exposes raw schema fields not already covered by a product form. Each field shows whether its value is inherited or overridden, validates against the plugin schema, and supports **`Reset to inherited`**.
-
----
-
 ## Where settings are saved
 
 Preferences from `/settings`, `/model`, and `/login` persist in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` (API keys stay in the local credentials store; shared DeepSeek sign-in uses its own account store). If another process edits the file concurrently, draft forms offer **`Load latest and keep draft`** so you can merge safely. See [Sessions and recovery](sessions.md#8-local-data-files) for the full file map.
+
+`/settings` has no top-level **Advanced** tab. Unclaimed built-in plugin fields stay out of Settings and can be edited in `/plugins → Configure plugins` advanced entries or directly in the profile patch; third-party plugin schemas still receive generated validation forms under `/plugins → Configure plugins`.
 
 ## Related
 

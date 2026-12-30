@@ -1,10 +1,10 @@
 ---
-description: Know when to use built-in subagents, OAR external subagents, or /team Agent Teams to parallelize larger coding tasks safely.
+description: Know when to use built-in subagents or /team Agent Teams to parallelize larger coding tasks safely.
 ---
 
 # Subagents and Agent Teams
 
-On larger tasks, cramming every investigation, edit, and test run into one thread is slow and fills your context window fast. omdsh gives you three ways to delegate work in parallel while staying visible and in control.
+On larger tasks, cramming every investigation, edit, and test run into one thread is slow and fills your context window fast. omdsh gives you two ways to delegate work in parallel while staying visible and in control.
 
 ## Choose the right collaboration mode
 
@@ -12,8 +12,6 @@ On larger tasks, cramming every investigation, edit, and test run into one threa
 |---|---|---|---|
 | **Built-in subagents** (delegated automatically by the main agent) | Lightweight child agents launched fresh, forked from current context, or isolated in a separate process | Continuable (inspect live, send follow-ups); results return to the parent | Parallel codebase research, independent test suites, or heavy isolated checks. |
 | **Agent Teams (`/team`)** | Session-wide **shared task board** where the main agent and continuable subagents claim tasks and declare file write scopes | Shared task list, `blockedBy` dependencies, and write-scope overlap warnings | Multi-module refactors where several agents edit code concurrently and must not collide. |
-| **External subagents (OAR)** | OAR-backed `subagent_oar` tool that delegates a self-contained task to a local coding agent (Codex, Claude Code, Antigravity, Grok, Kimi Code, OpenCode, or Pi) | One-shot text-only task (no continuation); uses each runtime’s native login and settings | Offloading an independent review or fix to a local agent setup you already use. |
-
 > **Rule of thumb:** Ask the main agent to parallelize work first—it automatically picks the right built-in subagent. Turn on `/team on` when multiple agents will edit code in parallel and need shared task dependencies and write-scope guardrails.
 
 ## Scenario 1: Delegate subagents, inspect live, and steer them
@@ -66,14 +64,6 @@ Run `/team` anytime to open the interactive board (or `/team status` to print a 
 - **Write-scope warnings:** If two tasks declare overlapping write scopes, the board and task detail view flag the overlap immediately.
 - **Task details:** Select any task and press `Enter` to read its full description, dependencies, and warnings.
 - **Turn off anytime:** Run `/team off` to hide the task-board tools on subsequent steps while keeping recorded tasks intact.
-
-## Scenario 3: Delegate through OAR to Codex or Claude Code
-
-omdsh uses OAR-backed external subagents for locally installed Codex and Claude Code CLIs (enabled by default):
-
-1. Make sure `codex` and/or `claude` is installed on `PATH`, signed in, and configured natively.
-2. Open `/settings` → **`Plugins` → `Agents` → `External agents (OAR)`** and select **`Codex`** or **`Claude Code`** to review or edit Configuration (Model, Reasoning effort, Timeout) and Advanced (Launch arguments, Environment overrides). All OAR switches live in this hub.
-3. Ask naturally—for example, “Have Codex review this migration” or “Delegate this test cleanup to Claude Code”—and the model calls `subagent_oar(runtime: "codex" | "claude", ...)`; the final answer returns to your main thread. Additional experimental runtimes (`Antigravity`, `Grok`, `Kimi Code`, `OpenCode`, `Pi`) are off by default because OAR auto-approves/YOLO for the CLI runtimes and runs Pi in-process without a DSH sandbox; use **Enable additional agents** in the **External agents (OAR)** hub (confirmation required) to expose their runtime pages.
 
 ## Practical tips and limits
 
