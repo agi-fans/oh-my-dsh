@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-31
+
 ### Added
 
 - Added **General → Session preferences** with **Work steps display** (compact, standard, detailed, verbose), **When work steps collapse** (after answer or next message), **Replies after collapse** (all replies or final answer only), and **Performance & usage** (compact or per-turn token usage). Defaults preserve the previous transcript behavior.
@@ -1389,7 +1391,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...v0.36.0
 [0.35.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...v0.35.2
 [0.35.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...v0.35.1

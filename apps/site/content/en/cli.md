@@ -90,7 +90,7 @@ omdsh exec --json --resume <session-id> "Finish the remaining unit tests" > run.
 Every line includes `schemaVersion: 1`, a monotonic `sequence`, `type`, and `data` (consumers should ignore unknown event types), ending with one `run.finished`:
 
 ```json
-{"schemaVersion":1,"sequence":1,"type":"run.started","data":{"app":"omdsh","version":"0.36.0"}}
+{"schemaVersion":1,"sequence":1,"type":"run.started","data":{"app":"omdsh","version":"0.37.0"}}
 {"schemaVersion":1,"sequence":2,"type":"session.created","data":{"sessionId":"session-abc123","model":"deepseek-flash","cwd":"/path/to/repo"}}
 {"schemaVersion":1,"sequence":3,"type":"assistant.message","data":{"sessionId":"session-abc123","root":true,"eventSequence":7,"time":1767000000000,"turn":1,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"This repository contains two packages..."}]}}}
 {"schemaVersion":1,"sequence":4,"type":"run.finished","data":{"outcome":"completed","exitCode":0,"sessionId":"session-abc123","text":"This repository contains two packages..."}}
