@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-30
+
 ### Changed
 
 - Simplified `/settings` to match DeepSeek Harness's curated settings model: removed the top-level **Advanced** tab so unclaimed plugin fields stay under `/plugins → Configure plugins` or in YAML, and trimmed primary forms to their high-frequency fields—Shell now shows only default timeout and output limit, Tmux location context only its toggle, Command hooks only its compatibility selector, and Plugin market only its index URLs; deployment fields such as maximum timeout, spill limit, shutdown grace, refresh interval, hook config path, fetch timeout, and cache TTL remain available in advanced plugin configuration or the profile patch.
@@ -1368,7 +1370,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...v0.36.0
 [0.35.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...v0.35.2
 [0.35.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.0...v0.35.1
 [0.35.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.34.2...v0.35.0
