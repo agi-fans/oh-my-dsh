@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ### Changed
 
-- Upgraded the tmux-only location context to a generic **Multiplexer location context** that detects and queries tmux, Herdr, and Zellij panes, reporting session/tab/pane/layout metadata on the first step of a turn only when it changes. Added Herdr `pane layout` and Zellij `list-panes --json` adapters while keeping tmux's tty-verified pane check; removed the `@deepseek-ai/dsh-tmux-context` dependency.
+- Upgraded the tmux-only location context to a generic **Multiplexer location context** that detects and queries tmux, Herdr, and Zellij panes, reporting session/tab/pane/layout metadata on the first step of a turn only when it changes. Current Herdr uses `HC_TERMINAL_ID` with `hc get` and `herdr-app ls/status`, older Herdr uses `HERDR_ENV` with `pane layout`, and Zellij uses `list-panes --json`; tmux keeps its tty-verified pane check. Removed the `@deepseek-ai/dsh-tmux-context` dependency.
 
 ### Removed
 

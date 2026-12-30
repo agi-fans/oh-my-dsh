@@ -44,6 +44,8 @@ const TMUX_FIELDS = [
   '#{window_layout}',
 ] as const
 const READING_PREFIX = 'multiplexer location (turn '
+const HERDR_APP_LS_MARKER = '@@OMDSH_HERDR_APP_LS@@'
+const HERDR_APP_STATUS_MARKER = '@@OMDSH_HERDR_APP_STATUS@@'
 
 function warn(logger: Pick<LoggerService, 'warn'> | undefined, message: string): void {
   logger?.warn(message)
@@ -79,6 +81,7 @@ export function hasMultiplexerEnvironment(
   if (platform === 'win32') return false
   if (typeof env.TMUX_PANE === 'string' && env.TMUX_PANE.trim() !== '') return true
   if (typeof env.ZELLIJ_PANE_ID === 'string' && env.ZELLIJ_PANE_ID.trim() !== '') return true
+  if (typeof env.HC_TERMINAL_ID === 'string' && env.HC_TERMINAL_ID.trim() !== '') return true
   return env.HERDR_ENV === '1' && typeof env.HERDR_PANE_ID === 'string' && env.HERDR_PANE_ID.trim() !== ''
 }
 
@@ -128,6 +131,90 @@ export function parseHerdrLocation(stdout: string, paneId: string): string | und
     const ratio = numberValue(split.ratio)
     lines.push('split ' + direction + ' ' + (ratio === undefined ? '?' : ratio.toFixed(2)) + ' ' + rectText(split.rect))
   }
+  return lines.join('\n')
+}
+
+function parseJsonFrom(text: string): unknown {
+  const start = text.search(/[\[{]/u)
+  if (start < 0) return undefined
+  try { return JSON.parse(text.slice(start)) } catch { return undefined }
+}
+
+/**
+ * Parse the current Herdr (herdr-core/hc + herdr-app) location response.
+ * The authoritative part is \`hc get $HC_TERMINAL_ID --json\`; when the app CLI is
+ * available the response also carries its space/tab/pane listing and status.
+ */
+export function parseHerdrHcLocation(stdout: string, terminalId: string): string | undefined {
+  const lsMarker = stdout.indexOf(HERDR_APP_LS_MARKER)
+  const statusMarker = stdout.indexOf(HERDR_APP_STATUS_MARKER)
+  const getEnd = [lsMarker, statusMarker].filter(index => index >= 0).reduce((min, index) => Math.min(min, index), stdout.length)
+  const info = record(parseJsonFrom(stdout.slice(0, getEnd)))
+  if (info === undefined) return undefined
+  const address = stringValue(info.address)
+  if (address === undefined || address !== terminalId.trim()) return undefined
+  const labels = record(info.labels)
+  const spaceId = stringValue(labels?.['herdr.space'])
+  const tabId = stringValue(labels?.['herdr.tab'])
+  const where = stringValue(labels?.where)
+  const ls = lsMarker >= 0
+    ? record(parseJsonFrom(stdout.slice(lsMarker + HERDR_APP_LS_MARKER.length, statusMarker > lsMarker ? statusMarker : undefined)))
+    : undefined
+  const status = statusMarker >= 0
+    ? record(parseJsonFrom(stdout.slice(statusMarker + HERDR_APP_STATUS_MARKER.length)))
+    : undefined
+  const focusedPane = stringValue(status?.focused_pane)
+  const spaces = Array.isArray(ls?.spaces) ? ls.spaces.map(record).filter((space): space is Record<string, unknown> => space !== undefined) : []
+  let matchedSpace: Record<string, unknown> | undefined
+  let matchedTab: Record<string, unknown> | undefined
+  let matchedPane: Record<string, unknown> | undefined
+  for (const space of spaces) {
+    const tabs = Array.isArray(space.tabs) ? space.tabs.map(record).filter((tab): tab is Record<string, unknown> => tab !== undefined) : []
+    for (const tab of tabs) {
+      const terminals = Array.isArray(tab.terminals)
+        ? tab.terminals.map(record).filter((terminal): terminal is Record<string, unknown> => terminal !== undefined) : []
+      const target = terminals.find(terminal => stringValue(terminal.terminal) === address)
+      if (target === undefined) continue
+      matchedSpace = space
+      matchedTab = tab
+      matchedPane = target
+      break
+    }
+    if (matchedPane !== undefined) break
+  }
+  const lines = ['terminal multiplexer: herdr']
+  if (matchedSpace !== undefined && matchedTab !== undefined && matchedPane !== undefined) {
+    const spaceName = stringValue(matchedSpace.name) ?? spaceId ?? '?'
+    const folder = stringValue(matchedSpace.folder)
+    lines.push('space ' + spaceName + (matchedSpace.id !== undefined ? ' (' + String(matchedSpace.id) + ')' : '')
+      + (folder === undefined ? '' : ', folder ' + folder)
+      + ', active=' + (matchedSpace.active === true ? 'yes' : 'no'))
+    const tabName = stringValue(matchedTab.name) ?? tabId ?? '?'
+    lines.push('tab ' + tabName + (matchedTab.id !== undefined ? ' (' + String(matchedTab.id) + ')' : '')
+      + ', active=' + (matchedTab.active === true ? 'yes' : 'no'))
+    const pane = stringValue(matchedPane.pane) ?? '?'
+    lines.push('pane ' + pane + ', terminal ' + address
+      + (focusedPane === undefined ? '' : ', focused=' + (focusedPane === pane ? 'yes' : 'no')))
+    const terminals = Array.isArray(matchedTab.terminals)
+      ? matchedTab.terminals.map(record).filter((terminal): terminal is Record<string, unknown> => terminal !== undefined) : []
+    for (const terminal of terminals) {
+      const siblingPane = stringValue(terminal.pane) ?? '?'
+      const siblingTerminal = stringValue(terminal.terminal) ?? '?'
+      if (siblingTerminal === address) continue
+      lines.push('pane ' + siblingPane + ' terminal ' + siblingTerminal
+        + (focusedPane === siblingPane ? ' focused' : ''))
+    }
+  } else {
+    lines.push('terminal ' + address
+      + (where === undefined ? '' : ', where ' + JSON.stringify(where))
+      + (spaceId === undefined ? '' : ', space ' + spaceId)
+      + (tabId === undefined ? '' : ', tab ' + tabId))
+  }
+  const details: string[] = []
+  if (typeof info.cols === 'number' && typeof info.rows === 'number') details.push('size ' + info.cols + 'x' + info.rows)
+  const cwd = stringValue(info.cwd)
+  if (cwd !== undefined) details.push('cwd ' + cwd)
+  if (details.length > 0) lines.push(details.join(', '))
   return lines.join('\n')
 }
 
@@ -210,6 +297,17 @@ function herdrCommand(): string {
   ].join('\n')
 }
 
+function herdrHcCommand(): string {
+  return [
+    '[ -n "' + '${HC_TERMINAL_ID:-}' + '" ] || exit 1',
+    'hc get "$HC_TERMINAL_ID" --json || exit 1',
+    "printf '\\n" + HERDR_APP_LS_MARKER + "\\n'",
+    'if command -v herdr-app >/dev/null 2>&1; then herdr-app ls 2>/dev/null || true; fi',
+    "printf '\\n" + HERDR_APP_STATUS_MARKER + "\\n'",
+    'if command -v herdr-app >/dev/null 2>&1; then herdr-app status 2>/dev/null || true; fi',
+  ].join('\n')
+}
+
 async function runQuery(
   bash: ShellExecutor,
   logger: Pick<LoggerService, 'warn'> | undefined,
@@ -248,6 +346,13 @@ export async function queryMultiplexerLocation(
     const result = await runQuery(bash, logger, zellijCommand(), signal)
     if (result?.exitCode === 0) {
       const state = parseZellijLocation(result.stdout.text, env.ZELLIJ_PANE_ID.trim(), env.ZELLIJ_SESSION_NAME)
+      if (state !== undefined) return state
+    }
+  }
+  if (typeof env.HC_TERMINAL_ID === 'string' && env.HC_TERMINAL_ID.trim() !== '') {
+    const result = await runQuery(bash, logger, herdrHcCommand(), signal)
+    if (result?.exitCode === 0) {
+      const state = parseHerdrHcLocation(result.stdout.text, env.HC_TERMINAL_ID.trim())
       if (state !== undefined) return state
     }
   }

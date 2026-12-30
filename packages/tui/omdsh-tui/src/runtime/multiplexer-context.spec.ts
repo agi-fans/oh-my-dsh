@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   apply,
   hasMultiplexerEnvironment,
+  parseHerdrHcLocation,
   parseHerdrLocation,
   parseTmuxLocation,
   parseZellijLocation,
@@ -48,6 +49,47 @@ const ZELLIJ_JSON = JSON.stringify([
   { id: 3, is_plugin: false, is_focused: true, is_floating: true, tab_id: 1, tab_position: 1, tab_name: 'logs', pane_x: 0, pane_y: 1, pane_rows: 24, pane_columns: 120 },
 ])
 
+const HC_TERMINAL_JSON = JSON.stringify({
+  address: 't9r',
+  cols: 124,
+  rows: 61,
+  cwd: '/Users/dy',
+  labels: {
+    'herdr.space': 'sp7ad4a8427594282411a20202c5cf0db2',
+    'herdr.tab': 'tbc4916bfa5a378d18f18a7020e27029f5',
+    where: 'dsh-tui / 1',
+  },
+})
+
+const HC_APP_LS_JSON = JSON.stringify({
+  spaces: [{
+    id: 'sp7ad4a8427594282411a20202c5cf0db2',
+    name: 'dsh-tui',
+    folder: '/Users/dy',
+    active: true,
+    tabs: [{
+      id: 'tbc4916bfa5a378d18f18a7020e27029f5',
+      name: '1',
+      active: true,
+      terminals: [
+        { terminal: 't9r', pane: 'p94aa65daa0a0b7cac1b02c5d4c56f528', status: 'working', app: 'omdsh' },
+        { terminal: 't9t', pane: 'p22222222222222222222222222222222', status: 'idle', app: 'omdsh' },
+      ],
+    }],
+  }],
+})
+
+const HC_APP_STATUS_JSON = JSON.stringify({
+  space: 'sp7ad4a8427594282411a20202c5cf0db2',
+  tab: 'tbc4916bfa5a378d18f18a7020e27029f5',
+  focused_pane: 'p94aa65daa0a0b7cac1b02c5d4c56f528',
+  layout: 'main',
+})
+
+const HC_COMBINED = HC_TERMINAL_JSON
+  + '\n\n@@OMDSH_HERDR_APP_LS@@\n' + HC_APP_LS_JSON
+  + '\n\n@@OMDSH_HERDR_APP_STATUS@@\n' + HC_APP_STATUS_JSON
+
 function runResult(stdout: string, exitCode = 0): ShellRunResult {
   return {
     exitCode,
@@ -79,6 +121,8 @@ describe('multiplexer location providers', () => {
     expect(hasMultiplexerEnvironment({}, 'linux')).toBe(false)
     expect(hasMultiplexerEnvironment({ TMUX_PANE: '%1' }, 'linux')).toBe(true)
     expect(hasMultiplexerEnvironment({ ZELLIJ_PANE_ID: 'terminal_1' }, 'linux')).toBe(true)
+    expect(hasMultiplexerEnvironment({ HC_TERMINAL_ID: 't9r' }, 'linux')).toBe(true)
+    expect(hasMultiplexerEnvironment({ HC_TERMINAL_ID: 't9r' }, 'win32')).toBe(false)
     expect(hasMultiplexerEnvironment({ HERDR_ENV: '1', HERDR_PANE_ID: 'w1:p1' }, 'linux')).toBe(true)
     expect(hasMultiplexerEnvironment({ HERDR_ENV: '1' }, 'linux')).toBe(false)
     expect(hasMultiplexerEnvironment({ TMUX_PANE: '%1' }, 'win32')).toBe(false)
@@ -103,6 +147,18 @@ describe('multiplexer location providers', () => {
     expect(zellij).not.toContain('terminal_3')
     expect(parseHerdrLocation('not json', 'w1:p2')).toBeUndefined()
     expect(parseZellijLocation('not json', 'terminal_1')).toBeUndefined()
+
+    const currentHerdr = parseHerdrHcLocation(HC_COMBINED, 't9r')
+    expect(currentHerdr).toContain('terminal multiplexer: herdr')
+    expect(currentHerdr).toContain('space dsh-tui (sp7ad4a8427594282411a20202c5cf0db2), folder /Users/dy, active=yes')
+    expect(currentHerdr).toContain('tab 1 (tbc4916bfa5a378d18f18a7020e27029f5), active=yes')
+    expect(currentHerdr).toContain('pane p94aa65daa0a0b7cac1b02c5d4c56f528, terminal t9r, focused=yes')
+    expect(currentHerdr).toContain('pane p22222222222222222222222222222222 terminal t9t')
+    expect((currentHerdr ?? '').match(/terminal t9r/gu)).toHaveLength(1)
+    expect(currentHerdr).toContain('size 124x61, cwd /Users/dy')
+    const fallbackHerdr = parseHerdrHcLocation(HC_TERMINAL_JSON, 't9r')
+    expect(fallbackHerdr).toContain('terminal t9r, where "dsh-tui / 1", space sp7ad4a8427594282411a20202c5cf0db2, tab tbc4916bfa5a378d18f18a7020e27029f5')
+    expect(parseHerdrHcLocation(HC_COMBINED, 't9t')).toBeUndefined()
   })
 
   it('queries the provider selected by the environment and falls through when a provider fails', async () => {
@@ -117,6 +173,13 @@ describe('multiplexer location providers', () => {
       ZELLIJ_PANE_ID: 'terminal_2', ZELLIJ_SESSION_NAME: 'dev',
     })).toContain('terminal multiplexer: zellij')
     expect(zellij.commands[0]).toContain('zellij action list-panes --json')
+
+    const currentHerdr = fakeShell(() => runResult(HC_COMBINED))
+    expect(await queryMultiplexerLocation(currentHerdr.shell, undefined, 123, new AbortController().signal, {
+      HC_TERMINAL_ID: 't9r',
+    })).toContain('terminal multiplexer: herdr')
+    expect(currentHerdr.commands[0]).toContain('hc get "$HC_TERMINAL_ID" --json')
+    expect(currentHerdr.commands[0]).toContain('herdr-app ls')
 
     const herdr = fakeShell(() => runResult(HERDR_JSON))
     expect(await queryMultiplexerLocation(herdr.shell, undefined, 123, new AbortController().signal, {
