@@ -35,7 +35,7 @@ omdsh 是一个运行在终端里的编程助手。你在底部输入框里描�
 | 教程 | 学完后你能做到 |
 |---|---|
 | [用 Skills 与 MCP 扩展能力](tutorials/skills-and-mcp.md) | 看懂 Skills、MCP、LSP、插件怎么选；写一个项目 Skill，并在 `/mcp` 中免重启接入外部服务。 |
-| [安装插件与内置集成](tutorials/install-plugin.md) | 在 `/plugins` 中浏览和安装第三方插件，配置 Git Worktree、自动审查与 Tmux 上下文。 |
+| [安装插件与内置集成](tutorials/install-plugin.md) | 在 `/plugins` 中浏览和安装第三方插件，配置 Git Worktree、自动审查与终端多路复用位置上下文。 |
 
 如果需要代码跳转和引用查找，可以直接阅读[语言服务器（LSP）](language-servers.md)。
 

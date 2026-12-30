@@ -389,24 +389,6 @@ const FULL_SETTINGS_PLUGINS: PluginSettingsEntry[] = [
       ],
     },
   },
-  {
-    id: 'command-hooks',
-    section: 'integrations',
-    subgroup: 'Integrations',
-    label: 'Command hooks bridge',
-    description: 'Enable compatible synchronous command hooks from Claude Code or Codex configs.',
-    behavior: 'Profile · Live',
-    inline: {
-      path: ['mode'],
-      revision: 1,
-      value: 'claude-code',
-      choices: [
-        { label: 'off', value: 'off' },
-        { label: 'claude-code', value: 'claude-code' },
-        { label: 'codex', value: 'codex' },
-      ],
-    },
-  },
   // Advanced
   {
     id: 'profile-patch',
@@ -435,7 +417,7 @@ const FULL_SETTINGS_ACTIONS: SettingsState['actions'] = [
     group: 'Plugins',
     subgroup: 'Plugin management',
     label: 'Manage plugins & bundles (/plugins)',
-    description: 'Browse installed bundles, Discover marketplace, update versions, or toggle Codex / Claude Code.',
+    description: 'Browse installed bundles, update versions, or configure built-in integrations.',
     value: 'Open',
     values: [],
     action: 'plugins',
@@ -542,11 +524,11 @@ const s3SettingsTerminalLight = snap(s3SettingsBaseState, {
   statusBar: { density: 'verbose' },
 })
 
-// /plugins (Bundles & Discover: Codex / Claude Code / Worktree / Auto-review) & /mcp live probe
+// /plugins (Bundles: Worktree / Auto-review) & /mcp live probe
 const s3PluginsFrame = snap(initialTranscript(), {
   promptSelector: {
     request: {
-      title: 'Plugins · Bundles & Discover',
+      title: 'Plugins · Bundles',
       question: 'Manage built-in Harness bundles and external integrations without restarting',
       detail: 'Included with omdsh · Toggle, inspect README, or update registry/Git versions in place',
       filterable: true,

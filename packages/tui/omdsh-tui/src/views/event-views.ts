@@ -607,6 +607,7 @@ function foldEvent(
     }
     case 'assistant/message': {
       const { turn, step, message } = event.data
+      const usage = event.data.usage
       const settled = settleAssistant(
         state,
         turn,
@@ -616,7 +617,19 @@ function foldEvent(
         event.data.interrupted === true,
         mutable,
       )
-      return settled.turnOpened === true ? settled : { ...settled, turnOpened: true }
+      const next = settled.turnOpened === true ? settled : { ...settled, turnOpened: true }
+      if (usage === undefined) return next
+      const previous = next.turnUsage?.[turn] ?? { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      const turnUsage = {
+        ...next.turnUsage,
+        [turn]: {
+          uncachedInputTokens: previous.uncachedInputTokens + usage.inputTokens,
+          outputTokens: previous.outputTokens + usage.outputTokens,
+          cacheReadTokens: previous.cacheReadTokens + (usage.cacheReadTokens ?? 0),
+          cacheWriteTokens: previous.cacheWriteTokens + (usage.cacheWriteTokens ?? 0),
+        },
+      }
+      return { ...next, turnUsage }
     }
     case 'tool/call': {
       const started = startToolCall(

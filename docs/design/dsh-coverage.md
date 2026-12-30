@@ -60,13 +60,12 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-settings-account` | `/login` 与 `/settings → Models → DeepSeek account`（含账户通知阅读、动作与忽略上报） |
 | `ui-settings-mcp` `dsh-mcp-manager` | `/mcp` 与 `/settings → Plugins → Integrations → MCP servers`（实时增删、启停、`probe` 探测、`restart` 重连，与静态 `mcp.json` 并存） |
 | `dsh-agent-team` `dsh-tool-agent-team` | `/team [on\|off\|status]` 与 `team_task_*` 工具卡（按会话开启的 CAS 共享任务面板） |
-| `dsh-tmux-context` | `/settings → Plugins → Tools → Tmux location context`（默认开启，真实 POSIX tmux 窗格下自动挂载并注入布局上下文，非 tmux 零开销） |
+| 终端多路复用位置上下文 | `/settings → Plugins → Tools → Multiplexer location context`（内置，支持 tmux / Herdr / Zellij，默认开启，仅在真实 POSIX 对应窗格下自动挂载并注入布局上下文，其他环境零开销） |
 | `ui-settings-shell` | `/settings → Plugins` |
 | `ui-settings-web-search` | `/settings → Plugins`（含 Search/Fetch `billing` 模式切换） |
 | `ui-settings-agent-loop` | `/settings → Plugins → Tool parallelism` |
 | `ui-settings-subagent` | `/settings → Plugins` |
 | `ui-plugin-manager` | `/plugins` 与 `/settings → Plugins`（含 bundle `Details`、`Update` 版本选择／Git 更新与回滚展示，以及以 Harness 设置 schema 表单提供的插件配置入口） |
-| `ui-plugin-market` | `/plugins → Discover`（`dsh-plugin-market` Host 服务呈现安装／可更新／内置状态，可更新项走 `updateBundle`） |
 | `ui-connector-account` `dsh-cli-account` `dsh-mcp-account` | `/plugins → Connectors`（官方连接器按需安装、账号状态与操作；TUI 原生 `connectorAccounts` 注册表，不依赖 Web/Typert） |
 | `dsh-experimental-forge` `dsh-experimental-forge-session` `ui-forge` | `/pr`（别名 `/mr`）：绑定 PR/MR 列表、复用 `/diff` 渲染器查看 Diff、Checks/Threads 只读浏览并引用到 composer；可选功能默认关闭 |
 | `dsh-timeline` | 可选 Timeline：composer 上方单行进度条、`Alt+T`/无参 `/timeline` 任务树与历史报告只读面板、检查点导入导出；默认关闭且 `reportsEnabled: false` |
@@ -106,6 +105,7 @@ Agent Hub 曾是三项里被反复讨论的「该不该统一」之一。结论�
 |---|---|
 | `ui-message-feedback` | DSH 自己的契约写明：评分是「关于输出的信号，永不作为输入」，是只写进日志再由官方产品面读取的数据。omdsh 不是官方客户端，没有那个下游，`/rate` 会变成写进日志再没人读的记录。 |
 | `ui-directory-picker-browse` | 选择一个工作目录的浏览器内界面。终端里启动目录由 shell 决定，`--cwd` 与 `omdsh` 的工作目录参数已经回答同一个问题。 |
+| `dsh-plugin-market` `ui-plugin-market` | 没有随产品提供的插件市场索引源，`Discover` 开箱没有可浏览内容；直接安装 npm/Git/本地插件包已由 `/plugins → Install bundle` 与 `Bundles` 覆盖。 |
 
 ## 七、维护
 

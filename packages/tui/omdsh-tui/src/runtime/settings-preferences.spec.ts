@@ -33,3 +33,21 @@ it('persists and restores the file change summary preference independently', () 
   expect(preferenceChanges(before, { ...before, showFileChanges: false })).toEqual([{ op: 'set', path: ['showFileChanges'], value: false }])
   expect(preferencePaths('showFileChanges')).toEqual([['showFileChanges']])
 })
+
+it('persists and restores the folded-replies preference independently', () => {
+  const before = { theme: 'dark' as const, colors: true, foldedReplies: 'all' as const }
+  expect(preferenceChanges(before, { ...before, foldedReplies: 'final' })).toEqual([{ op: 'set', path: ['foldedReplies'], value: 'final' }])
+  expect(preferencePaths('foldedReplies')).toEqual([['foldedReplies']])
+})
+
+it('persists and restores the remaining session preferences independently', () => {
+  const before = { theme: 'dark' as const, colors: true, transcriptView: 'standard' as const,
+    collapseTiming: 'completion' as const, performanceUsage: 'compact' as const }
+  expect(preferenceChanges(before, { ...before, transcriptView: 'detailed' }))
+    .toEqual([{ op: 'set', path: ['transcriptView'], value: 'detailed' }])
+  expect(preferenceChanges(before, { ...before, collapseTiming: 'next-input' }))
+    .toEqual([{ op: 'set', path: ['collapseTiming'], value: 'next-input' }])
+  expect(preferenceChanges(before, { ...before, performanceUsage: 'detailed' }))
+    .toEqual([{ op: 'set', path: ['performanceUsage'], value: 'detailed' }])
+  for (const id of ['transcriptView', 'collapseTiming', 'performanceUsage']) expect(preferencePaths(id)).toEqual([[id]])
+})

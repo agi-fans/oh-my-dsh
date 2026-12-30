@@ -149,7 +149,6 @@
     "@deepseek-ai/dsh-persona": "0.4.0-rc.2",
     "@deepseek-ai/dsh-plan-mode": "0.4.0-rc.2",
     "@deepseek-ai/dsh-plugin-manager": "0.4.0-rc.2",
-    "@deepseek-ai/dsh-plugin-market": "0.4.0-rc.2",
     "@deepseek-ai/dsh-progress-updates": "0.4.0-rc.2",
     "@deepseek-ai/dsh-ptc-runtime-node": "0.4.0-rc.2",
     "@deepseek-ai/dsh-pwsh-local": "0.4.0-rc.2",

@@ -157,6 +157,14 @@ export type Block =
 /** Live session activity controlling the composer and activity row. */
 export type SessionStatus = 'idle' | 'running' | 'compacting'
 
+/** Token usage accumulated across the settled assistant messages of one turn. */
+export interface TurnUsageTotals {
+  uncachedInputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheWriteTokens: number
+}
+
 /** Mutable-free transcript state produced by applyEvent. */
 export interface TranscriptState {
   /** Ordered display blocks (user, assistant, tool). */
@@ -199,6 +207,8 @@ export interface TranscriptState {
    * replayed session reports the time it originally took, not the replay's.
    */
   turnSpans?: Readonly<Record<number, { start: number; end?: number }>>
+  /** Per-turn token usage from settled assistant messages, for detailed performance display. */
+  turnUsage?: Readonly<Record<number, TurnUsageTotals>>
   /**
    * Turns the reader stopped before they finished.
    *

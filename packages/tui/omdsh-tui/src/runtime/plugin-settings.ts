@@ -57,10 +57,9 @@ const PRODUCT_FORMS: Record<string, ProductForm> = {
   'file-recovery': { label: 'File recovery snapshots', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { enabled: 'Snapshots' }, inline: 'enabled', effect: 'Keeps private file contents. Changes apply to the next Turn; existing snapshots remain readable.' },
   worktree: { label: 'Keep worktrees when archiving', behavior: 'Profile · Saves immediately · Applies now', section: 'tools', fields: { retainOnArchive: 'Keep worktrees when archiving' }, inline: 'retainOnArchive',
     effect: 'When off, archiving a session removes its clean, unreferenced Git worktree checkout while keeping the branch.' },
-  'tmux-context': { label: 'Tmux location context', behavior: 'Profile · Saves immediately · Next turn', section: 'tools',
-    fields: { enabled: 'Tmux location context' }, inline: 'enabled',
-    effect: 'When enabled inside a real tmux pane, appends session, window, pane and layout context when the pane layout changes.' },
-  'hook-settings': { label: 'Command hooks', section: 'integrations', fields: { bridge: 'Hook compatibility' }, inline: 'bridge' },
+  'tmux-context': { label: 'Multiplexer location context', behavior: 'Profile · Saves immediately · Next turn', section: 'tools',
+    fields: { enabled: 'Multiplexer location context' }, inline: 'enabled',
+    effect: 'When enabled inside a supported tmux, Herdr, or Zellij pane, appends session, pane, and layout context when the pane layout changes.' },
   web: { label: 'Web providers', section: 'integrations', fields: { searchProvider: 'Search provider', fetchProvider: 'Fetch provider' },
     effect: 'Default: deepseek-search-api and deepseek-fetch-api. Fallbacks: deepseek-official (Messages) and http (local). With more than one provider installed, an empty value is ambiguous.' },
   'web-deepseek-api': { label: 'Web search · API', section: 'integrations',
@@ -69,14 +68,11 @@ const PRODUCT_FORMS: Record<string, ProductForm> = {
   'web-search-deepseek': { label: 'Web search · Messages', section: 'integrations',
     fields: { maxTokens: 'Token limit', maxUses: 'Search limit', apiKey: 'API key', apiKeyEnv: 'API key reference', baseURL: 'Endpoint', model: 'Model', apiVersion: 'API version' },
     effect: 'Fallback search provider: one auxiliary Messages turn. Select it under Web providers.' },
-  'plugin-market': { label: 'Plugin market', behavior: 'Profile · Saves immediately · Applies now', section: 'integrations',
-    fields: { indexes: 'Market index URLs' },
-    effect: 'Index URLs browsed under /plugins → Discover. Edits apply immediately without restarting.' },
 }
 
 // Already represented by dedicated controls, or accepted solely for migration.
 const DEDICATED_FIELDS: Record<string, readonly string[]> = {
-  tui: ['uiLanguage', 'theme', 'colors', 'motion', 'mathMode', 'mermaidMode', 'hideThinking', 'showFileChanges', 'editor', 'terminalTitle', 'terminalState', 'busyEnter', 'pasteProtection', 'copyOnSelect', 'mouseInteraction', 'checkUpdates', 'startupChangelog', 'notifications', 'notificationFocus', 'notificationThreshold', 'statusBar', 'foldDensity', 'expandTools', 'statusPreset'],
+  tui: ['uiLanguage', 'theme', 'colors', 'motion', 'mathMode', 'mermaidMode', 'hideThinking', 'showFileChanges', 'foldedReplies', 'transcriptView', 'collapseTiming', 'performanceUsage', 'editor', 'terminalTitle', 'terminalState', 'busyEnter', 'pasteProtection', 'copyOnSelect', 'mouseInteraction', 'checkUpdates', 'startupChangelog', 'notifications', 'notificationFocus', 'notificationThreshold', 'statusBar', 'foldDensity', 'expandTools', 'statusPreset'],
   'agent-behavior': ['language'],
   // A deployment without the working-directory service may still set these in
   // its profile; normal sessions always run in the Session's current directory.

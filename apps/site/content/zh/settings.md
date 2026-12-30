@@ -38,6 +38,10 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 | **当前会话预设**（`Current session preset`） | 预设列表 | 当前会话值 | 可在尚未发送首条消息的空白会话，以及尚未记录预设的恢复会话中于下一回合开始前切换；锁定后可用 `/agent inspect` 查看构成，或用 `/agent creator` 另起插件开发会话。各预设差异见[内置工具与预设](tools.md)。 |
 | **当前目标**（`Current goal`） | 编辑 / 暂停 / 继续 / 清除 | 无 | 管理当前会话的 `/goal` 长期目标。 |
 | **文件变更摘要**（`File change summary`） | `开` / `关` | `开` | 在对话记录里显示每轮的 `Changed` 改动文件摘要；关闭后仍可用 `/diff turn` 查看。 |
+| **工作步骤展示**（`Work steps display`） | `简洁` / `标准` / `详细` / `完全展开` | `标准` | 控制工作步骤细节：简洁隐藏已结束思考的首行预览；详细让最近完成的回合保持展开直到下一条消息；完全展开从不折叠已完成回合。 |
+| **工作步骤收起时机**（`When work steps collapse`） | `回答结束后` / `下次有新消息时` | `回答结束后` | 选择已完成回合收起工作步骤的时机。 |
+| **收起后显示的回复**（`Replies after collapse`） | `全部回复` / `仅最终回答` | `全部回复` | 工作步骤收起后保留全部助手回复，或只保留本轮最终回答；展开回合（`Ctrl+O`）仍显示全部回复。 |
+| **性能与用量**（`Performance & usage`） | `简洁` / `详细` | `简洁` | 详细模式在每个已完成回合末尾显示本轮 token 用量；简洁模式保持转录紧凑。 |
 
 ---
 
@@ -65,7 +69,7 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 - **Shell**：配置当前平台 Shell（macOS/Linux 为 Bash，Windows 为 PowerShell）的默认超时（默认 120s）与每条输出流的内存上限；支持 `30s`、`2m`、`512 KiB`、`2 MiB` 等直观单位。最大超时、临时文件保留上限、终止宽限时间与平台可执行文件字段保留在 `/plugins → 配置插件` 的高级字段或 `cordis.patch.yml` 中。
 - **工具并行度（`Tool parallelism`）**：限制单步内允许并行执行的只读/安全工具数（不影响子智能体并发上限）；修改后立即保存。
 - **文件恢复快照（`File recovery snapshots`）**：默认关闭。开启后为新回合捕获文件快照，改乱代码时可在会话树按 `Alt+R` 逐文件比对恢复，详见[会话与恢复](sessions.md#三按回合恢复文件文件恢复快照)。
-- **Tmux 位置上下文（`Tmux location context`）**：默认开启。仅在真实 POSIX `tmux` 窗格（`$TMUX_PANE`）内自动生效，向模型同步 session/window/pane 与布局变化；非 tmux 环境零开销。最短刷新间隔保留在插件高级字段或 YAML 中。
+- **终端多路复用位置上下文（`Multiplexer location context`）**：默认开启。仅在真实 POSIX `tmux`、Herdr 或 Zellij 窗格内自动生效，向模型同步会话/标签/窗格与布局变化；不在这些环境中时零开销。最短刷新间隔保留在插件高级字段或 YAML 中。
 - **电脑操作（`Computer use`）**：仅在 macOS 与 Windows 显示，默认关闭（上游已改为默认开启，omdsh 显式保持关闭）。免重启实时开关内置桌面自动化能力（`PTC` 预设下在 `run_code` 中直接提供 `cua`，其他预设提供 `cua_run_code`）；开启时自动检查并引导补齐缺失的 macOS 辅助功能/屏幕录制权限或 Windows 桌面状态（macOS 开启屏幕录制后需点**退出并重新打开**或在此关开一次重启助手），支持控制全局系统键鼠输入策略（启用后默认允许，可手动禁止以仅限窗口级自动化），并可清除已保存的应用允许/拒绝记录。首次访问应用时会显示一次性说明；应用与系统键鼠审批默认有 30 秒 Host 超时，TUI 会显示倒计时，按 Ctrl+T 或开始输入答案可暂停倒计时；启用期间会注册上游的 `computer-use` skill。
 - **归档时保留 worktree**：当内置 Git Worktrees 扩展启用时显示，默认开启（`true`），在 `/resume` 归档会话时保留该会话创建的 Git worktree；关闭后归档时会一并清理。
 
@@ -77,8 +81,6 @@ description: omdsh /settings 完整指南：按真实标签页顺序（常规、
 
 - **MCP 服务器**：打开实时 `/mcp` 管理界面，免重启添加、启停、探测、重启或移除 MCP 服务器，详见 [Skills 与 MCP](skills-and-mcp.md)。
 - **网页搜索与抓取**：选择搜索与抓取后端（默认使用 DeepSeek 官方托管接口 `deepseek-search-api` / `deepseek-fetch-api`，可避免本地代理 DNS 导致的抓取出错；如需访问内网/本机地址，可将抓取切为 **`直接抓取`** `http`），支持配置每次搜索结果数（1–50）及计费鉴权来源（`auto` / `account` / `api-key`）。
-- **命令钩子（`Command hooks`）**：兼容同步命令钩子（可选 `off` / `codex` / `claude-code`，默认 `off`）；默认读取 `.codex/hooks.json` 或 `.claude/settings.json`，自定义配置文件路径保留在插件高级字段或 YAML 中。修改文件内容后需重启或重新开关生效。
-- **插件市场（`Plugin market`）**：配置插件市场索引 URL（`indexes`，也可在 `/plugins → 发现` 中按 `Alt+U` 直接增删），修改后免重启实时生效。抓取超时与索引缓存有效期保留在插件高级字段或 YAML 中。
 
 ### 可选功能开关
 

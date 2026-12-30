@@ -32,10 +32,14 @@ import {
   MOTION_MODES,
   NOTIFICATION_MODES,
   resolveNotificationMode,
+  type CollapseTiming,
+  type FoldedReplies,
   type LegacyNotificationThreshold,
   type MotionMode,
   type NotificationMode,
+  type PerformanceUsageMode,
   type StoredNotificationMode,
+  type TranscriptViewMode,
 } from '../session/tui-settings.ts'
 import { MATH_MODES, type MathMode } from '../chrome/math.ts'
 import { MERMAID_MODES, type MermaidMode } from '../chrome/mermaid.ts'
@@ -118,6 +122,10 @@ export interface TuiPrefs {
   /** Transcript starts with thinking collapsed to one line. */
   hideThinking?: boolean
   showFileChanges?: boolean
+  foldedReplies?: FoldedReplies
+  transcriptView?: TranscriptViewMode
+  collapseTiming?: CollapseTiming
+  performanceUsage?: PerformanceUsageMode
   editor?: EditorId
   terminalTitle?: TerminalTitleMode
   terminalState?: TerminalStateMode
@@ -180,6 +188,15 @@ const AGENT_LANGUAGE_LABELS: Record<TuiAgentBehaviorSettings['language'], typeof
 const AGENT_LANGUAGE_IDS = Object.fromEntries(
   Object.entries(AGENT_LANGUAGE_LABELS).map(([id, label]) => [label, id]),
 ) as Record<typeof AGENT_LANGUAGE_VALUES[number], TuiAgentBehaviorSettings['language']>
+const TRANSCRIPT_VIEW_LABELS: Record<TranscriptViewMode, string> = {
+  compact: 'Compact steps', standard: 'Standard steps', detailed: 'Detailed steps', verbose: 'Verbose steps',
+}
+const COLLAPSE_TIMING_LABELS: Record<CollapseTiming, string> = {
+  completion: 'After answer', 'next-input': 'Next message',
+}
+const PERFORMANCE_USAGE_LABELS: Record<PerformanceUsageMode, string> = {
+  compact: 'Compact summary', detailed: 'Detailed summary',
+}
 const STATUS_ITEM_CONTROLS = 'Enter toggles this preference; width may hide enabled items.'
 const STATUS_ITEM_COPY: Record<StatusItemId, { label: string; description: string; sample: string }> = {
   model: { label: 'Model', description: `Model name on the first footer line. ${STATUS_ITEM_CONTROLS}`, sample: 'deepseek' },
@@ -418,6 +435,19 @@ export function applySettingValue(prefs: TuiPrefs, id: string, value: string): T
   if (id === 'mermaidMode' && MERMAID_MODES.includes(value as MermaidMode)) return { ...prefs, mermaidMode: value as MermaidMode }
   if (id === 'hideThinking') return { ...prefs, hideThinking: value === 'hidden' }
   if (id === 'showFileChanges') return { ...prefs, showFileChanges: value === 'on' }
+  if (id === 'foldedReplies') return { ...prefs, foldedReplies: value === 'Final answer only' ? 'final' : 'all' }
+  if (id === 'transcriptView') {
+    const mode = (Object.entries(TRANSCRIPT_VIEW_LABELS) as [TranscriptViewMode, string][]).find(([, label]) => label === value)?.[0]
+    if (mode !== undefined) return { ...prefs, transcriptView: mode }
+  }
+  if (id === 'collapseTiming') {
+    const timing = (Object.entries(COLLAPSE_TIMING_LABELS) as [CollapseTiming, string][]).find(([, label]) => label === value)?.[0]
+    if (timing !== undefined) return { ...prefs, collapseTiming: timing }
+  }
+  if (id === 'performanceUsage') {
+    const mode = (Object.entries(PERFORMANCE_USAGE_LABELS) as [PerformanceUsageMode, string][]).find(([, label]) => label === value)?.[0]
+    if (mode !== undefined) return { ...prefs, performanceUsage: mode }
+  }
   if (id === 'busyEnter') return { ...prefs, busyEnter: value === 'Steer' ? 'steer' : 'queue' }
   if (id === 'pasteProtection') return { ...prefs, pasteProtection: value === 'on' }
   if (id === 'copyOnSelect') return { ...prefs, copyOnSelect: value === 'on' }
@@ -541,10 +571,30 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
             behavior: 'Profile · Saves immediately · Applies now', value: state.prefs.uiLanguage ?? 'auto', values: ['auto', 'zh-CN', 'en'], resettable: true },
           ...agentSettingItems(state.agent).map(item => ({ ...item, resettable: true, behavior: 'Profile · Saves immediately · Next turn',
             description: `${item.description}. Saved in this profile; applies from the next turn.` })),
+          { id: 'transcriptView', group: 'Session preferences', label: 'Work steps display',
+            description: 'How much work-step detail to show. Compact hides settled thought previews; Detailed keeps the latest completed turn open until the next message; Verbose never folds completed turns.',
+            behavior: 'Profile · Saves immediately · Applies now',
+            value: TRANSCRIPT_VIEW_LABELS[state.prefs.transcriptView ?? 'standard'],
+            values: Object.values(TRANSCRIPT_VIEW_LABELS), resettable: true },
+          { id: 'collapseTiming', group: 'Session preferences', label: 'When work steps collapse',
+            description: 'Choose when completed turns fold their work steps: right after the answer, or when the next message is sent.',
+            behavior: 'Profile · Saves immediately · Applies now',
+            value: COLLAPSE_TIMING_LABELS[state.prefs.collapseTiming ?? 'completion'],
+            values: Object.values(COLLAPSE_TIMING_LABELS), resettable: true },
+          { id: 'foldedReplies', group: 'Session preferences', label: 'Replies after collapse',
+            description: "When work details are folded, keep every assistant reply or only the turn's final answer. Expanded turns still show every reply.",
+            behavior: 'Profile · Saves immediately · Applies now',
+            value: state.prefs.foldedReplies === 'final' ? 'Final answer only' : 'All replies',
+            values: ['All replies', 'Final answer only'], resettable: true },
+          { id: 'performanceUsage', group: 'Session preferences', label: 'Performance & usage',
+            description: 'Show per-turn token usage at the end of each completed turn, or keep the transcript compact.',
+            behavior: 'Profile · Saves immediately · Applies now',
+            value: PERFORMANCE_USAGE_LABELS[state.prefs.performanceUsage ?? 'compact'],
+            values: Object.values(PERFORMANCE_USAGE_LABELS), resettable: true },
+          { id: 'showFileChanges', group: 'Session preferences', label: 'File change summary', description: 'Show changed-file summaries. Click a summary or file to review its turn.',
+            behavior: 'Profile · Saves immediately · Applies now', value: state.prefs.showFileChanges !== false ? 'on' : 'off', values: COLOR_VALUES, resettable: true },
           ...owned('general'), ...actions('General'),
-        ], ['Language', 'Session controls', 'Other settings'], 'Other settings'),
-        { id: 'showFileChanges', group: 'Transcript display', label: 'File change summary', description: 'Show changed-file summaries. Click a summary or file to review its turn.',
-          behavior: 'Profile · Saves immediately · Applies now', value: state.prefs.showFileChanges !== false ? 'on' : 'off', values: COLOR_VALUES, resettable: true },
+        ], ['Language', 'Session controls', 'Session preferences', 'Other settings'], 'Other settings'),
       ],
     },
     { id: 'models' as const, label: 'Models', items: modelItems },

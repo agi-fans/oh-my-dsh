@@ -35,7 +35,7 @@ Read these when you want reusable team conventions, external tools, or extra cap
 | Tutorial | What you will accomplish |
 |---|---|
 | [Extend projects with Skills and MCP](tutorials/skills-and-mcp.md) | Understand when to choose Skills, MCP, LSP, or plugins; create a project Skill and add an MCP server live in `/mcp` without restarting. |
-| [Install plugins and built-in integrations](tutorials/install-plugin.md) | Browse and install plugins in `/plugins`, and configure Git Worktree, Auto review, and Tmux context integrations. |
+| [Install plugins and built-in integrations](tutorials/install-plugin.md) | Browse and install plugins in `/plugins`, and configure Git Worktree, Auto review, and multiplexer location context integrations. |
 
 If you want accurate go-to-definition and symbol references, see [Language servers](language-servers.md).
 

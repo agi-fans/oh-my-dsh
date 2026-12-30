@@ -96,6 +96,9 @@ describe('omdsh profile', () => {
       '  disabled: false',
       '- id: environment',
       '  disabled: false',
+      '- id: hook-settings',
+      '  config:',
+      '    bridge: codex',
       '# <<< omdsh feature toggles <<<',
       '- id: agent-behavior',
       '  config:',
@@ -113,6 +116,7 @@ describe('omdsh profile', () => {
     expect(composed.patches.some(patch => typeof patch.id === 'string' && (RETIRED_PROFILE_ROWS.has(patch.id) || patch.id.startsWith('subagent-oar-')))).toBe(false)
     expect(readFileSync(patchPath, 'utf8')).toContain('- id: subagent-oar-antigravity')
     expect(readFileSync(patchPath, 'utf8')).toContain('- id: exec-host-policy')
+    expect(readFileSync(patchPath, 'utf8')).toContain('- id: hook-settings')
     expect(readFileSync(join(home, PROFILE_PATCH_FILENAME), 'utf8')).toBe(homePatch)
   })
 
@@ -126,6 +130,9 @@ describe('omdsh profile', () => {
       '  disabled: false',
       '- id: environment',
       '  disabled: false',
+      '- id: hook-settings',
+      '  config:',
+      '    bridge: codex',
       '- id: "quoted-row"',
       '  disabled: true',
       '- id: agent-behavior',
@@ -141,6 +148,7 @@ describe('omdsh profile', () => {
     expect(migrated.output).not.toContain('subagent-oar-codex')
     expect(migrated.output).not.toContain('tool-exec-host')
     expect(migrated.output).not.toContain('id: environment')
+    expect(migrated.output).not.toContain('hook-settings')
 
     const home = temp('omdsh-profile-retired-migration-')
     const dir = ensureOmdshProfile(home)

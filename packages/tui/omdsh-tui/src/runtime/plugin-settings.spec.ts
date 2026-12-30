@@ -158,12 +158,12 @@ describe('plugin configuration', () => {
 
   it('preselects the effective enum and does not prefill secrets', async () => {
     const h = await harness(['0', null, null])
-    h.section.ns = 'hook-settings'
-    h.section.schema = z.object({ bridge: z.union(['off', 'codex', 'claude-code']) }).toJSON()
-    Object.assign(h.section.value, { bridge: 'claude-code' })
+    h.section.ns = 'web'
+    h.section.schema = z.object({ searchProvider: z.union(['deepseek-search-api', 'deepseek-official']) }).toJSON()
+    Object.assign(h.section.value, { searchProvider: 'deepseek-official' })
     try {
-      await config.editSettingsEntry(h.ctx, 'hook-settings', new AbortController().signal)
-      expect(h.prompt.mock.calls[1]![0].initialValue).toBe('"claude-code"')
+      await config.editSettingsEntry(h.ctx, 'web', new AbortController().signal)
+      expect(h.prompt.mock.calls[1]![0].initialValue).toBe('"deepseek-official"')
       h.section.ns = 'secret-owner'
       h.section.schema = z.object({ apiKey: z.string().role('secret') }).toJSON()
       h.prompt.mockResolvedValueOnce('0').mockResolvedValueOnce('set').mockResolvedValueOnce(null).mockResolvedValueOnce(null)
@@ -394,7 +394,6 @@ describe('plugin configuration', () => {
 
   it.each([
     ['file-recovery', 'enabled', z.boolean(), false, 'true', 'On'],
-    ['hook-settings', 'bridge', z.union(['off', 'codex', 'claude-code']), 'off', '"codex"', 'codex'],
   ] as const)('derives inline %s choices from its schema and writes its owner revision', async (ns, path, schema, current, choice, label) => {
     const h = await harness([])
     h.section.ns = ns
@@ -532,21 +531,15 @@ describe('plugin configuration', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('keeps secondary Tmux, hooks, and market fields out of their primary forms', async () => {
+  it('keeps secondary Tmux fields out of its primary form', async () => {
     const h = await harness([])
     h.describe.mockReturnValue([
       { ...h.section, ns: 'tmux-context', schema: z.object({ enabled: z.boolean(), refreshIntervalMs: z.number() }).toJSON() },
-      { ...h.section, ns: 'hook-settings', schema: z.object({ bridge: z.union(['off', 'codex', 'claude-code'] as const), configPath: z.string() }).toJSON() },
-      { ...h.section, ns: 'plugin-market', schema: z.object({ indexes: z.array(z.string()), fetchTimeoutMs: z.number(), cacheTtlMs: z.number() }).toJSON() },
     ])
     try {
       const entries = config.pluginSettingsEntries(h.ctx)
       expect(entries.find(entry => entry.id === 'tmux-context')).toMatchObject({ fields: ['enabled'] })
       expect(entries.find(entry => entry.id === 'advanced:tmux-context')).toMatchObject({ fields: ['refreshIntervalMs'] })
-      expect(entries.find(entry => entry.id === 'hook-settings')).toMatchObject({ fields: ['bridge'] })
-      expect(entries.find(entry => entry.id === 'advanced:hook-settings')).toMatchObject({ fields: ['configPath'] })
-      expect(entries.find(entry => entry.id === 'plugin-market')).toMatchObject({ fields: ['indexes'] })
-      expect(entries.find(entry => entry.id === 'advanced:plugin-market')).toMatchObject({ fields: ['fetchTimeoutMs', 'cacheTtlMs'] })
     } finally { await h.ctx.fiber.dispose() }
   })
 })

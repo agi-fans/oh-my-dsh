@@ -25,6 +25,22 @@ import { TERMINAL_TITLE_MODES, TERMINAL_STATE_MODES, type TerminalTitleMode, typ
 export const MOTION_MODES = ['full', 'reduced', 'off'] as const
 export type MotionMode = typeof MOTION_MODES[number]
 
+/** Assistant replies kept visible when a turn's work steps are folded. */
+export const FOLDED_REPLIES = ['all', 'final'] as const
+export type FoldedReplies = typeof FOLDED_REPLIES[number]
+
+/** How much detail work steps show in the transcript. */
+export const TRANSCRIPT_VIEW_MODES = ['compact', 'standard', 'detailed', 'verbose'] as const
+export type TranscriptViewMode = typeof TRANSCRIPT_VIEW_MODES[number]
+
+/** When a completed turn returns to its folded presentation. */
+export const COLLAPSE_TIMINGS = ['completion', 'next-input'] as const
+export type CollapseTiming = typeof COLLAPSE_TIMINGS[number]
+
+/** Detail level for per-turn performance and usage information. */
+export const PERFORMANCE_USAGE_MODES = ['compact', 'detailed'] as const
+export type PerformanceUsageMode = typeof PERFORMANCE_USAGE_MODES[number]
+
 /**
  * Notification detail level. Both non-`off` modes report finished turns and
  * pending input; they differ only in whether the terminal's own focus report
@@ -85,6 +101,10 @@ export interface TuiSettings {
   mermaidMode: Volatile<MermaidMode>
   hideThinking: Volatile<boolean>
   showFileChanges: Volatile<boolean>
+  foldedReplies: Volatile<FoldedReplies>
+  transcriptView: Volatile<TranscriptViewMode>
+  collapseTiming: Volatile<CollapseTiming>
+  performanceUsage: Volatile<PerformanceUsageMode>
   editor: Volatile<EditorId>
   terminalTitle: Volatile<TerminalTitleMode>
   terminalState: Volatile<TerminalStateMode>
@@ -159,6 +179,10 @@ export const TUI_SETTINGS_FIELDS = {
   mermaidMode: z.union([...MERMAID_MODES]).default('auto').volatile(),
   hideThinking: z.boolean().default(true).volatile(),
   showFileChanges: z.boolean().default(true).volatile(),
+  foldedReplies: z.union([...FOLDED_REPLIES]).default('all').volatile(),
+  transcriptView: z.union([...TRANSCRIPT_VIEW_MODES]).default('standard').volatile(),
+  collapseTiming: z.union([...COLLAPSE_TIMINGS]).default('completion').volatile(),
+  performanceUsage: z.union([...PERFORMANCE_USAGE_MODES]).default('compact').volatile(),
   editor: z.union([...EDITOR_IDS]).default('auto').volatile(),
   terminalTitle: z.union([...TERMINAL_TITLE_MODES]).default('status').volatile(),
   terminalState: z.union([...TERMINAL_STATE_MODES]).default('auto').volatile(),

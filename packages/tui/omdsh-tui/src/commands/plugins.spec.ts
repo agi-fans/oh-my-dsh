@@ -9,12 +9,9 @@ import * as commandSession from './session.ts'
 import * as commandExport from './export.ts'
 import * as commandTrajectory from './trajectory.ts'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
-import type { TuiPrompt, TuiService } from '../definition.ts'
+import type { TuiService } from '../definition.ts'
 import type { SessionRuntime } from '../session/session-controller.ts'
-import * as commandPlugins from './plugins.ts'
 import { changeText } from './plugins.ts'
-import { pluginSettingsEntries } from '../runtime/plugin-settings.ts'
-import z from '@deepseek-ai/schemastery'
 
 describe('plugin change text', () => {
   it('reports why a change waits for a restart', () => {
@@ -162,76 +159,4 @@ describe('omdsh command plugins', () => {
     await ctx.fiber.dispose()
   })
 
-  it('exposes Plugin Market settings form and manages index sources via Alt+U in /plugins', async () => {
-    const settingsCtx = new Context()
-    settingsCtx.provide('tui', { prefs: () => ({ uiLanguage: 'en' }) } as never)
-    settingsCtx.provide('settings', {
-      writable: true,
-      describe: () => [{
-        ns: 'plugin-market',
-        revision: 1,
-        schema: z.object({
-          indexes: z.array(z.string()).default([]),
-          fetchTimeoutMs: z.number().default(15_000),
-          cacheTtlMs: z.number().default(300_000),
-        }).toJSON(),
-        value: { indexes: ['https://example.test/index.json'], fetchTimeoutMs: 15_000, cacheTtlMs: 300_000 },
-        user: {},
-        base: { indexes: ['https://example.test/index.json'], fetchTimeoutMs: 15_000, cacheTtlMs: 300_000 },
-        applies: 'live',
-        autoGenerate: true,
-      }],
-    } as never)
-    const entries = pluginSettingsEntries(settingsCtx)
-    expect(entries.find(entry => entry.id === 'plugin-market')).toMatchObject({
-      id: 'plugin-market',
-      section: 'integrations',
-      label: 'Plugin market',
-    })
-    await settingsCtx.fiber.dispose()
-
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(CommandRuntime)
-    let indexes = ['https://example.test/index.json']
-    const setIndexes = vi.fn(async (next: readonly string[]) => { indexes = [...next] })
-    const answers = [
-      'discover',
-      '',
-      'sources:',
-      '@add',
-      'https://extra.test/market.json',
-      'remove:0',
-      'accept',
-      '@back',
-      null,
-      null,
-    ]
-    const requests: TuiPrompt[] = []
-    ctx.provide('tui', {
-      interactive: true,
-      prefs: () => ({ uiLanguage: 'en' }),
-      prompt: vi.fn(async (req: TuiPrompt) => { requests.push(req); return answers.shift() ?? null }),
-      notice: vi.fn(),
-    } as unknown as TuiService)
-    ctx.provide('pluginManager', {
-      listBundles: async () => [],
-      listEntries: async () => [],
-    } as never)
-    ctx.provide('pluginMarket', {
-      listIndexes: () => indexes.map(url => ({ url })),
-      setIndexes,
-      search: vi.fn(async () => ({ fetchedAt: '2026-12-26T00:00:00Z', entries: [] })),
-    } as never)
-    await ctx.plugin(commandPlugins)
-    const session = createStoredSession(ctx, SessionId('plugins-market-sources'))
-    const agent = { id: session.id, session, status: 'idle' } as unknown as Agent
-    try {
-      const res = await ctx.commands.execute(agent, '/plugins', [], new AbortController().signal)
-      expect(res?.result).toMatchObject({ kind: 'success' })
-      expect(setIndexes).toHaveBeenNthCalledWith(1, ['https://example.test/index.json', 'https://extra.test/market.json'])
-      expect(setIndexes).toHaveBeenNthCalledWith(2, ['https://extra.test/market.json'])
-      expect(indexes).toEqual(['https://extra.test/market.json'])
-    } finally { await ctx.fiber.dispose() }
-  })
 })

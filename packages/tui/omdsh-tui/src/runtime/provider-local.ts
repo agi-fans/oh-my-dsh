@@ -221,8 +221,12 @@ import {
   resolveNotificationMode,
   TUI_SETTINGS_ENTRY,
   TUI_SETTINGS_FIELDS,
+  type CollapseTiming,
+  type FoldedReplies,
   type MotionMode,
   type NotificationMode,
+  type PerformanceUsageMode,
+  type TranscriptViewMode,
   type TuiSettings,
 } from '../session/tui-settings.ts'
 import { DEFAULT_STATUS_DENSITY, resolveStatusBarConfig, statusBarDocument, type ResolvedStatusBarConfig } from '../chrome/status-config.ts'
@@ -707,6 +711,10 @@ export class LocalTui implements TuiService {
   /** Transcript collapses every thought to one line; Ctrl+T flips it. */
   #hideThinking = true
   #showFileChanges = true
+  #foldedReplies: FoldedReplies = 'all'
+  #transcriptView: TranscriptViewMode = 'standard'
+  #collapseTiming: CollapseTiming = 'completion'
+  #performanceUsage: PerformanceUsageMode = 'compact'
   #workspaceReview: Parameters<NonNullable<TuiService['setWorkspaceReviewHandler']>>[0] | undefined
   #workspacePress: { row: number; column: number; block: number; source: Block; file?: number } | undefined
   #linkPress: { row: number; column: number; target: string; text: string; inDocument: boolean } | undefined
@@ -2088,6 +2096,10 @@ export class LocalTui implements TuiService {
       mermaidMode: this.#mermaidMode,
       hideThinking: this.#hideThinking,
       showFileChanges: this.#showFileChanges,
+      foldedReplies: this.#foldedReplies,
+      transcriptView: this.#transcriptView,
+      collapseTiming: this.#collapseTiming,
+      performanceUsage: this.#performanceUsage,
       editor: this.#externalEditor,
       terminalTitle: this.#terminalTitle,
       terminalState: this.#terminalState,
@@ -2997,6 +3009,10 @@ export class LocalTui implements TuiService {
         mermaidMode: this.#mermaidMode,
         hideThinking: true,
         showFileChanges: this.#showFileChanges,
+        foldedReplies: this.#foldedReplies,
+        transcriptView: this.#transcriptView,
+        collapseTiming: this.#collapseTiming,
+        performanceUsage: this.#performanceUsage,
         height: this.#term.height(),
         model: this.#model,
         ...(this.#reasoningEffort === undefined ? {} : { reasoningEffort: this.#reasoningEffort }),
@@ -5058,6 +5074,10 @@ export class LocalTui implements TuiService {
     this.#mermaidMode = prefs.mermaidMode ?? 'auto'
     this.#hideThinking = prefs.hideThinking !== false
     this.#showFileChanges = prefs.showFileChanges !== false
+    this.#foldedReplies = prefs.foldedReplies === 'final' ? 'final' : 'all'
+    this.#transcriptView = prefs.transcriptView ?? 'standard'
+    this.#collapseTiming = prefs.collapseTiming ?? 'completion'
+    this.#performanceUsage = prefs.performanceUsage ?? 'compact'
     this.#mouseInteraction = prefs.mouseInteraction ?? 'auto'
     this.#checkUpdates = prefs.checkUpdates ?? true
     this.#startupChangelog = prefs.startupChangelog ?? 'summary'
@@ -6104,7 +6124,7 @@ export class LocalTui implements TuiService {
       { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'General', subgroup: 'Session controls', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined ? {} : { rawValue: true }) },
       { id: 'command:login', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign in / add API key', description: 'Sign in to a provider account or save an API key.', keywords: ['Provider credentials', 'login', 'API key', 'OAuth'], value: 'Choose provider', values: [], action: 'login' },
       { id: 'command:logout', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign out / remove key', description: 'Choose a provider or account to sign out or remove locally saved credentials.', keywords: ['logout', 'credentials'], value: 'Choose provider', values: [], action: 'logout' },
-      { id: 'command:plugins', group: 'Plugins', subgroup: 'Plugin management', label: 'Manage plugins', description: 'Inspect installed entries, enable bundles, discover plugins or start Creator.', value: 'Open', values: [], action: 'plugins' },
+      { id: 'command:plugins', group: 'Plugins', subgroup: 'Plugin management', label: 'Manage plugins', description: 'Inspect installed entries, enable bundles, or start Creator.', value: 'Open', values: [], action: 'plugins' },
     ].filter(item => this.#runtimeCommands.some(command => command.name === item.action))
     const customBindings = Object.entries(this.#keybindings).filter(([key, action]) => DEFAULT_KEYBINDINGS[key] !== action).length
     return [
@@ -7064,6 +7084,7 @@ export class LocalTui implements TuiService {
       mathMode: this.#mathMode,
       mermaidMode: this.#mermaidMode,
       showFileChanges: this.#showFileChanges,
+      foldedReplies: this.#foldedReplies,
     }
   }
 
@@ -7226,6 +7247,10 @@ export function apply(ctx: Context, config: Config): void {
       mathMode: config.mathMode.get(),
       mermaidMode: config.mermaidMode.get(),
       showFileChanges: config.showFileChanges.get(),
+      foldedReplies: config.foldedReplies.get(),
+      transcriptView: config.transcriptView.get(),
+      collapseTiming: config.collapseTiming.get(),
+      performanceUsage: config.performanceUsage.get(),
       editor: config.editor.get(),
       terminalTitle: config.terminalTitle.get(),
       terminalState: config.terminalState.get(),

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Added **General → Session preferences** with **Work steps display** (compact, standard, detailed, verbose), **When work steps collapse** (after answer or next message), **Replies after collapse** (all replies or final answer only), and **Performance & usage** (compact or per-turn token usage). Defaults preserve the previous transcript behavior.
+
+### Changed
+
+- Upgraded the tmux-only location context to a generic **Multiplexer location context** that detects and queries tmux, Herdr, and Zellij panes, reporting session/tab/pane/layout metadata on the first step of a turn only when it changes. Added Herdr `pane layout` and Zellij `list-panes --json` adapters while keeping tmux's tty-verified pane check; removed the `@deepseek-ai/dsh-tmux-context` dependency.
+
+### Removed
+
+- Removed the Command hooks compatibility bridge: the `hook-settings` wrapper, its **Command hooks** settings form, the `@deepseek-ai/dsh-hooks-codex` / `@deepseek-ai/dsh-hooks-claude-code` dependencies, and the retired `hook-settings` Profile row cleanup. It only covered a synchronous command-hook subset of Claude Code / Codex and is not a native omdsh extension point.
+- Removed the experimental plugin market and `/plugins → Discover`: no plugin index sources ship by default, so Discover opened without browseable content. Plugin installation remains under `/plugins → Install bundle` and `Bundles`. Removed the `@deepseek-ai/dsh-plugin-market` Host row, its Creator preset tool row and package dependencies, the **Plugin market** settings form, and Discover/index-source management UI.
+
 ## [0.36.0] - 2026-12-30
 
 ### Changed

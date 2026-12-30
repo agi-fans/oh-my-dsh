@@ -1,5 +1,5 @@
 ---
-description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 Git Worktree、自动审查与 Tmux 上下文。
+description: 在 /plugins 中浏览和安装第三方插件包，以及开启和管理内置的 Git Worktree、自动审查与终端多路复用位置上下文。
 ---
 
 # 安装插件与内置集成
@@ -16,7 +16,7 @@ description: 在 /plugins 中浏览和安装第三方插件包，以及开启和
 | `让代理创建插件` / `Let the agent create a plugin` | 启动内置的 Creator 预设（等同于 `/agent creator`），让助手协助你开发新插件 |
 | `插件条目` / `Plugin entries` | 查看当前已加载的单个插件状态、报错诊断或单独开关 |
 | `插件包` / `Bundles` | 管理已安装的外部插件包和随 omdsh 内置的扩展包（查看详情、更新、启停、卸载） |
-| `发现` / `Discover` | 从配置的插件索引浏览、搜索并一键安装现成插件 |
+| `连接器` / `Connectors` | 按需安装官方第三方连接器并管理其账号与登录 |
 | `安装插件包` / `Install bundle` | 直接输入 npm 包名、版本号、Git 地址或本地绝对路径进行安装 |
 
 > 提示：通过 `/plugins` 所做的改动会影响当前用户配置目录（`$OMDSH_HOME`）下的所有会话。普通启停通常即时生效；涉及替换底层依赖包时，界面会提示你重启 omdsh。
@@ -30,20 +30,19 @@ omdsh 安装后已经自带了一批实用扩展，不需要额外下载，按�
 - **Git Worktree**（`@deepseek-ai/dsh-experimental-worktree`）：需要让助手在独立的 Git 工作树里做实验性改动、不干扰当前分支时使用。可以在 `/settings` → `插件` 中配置归档时是否保留 worktree，不需要时可在 `/plugins` → `插件包` 里禁用。
 - **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`）：为 `/permission` 提供 `自动审查`（`Auto review`）模式，在敏感操作前多一道自动审查。不需要时同样可以在 `/plugins` → `插件包` 里禁用。
 
-### 2. Tmux 位置上下文（在 tmux 中默认开启）
+### 2. 终端多路复用位置上下文（在 tmux / Herdr / Zellij 中默认开启）
 
-如果你在 `tmux` 窗格里运行 omdsh，内置的 **Tmux 位置上下文**插件会自动感应当前 session、window、pane 布局并告诉助手（非 tmux 环境下零开销）。如需关闭或调整刷新间隔，打开 `/settings` → **`插件` → `工具` → `Tmux 位置上下文`**。
+如果你在 `tmux`、Herdr 或 Zellij 窗格里运行 omdsh，内置的 **终端多路复用位置上下文**插件会自动感应当前会话/标签/窗格布局并告诉助手（不在这些环境中时零开销）。如需关闭或调整刷新间隔，打开 `/settings` → **`插件` → `工具` → `终端多路复用位置上下文`**。
 
 ## 三、安装、更新与卸载第三方插件
 
 ### 方式 1：在 TUI 里用 `/plugins`（推荐）
 
-1. **浏览安装**：打开 `/plugins` → **`发现`**，输入关键词筛选，按 `Enter` 查看兼容性和权限提示后确认安装。
-2. **指定包安装**：打开 `/plugins` → **`安装插件包`**，支持以下任意形式：
+1. **指定包安装**：打开 `/plugins` → **`安装插件包`**，支持以下任意形式：
 - npm 包名或指定版本：`@scope/my-plugin` 或 `@scope/my-plugin@1.2.0`
 - Git 仓库：`github:owner/repo`
 - 本地目录或压缩包：`/abs/path/to/my-plugin` 或 `/abs/path/to/my-plugin.tgz`
-3. **查看详情、更新与卸载**：在 `/plugins` → **`插件包`** 中选中已安装的包，可以打开 **`详情`** 阅读其 README，有新版本时直接 **`更新`**，不再需要时选择 **`卸载`**。
+2. **查看详情、更新与卸载**：在 `/plugins` → **`插件包`** 中选中已安装的包，可以打开 **`详情`** 阅读其 README，有新版本时直接 **`更新`**，不再需要时选择 **`卸载`**。
 
 ### 方式 2：在终端用 `omdsh plugin` 命令行
 
@@ -60,7 +59,7 @@ omdsh plugin remove @scope/my-plugin  # 卸载插件包
 
 ## 常见问题
 
-- **为什么某些随包自带的插件不能卸载？** 内置扩展（Git Worktree、Auto review 与 Tmux 位置上下文）随 `omdsh` 本体一起更新，无法单独卸载；Git Worktree 与 Auto review 可在 `/plugins` → `插件包` 中禁用。
+- **为什么某些随包自带的插件不能卸载？** 内置扩展（Git Worktree、Auto review 与终端多路复用位置上下文）随 `omdsh` 本体一起更新，无法单独卸载；Git Worktree 与 Auto review 可在 `/plugins` → `插件包` 中禁用。
 - **安装了插件但没出现新命令？** 先运行 `omdsh doctor` 检查插件与当前 DeepSeek Harness 运行时版本是否兼容；如果是从命令行安装的，重启一次 `omdsh` 即可加载。
 
 ## 下一步

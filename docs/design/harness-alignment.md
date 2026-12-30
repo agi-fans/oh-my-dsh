@@ -12,6 +12,7 @@ omdsh 以已发布 Harness 的产品语义为基线，以终端的输入、布�
 | 创作插件 | 官方 Plugins 页面可以进入 Creator，保留草稿且不提交消息 | `/plugins` 的 Let the agent create a plugin 与 `/agent creator` 使用同一入口。空白会话切换为 `cordis`；已有对话时创建指定 preset 的新会话；不改变默认值。不可用或失败时保留当前会话。 |
 | 配置插件 | [Plugin manager](../../refs/deepseek-harness/packages/client/ui-plugin-manager/README.zh.md)：插件配置由其所有者提供，经 `settings.section` 与插件配置页承载 | Settings → Plugins 与 `/plugins` → Configure plugins 打开同一套 schema 表单，继续使用原 namespace、revision 和 credentials 服务。 |
 | 设置终端 | 终端呈现属于 omdsh | 外观、输入、通知、启动偏好和状态栏集中在 Terminal；搜索覆盖所有分类，空分类隐藏。 |
+| 会话偏好 | [ui-chat](../../refs/deepseek-harness/packages/client/ui-chat/src/client/settings/TranscriptViewRow.tsx)：工作步骤展示、收起时机、收起后回复、性能与用量 | General → Session preferences 提供 Work steps display、When work steps collapse、Replies after collapse、Performance & usage 四项本地 TUI 偏好；默认值保持现有展示，展开回合仍显示全部回复，详细性能模式在回合末尾显示用量。 |
 
 默认设置的修改必须经过 Harness 的版本校验；取消不写入，恢复继承使用 unset，不把读取到的默认值复制成永久覆盖。Agent preset 列表保留自定义名称和描述，内置 `cordis` 的展示名称为 Creator。
 

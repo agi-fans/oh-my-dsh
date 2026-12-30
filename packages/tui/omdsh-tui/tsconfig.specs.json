@@ -31,7 +31,6 @@
     "src/runtime/composer-shell.spec.ts",
     "src/runtime/cua-settings.spec.ts",
     "src/runtime/file-recovery-review.spec.ts",
-    "src/runtime/hook-settings.spec.ts",
     "src/runtime/mcp-settings.spec.ts",
     "src/runtime/plain-tui.spec.ts",
     "src/runtime/plugin-settings.spec.ts",

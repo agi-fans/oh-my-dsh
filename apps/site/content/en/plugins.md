@@ -1,5 +1,5 @@
 ---
-description: Install, update, and manage third-party plugins and bundled integrations (Git Worktree, Auto review, and Tmux context) with /plugins and omdsh plugin.
+description: Install, update, and manage third-party plugins and bundled integrations (Git Worktree, Auto review, and multiplexer location context) with /plugins and omdsh plugin.
 ---
 
 # Plugins and integrations
@@ -12,7 +12,6 @@ omdsh is built on DeepSeek Harness’s plugin architecture: shipped capabilities
 
 Run `/plugins` inside omdsh for everyday management (changes apply across sessions sharing `$OMDSH_HOME`):
 
-- **`Discover`:** Browse and search configured plugin indexes, install new packages, or update installed ones marked `Update available`.
 - **`Bundles`:** Read each bundle’s README (`Details`), toggle it on or off, update it, or uninstall third-party packages.
 - **`Connectors`:** Install official third-party connectors at the running release, enable/disable their bundles, and manage each connector’s account state, login links, and actions.
 - **`Plugin entries`:** Inspect individual plugin load states and diagnostics (terminal-required core entries are read-only so you cannot break the UI).
@@ -41,7 +40,7 @@ These integrations ship and update alongside `omdsh` (they cannot be uninstalled
 |---|---|---|---|
 | **Git Worktrees** (`@deepseek-ai/dsh-experimental-worktree`) | On | `/plugins` → `Bundles`; archive option in `/settings` → `Plugins` → `Tools` | Isolates experimental work in a separate Git worktree without touching your active branch; retains worktrees on archive by default (`retainOnArchive: true`). |
 | **Auto review** (`@deepseek-ai/dsh-experimental-auto-review`) | On | `/permission` (per-session) and `/plugins` → `Bundles` | Adds `Auto review` mode in `/permission` for an extra model review before sensitive actions. |
-| **Tmux location context** (`@deepseek-ai/dsh-tmux-context`) | On inside tmux | `/settings` → **`Plugins` → `Tools` → `Tmux location context`** | Mounts automatically inside real POSIX tmux panes (`$TMUX_PANE`) to report session/window/pane layout; zero overhead outside tmux. |
+| **Multiplexer location context** (built in) | On inside supported multiplexer panes | `/settings` → **`Plugins` → `Tools` → `Multiplexer location context`** | Supports tmux, Herdr, and Zellij: mounts automatically inside a real supported pane and reports pane/tab/layout changes; zero overhead outside these multiplexers. |
 
 Optional feature toggles under `/settings` → **`Plugins` → `Optional features`** include **Forge PR/MR integration (experimental)** (off; `/pr`, requires `gh` or `glab`) and **Timeline task tree (experimental)** (off, with timed report generation disabled until turned on in plugin settings; `Alt+T` or bare `/timeline`).
 

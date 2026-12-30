@@ -757,7 +757,7 @@ describe('upstream capability adaptation rows', () => {
     const row = (id: string) => rows.find(entry => entry.id === id)
     expect(row('mcp-manager')?.name).toBe('@deepseek-ai/dsh-mcp-manager')
     expect((row('mcp-manager') as { inject?: string[] } | undefined)?.inject).toEqual(['credentials'])
-    expect(row('tmux-context')?.name).toBe('@agi-fans/dsh-tui/tmux-settings')
+    expect(row('tmux-context')?.name).toBe('@agi-fans/dsh-tui/multiplexer-settings')
     expect(row('agent-team')?.name).toBe('@deepseek-ai/dsh-agent-team')
     expect(row('agent-team')?.config).toEqual({ maxTasks: 256 })
     expect(row('tool-agent-team')?.name).toBe('@deepseek-ai/dsh-tool-agent-team')
@@ -773,7 +773,7 @@ describe('upstream capability adaptation rows', () => {
     expect(row('tui-command-env')?.name).toBe('@agi-fans/dsh-tui/command-env')
     expect(row('tui-command-worktree')?.name).toBe('@agi-fans/dsh-tui/command-worktree')
     const cordis = pluginTree(presetPlugins('cordis'))
-    expect(cordis.some(entry => entry.id === 'tool-plugin-market' && entry.name === '@deepseek-ai/dsh-plugin-market/tools')).toBe(true)
+    expect(cordis.some(entry => entry.id === 'tool-plugin-market')).toBe(false)
   })
 
   it('mounts auxiliary-model slots and session-environment aligned with upstream base', () => {

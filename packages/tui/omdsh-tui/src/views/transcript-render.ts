@@ -33,7 +33,7 @@ import {
   type PromptSelectorState,
 } from './prompt-selector.ts'
 import { isStatusItemId, resolveStatusBarConfig, type ResolvedStatusBarConfig, type StatusBarConfig, type StatusPreset } from '../chrome/status-config.ts'
-import { renderPermissionBadge, renderStatusFooter } from '../chrome/status-line.ts'
+import { formatTokens, renderPermissionBadge, renderStatusFooter } from '../chrome/status-line.ts'
 import { createTheme, paintSurface, SPINNER, SYMBOL, BOX, type Theme, type ThemeColor, type ThemeName } from '../chrome/theme.ts'
 import { highlightToolText, toolPayloadLanguage } from '../chrome/code-highlight.ts'
 import { renderGoalBar } from '../chrome/goal-bar.ts'
@@ -70,7 +70,7 @@ import {
   type SearchableBlock, type TranscriptSearchMatch,
 } from './transcript-search.ts'
 export { formatElapsed }
-import type { MotionMode } from '../session/tui-settings.ts'
+import type { CollapseTiming, FoldedReplies, MotionMode, PerformanceUsageMode, TranscriptViewMode } from '../session/tui-settings.ts'
 import {
   contentToText,
   prettyArgs,
@@ -79,6 +79,7 @@ import {
   type TodoItem,
   type ToolBlockStatus,
   type TranscriptState,
+  type TurnUsageTotals,
   type WorkspaceBlock,
 } from './transcript-types.ts'
 
@@ -237,6 +238,10 @@ export interface ViewOptions {
    */
   hideThinking?: boolean
   showFileChanges?: boolean
+  foldedReplies?: FoldedReplies
+  transcriptView?: TranscriptViewMode
+  collapseTiming?: CollapseTiming
+  performanceUsage?: PerformanceUsageMode
   /** Process groups the reader opened, keyed by {@link ProcessGroup.key}. */
   openedGroups?: ReadonlySet<string>
   /** Transient activity label that replaces the default working text. */
@@ -874,10 +879,10 @@ function reasoningPreview(block: Extract<Block, { kind: 'assistant' }>): string 
   return ''
 }
 
-function reasoningSummaryRow(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number): string {
+function reasoningSummaryRow(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number, previewVisible = true): string {
   const paddingX = width > ASSISTANT_PADDING_X * 2 ? ASSISTANT_PADDING_X : 0
   const maxWidth = Math.max(1, width - paddingX * 2)
-  const preview = reasoningPreview(block)
+  const preview = previewVisible ? reasoningPreview(block) : ''
   const heading = theme.text('Thinking')
   const styledHead = theme.fg('dim', SYMBOL.folded) + ' ' + theme.italic(theme.fg('thinkingLabel', heading))
   const styled = preview === ''
@@ -904,8 +909,8 @@ function toolDisclosureLines(block: Extract<Block, { kind: 'tool' }>, theme: The
   return rows
 }
 
-function reasoningDisclosureLines(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number, open: boolean, mathMode: import('../chrome/math.ts').MathMode = 'auto'): string[] {
-  if (!open) return [reasoningSummaryRow(block, theme, width)]
+function reasoningDisclosureLines(block: Extract<Block, { kind: 'assistant' }>, theme: Theme, width: number, open: boolean, mathMode: import('../chrome/math.ts').MathMode = 'auto', previewVisible = true): string[] {
+  if (!open) return [reasoningSummaryRow(block, theme, width, previewVisible)]
   const indent = width > 8 ? 2 : 0
   const header = `  ${theme.fg('dim', SYMBOL.unfolded)} ${theme.italic(theme.fg('thinkingLabel', theme.text('Thinking')))}`
   return [padToWidth(truncateToWidth(header, Math.max(1, width - 2)), width),
@@ -963,14 +968,14 @@ function groupMemberLines(
   const thinkingOpen = options.hideThinking === false
     || (block.kind === 'assistant' && (context.openedThoughts.has(reasoningKey(block)) || context.matches.has(index)))
   const ptcSummary = block.kind === 'tool' && !full ? context.ptcSummaries.get(block.callId) : undefined
-  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, thinkingOpen, options.hideThinking !== false, ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
+  const signature = [width, options.colors, context.depth, context.themeName, terminalKey(options), options.mathMode, options.mermaidMode, options.linkScope ?? '', thoughtOnly, full, raw, options.toolDetailsKey, thinkingOpen, options.hideThinking !== false, options.transcriptView ?? 'standard', ptcSummary?.text ?? '', ptcSummary?.hasError ?? false].join('\0')
   const cached = groupMemberCache.get(block)
   let lines: readonly string[]
   if (cached?.signature === signature) lines = cached.lines
   else {
     lines = block.kind === 'tool' ? toolDisclosureLines(block, theme, width, full, options.toolDetailsKey, -1, raw, ptcSummary)
       : block.kind === 'assistant' ? thoughtOnly
-        ? reasoningDisclosureLines(block, theme, width, thinkingOpen, options.mathMode)
+        ? reasoningDisclosureLines(block, theme, width, thinkingOpen, options.mathMode, options.transcriptView !== 'compact' || block.streaming)
         : blockLines(block, theme, width, {
           mathMode: options.mathMode ?? 'auto',
           mermaidMode: options.mermaidMode ?? 'auto',
@@ -1130,6 +1135,20 @@ function processGroupHeader(group: ProcessGroup, theme: Theme, width: number, el
   return [padToWidth(truncateToWidth(summary + suffix, Math.max(1, width - 2)), width)]
 }
 
+/** Per-turn performance detail under the final run of a completed turn. */
+function turnUsageLine(usage: TurnUsageTotals, theme: Theme, width: number): string {
+  const prompt = usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
+  const cacheHit = prompt > 0 && usage.cacheReadTokens > 0
+    ? Math.round(usage.cacheReadTokens / prompt * 100) : undefined
+  const parts = [
+    `${formatTokens(prompt)} in`,
+    ...(cacheHit === undefined ? [] : [`${cacheHit}% cache`]),
+    `${formatTokens(usage.outputTokens)} out`,
+  ]
+  const text = `${theme.text('Usage')} · ${parts.join(' · ')}`
+  return padToWidth(truncateToWidth(`  ${theme.fg('dim', text)}`, Math.max(1, width - 2)), width)
+}
+
 /**
  * Render a block for the transcript or plain printer. Full output is available
  * to direct callers; turn inspection uses previews. omitReasoning excludes
@@ -1141,7 +1160,7 @@ export function blockLines(
   width: number,
   { toolsExpanded = false, omitReasoning = false, toolDetailsKey = 'Alt+O', mathMode = 'auto', mermaidMode = 'auto',
     resolveLink, linkScope, spinnerFrame = 0,
-    hideThinking = false, thinkingOpen = false, processDisclosure = false, rawTool = false, expandedOutput = false, outputExpandKey = 'Ctrl+O' }: {
+    hideThinking = false, thinkingOpen = false, processDisclosure = false, rawTool = false, expandedOutput = false, outputExpandKey = 'Ctrl+O', settledReasoningPreview = true }: {
     expandedOutput?: boolean
     /** Key that opens a folded command result; it is not the per-call detail key. */
     outputExpandKey?: string
@@ -1157,6 +1176,8 @@ export function blockLines(
     thinkingOpen?: boolean
     processDisclosure?: boolean
     rawTool?: boolean
+    /** Whether a settled folded thought shows its first-line preview. */
+    settledReasoningPreview?: boolean
   } = {},
 ): string[] {
   if (block.kind === 'user') return userBubble(block.text, theme, width)
@@ -1164,8 +1185,9 @@ export function blockLines(
     const lines: string[] = []
     if (block.reasoning !== '' && !omitReasoning) {
       const collapsed = hideThinking && !thinkingOpen
-      appendAll(lines, processDisclosure ? reasoningDisclosureLines(block, theme, width, !collapsed, mathMode) : collapsed
-        ? [reasoningSummaryRow(block, theme, width)]
+      const preview = settledReasoningPreview || block.streaming
+      appendAll(lines, processDisclosure ? reasoningDisclosureLines(block, theme, width, !collapsed, mathMode, preview) : collapsed
+        ? [reasoningSummaryRow(block, theme, width, preview)]
         : openReasoningLines(block, theme, width, mathMode))
       if (block.text !== '') lines.push('')
     }
@@ -1506,6 +1528,11 @@ interface TranscriptBodyCache {
   expandedReasoning: string
   hideThinking: boolean
   showFileChanges: boolean
+  foldedReplies: boolean
+  transcriptView: TranscriptViewMode
+  collapseTiming: CollapseTiming
+  performanceUsage: PerformanceUsageMode
+  turnUsage: TranscriptState['turnUsage']
   openedGroups: string
   /** Normalized query controlling which disclosures are open. */
   searchKey: string
@@ -1593,6 +1620,7 @@ interface BlockLinesCache {
   omitReasoning: boolean
   hideThinking: boolean
   thinkingOpen: boolean
+  settledReasoningPreview: boolean
   lines: readonly string[]
 }
 
@@ -1609,6 +1637,7 @@ function cachedBlockLines(
   omitReasoning = false,
 ): readonly string[] {
   const rawTool = block.kind === 'tool' && (options.toolsExpanded === true || options.rawTools?.has(block.callId) === true || options.transcriptSearch !== undefined && options.transcriptSearch.query.trim() !== '')
+  const settledReasoningPreview = options.transcriptView !== 'compact'
   const cached = blockLinesCache.get(block)
   if (cached !== undefined
     && cached.width === options.width
@@ -1620,6 +1649,7 @@ function cachedBlockLines(
     && cached.omitReasoning === omitReasoning
     && cached.hideThinking === (options.hideThinking !== false)
     && cached.thinkingOpen === (block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true)
+    && cached.settledReasoningPreview === settledReasoningPreview
     && cached.mathMode === options.mathMode
     && cached.mermaidMode === options.mermaidMode
     && cached.linkScope === options.linkScope
@@ -1645,6 +1675,7 @@ function cachedBlockLines(
         ...(options.linkScope === undefined ? {} : { linkScope: options.linkScope }),
         hideThinking: options.hideThinking !== false,
         thinkingOpen: block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true,
+        settledReasoningPreview,
         expandedOutput: options.expandedOutputs?.has(block) === true || (block.kind === 'notice' && expanded),
         outputExpandKey: options.turnDetailsKey ?? 'Ctrl+O',
       },
@@ -1667,6 +1698,7 @@ function cachedBlockLines(
     omitReasoning,
     hideThinking: options.hideThinking !== false,
     thinkingOpen: block.kind === 'assistant' && options.expandedReasoning?.has(reasoningKey(block)) === true,
+    settledReasoningPreview,
     lines,
   })
   return lines
@@ -1976,6 +2008,10 @@ function renderTranscriptBody(
   const expandedReasoning = [...(options.expandedReasoning ?? [])].sort().join('\0')
   const hideThinking = options.hideThinking !== false
   const showFileChanges = options.showFileChanges !== false
+  const foldedReplies = options.foldedReplies === 'final'
+  const transcriptView = options.transcriptView ?? 'standard'
+  const collapseTiming = options.collapseTiming ?? 'completion'
+  const performanceUsage = options.performanceUsage ?? 'compact'
   const openedGroups = [...(options.openedGroups ?? [])].sort().join('\0')
   // A command output the reader opened paints different rows, so the body cache
   // has to see it; without this the frame is reused and the key looks dead.
@@ -2014,6 +2050,11 @@ function renderTranscriptBody(
     && entry.expandedReasoning === expandedReasoning
     && entry.hideThinking === hideThinking
     && entry.showFileChanges === showFileChanges
+    && entry.foldedReplies === foldedReplies
+    && entry.transcriptView === transcriptView
+    && entry.collapseTiming === collapseTiming
+    && entry.performanceUsage === performanceUsage
+    && entry.turnUsage === state.turnUsage
     && entry.openedGroups === openedGroups
     && entry.expandedOutputs === expandedOutputs
     && entry.toolDetailsKey === options.toolDetailsKey
@@ -2071,7 +2112,7 @@ function renderTranscriptBody(
       && prior.state.stoppedTurns.every((turn, index) => turn === state.stoppedTurns![index])))
   if (simpleOptions && prior !== undefined && prior.checkpoint !== undefined && prior.blocks !== state.blocks
     && cacheMatches(prior) && prior.state.status === state.status && prior.state.turn === state.turn
-    && prior.state.turnSpans === state.turnSpans && sameStoppedTurns
+    && prior.state.turnSpans === state.turnSpans && sameStoppedTurns && prior.state.turnUsage === state.turnUsage
     && state.status !== 'idle' && state.turnSpans?.[state.turn]?.end === undefined) {
     const checkpoint = prior.checkpoint
     const shared = Math.min(prior.blocks.length, state.blocks.length)
@@ -2165,6 +2206,24 @@ function renderTranscriptBody(
   // why anything a reader can address — a search match, the focused block — has
   // to force its own group open.
   const groups = resumeGroups ?? turnGroups(state)
+  let latestCompletedTurn: number | undefined
+  if (transcriptView === 'detailed' || collapseTiming === 'next-input') {
+    for (let index = groups.length - 1; index >= 0; index -= 1) {
+      const group = groups[index]!
+      if (!group.live && group.turn !== undefined) {
+        latestCompletedTurn = group.turn
+        break
+      }
+    }
+  }
+  let latestTurnEnd = 0
+  if (latestCompletedTurn !== undefined) {
+    for (const group of groups) {
+      if (group.turn === latestCompletedTurn) latestTurnEnd = Math.max(latestTurnEnd, group.until)
+    }
+  }
+  const latestTurnDeferred = latestCompletedTurn !== undefined
+    && !(latestTurnEnd > 0 && state.blocks.slice(latestTurnEnd).some(block => block.kind === 'user'))
   const startBlock = resume?.checkpoint.startBlock ?? 0
   const groupOf = new Int32Array(Math.max(0, state.blocks.length - startBlock)).fill(-1)
   const openGroups = new Set<number>()
@@ -2216,6 +2275,10 @@ function renderTranscriptBody(
     // global tool switch above, so it reports the same kind of mark.
     if (hideThinking) foldMarks.push({ key: 'thinking', row: 0 })
     if (!showFileChanges) foldMarks.push({ key: 'hide-file-changes', row: 0 })
+    if (foldedReplies) foldMarks.push({ key: 'folded-replies', row: 0 })
+    if (transcriptView !== 'standard') foldMarks.push({ key: `transcript-view:${transcriptView}`, row: 0 })
+    if (collapseTiming !== 'completion') foldMarks.push({ key: `collapse-timing:${collapseTiming}`, row: 0 })
+    if (performanceUsage === 'detailed') foldMarks.push({ key: 'performance-usage', row: 0 })
   }
   let liveFrom: number | undefined = resume?.checkpoint.liveFrom
   let ptcSummaries: ReadonlyMap<string, PtcSubcallSummary>
@@ -2300,7 +2363,8 @@ function renderTranscriptBody(
        * the point at which the reader has moved on.
        */
       const stopped = group.turn !== undefined && (state.stoppedTurns ?? []).includes(group.turn)
-      const shown = opened || stopped
+      const deferred = latestTurnDeferred && group.turn !== undefined && group.turn === latestCompletedTurn
+      const shown = opened || stopped || deferred || transcriptView === 'verbose'
       const shape = group.live ? 'live' : shown ? 'open' : 'folded'
       foldMarks.push({ key: `run:${group.key}:${shape}`, row: headerRow })
       if (group.live) liveFrom ??= headerRow
@@ -2321,6 +2385,7 @@ function renderTranscriptBody(
         for (let at = group.start; at < (group.answer ?? group.until); at += 1) {
           const member = state.blocks[at]!
           const reply = member.kind === 'assistant' && member.text !== ''
+          if (reply && foldedReplies) continue
           if (!reply && !(member.kind === 'notice' && member.level === 'error')) continue
           if (reply && lines.length > 0) lines.push('')
           offsets.set(at, lines.length - bodyRow)
@@ -2382,6 +2447,14 @@ function renderTranscriptBody(
           disclosureAt(at, lines.length)
           regionsAt(at, lines.length, rows.length)
           for (const line of rows) lines.push(line)
+        }
+      }
+      if (performanceUsage === 'detailed' && !group.live && group.turn !== undefined
+        && lastOfTurn.get(group.turn) === groupIndex) {
+        const usage = state.turnUsage?.[group.turn]
+        if (usage !== undefined) {
+          if (lines.length > 0) lines.push('')
+          lines.push(turnUsageLine(usage, theme, options.width))
         }
       }
       // A member the body did not paint answers to the header, which is the row
@@ -2522,6 +2595,11 @@ function renderTranscriptBody(
     expandedReasoning,
     hideThinking,
     showFileChanges,
+    foldedReplies,
+    transcriptView,
+    collapseTiming,
+    performanceUsage,
+    turnUsage: state.turnUsage,
     openedGroups,
     expandedOutputs,
     searchKey,

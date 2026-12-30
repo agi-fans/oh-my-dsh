@@ -29,6 +29,7 @@ export const RETIRED_PROFILE_ROWS: ReadonlySet<string> = new Set([
   'environment',
   'environment-ssh-config',
   'tool-environment',
+  'hook-settings',
 ])
 
 function isRetiredId(id: unknown): id is string {

@@ -76,7 +76,7 @@ description: omdsh 全部斜杠命令参考：会话、模型与配置、回合�
 | `/diff [branch\|uncommitted\|unstaged\|staged\|路径\|turn [回合号]]` | 打开交互式 Diff 阅读器查看 `uncommitted`（默认）、`branch`、`unstaged`、`staged` 四种 Git 范围、单个文件或某回合快照（`/diff turn`）；支持切换对比范围（`C`）与显式文件操作（`S` 暂存、`U` 取消暂存、`X` 确认后恢复/删除、`Shift+S` 暂存全部、`Shift+U` 取消暂存全部）。 |
 | `/trajectory` | 查看回合、步骤和每次工具调用的耗时、状态、输入、结果与原始事件；支持按耗时排序（`s`）、仅看报错（`e`）和全记录搜索（`/`）。 |
 | `/mcp` | 实时添加、启停、探测（`probe`）、重启和移除 MCP 服务器，并查看静态 `mcp.json` 状态、可用工具与本会话最近 10 次调用。 |
-| `/plugins` | 浏览插件市场（`发现` 中按 `Alt+U` 可增删市场索引 URL）、安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Worktree / 插件市场 / 自动审查），或启动 `/agent creator`。 |
+| `/plugins` | 安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Worktree / 自动审查）、配置已安装插件，或启动 `/agent creator`。 |
 | `/pr [URL\|discover]`（别名 `/mr`） | 启用 Forge 集成后查看并操作绑定到当前会话的变更请求：跟踪 URL、自动识别当前 Git 远程与分支（`/pr discover`）、查看我的评审、复用阅读器查看 Diff、浏览检查项与评审讨论、回复或标记解决/重新打开讨论、引用反馈到输入框，以及确认后执行合并、自动合并、更新分支、重跑失败检查和状态切换（ready/draft/close/reopen）。GitHub 读取 `gh auth login` 凭据库，并忽略 `GH_TOKEN`/`GITHUB_TOKEN`。 |
 | `/tools` | 搜索当前对模型可见的所有工具并阅读完整说明。 |
 

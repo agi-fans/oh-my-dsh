@@ -188,6 +188,10 @@ it('never renders an Advanced tab and ignores advanced plugin entries in Setting
     const items = tuiSettingItems(prefs)
     expect(items.map((item) => item.id)).toEqual([
       'uiLanguage',
+      'transcriptView',
+      'collapseTiming',
+      'foldedReplies',
+      'performanceUsage',
       'showFileChanges',
       'theme',
       'colors',
@@ -638,8 +642,9 @@ it('controls file change summaries from General and localizes the setting', () =
   const items = tuiSettingItems(prefs, agent, undefined,
     [{ id: 'access', label: 'Default access', section: 'general', summary: 'Full access' }], undefined,
     [{ id: 'command:goal', group: 'General', label: 'Current goal', value: 'Open', values: [], action: 'goal' }])
-  expect(items.slice(0, 6).map(item => item.id)).toEqual([
-    'uiLanguage', 'agentLanguage', 'plugin:access', 'command:goal', 'showFileChanges', 'theme',
+  expect(items.slice(0, 9).map(item => item.id)).toEqual([
+    'uiLanguage', 'agentLanguage', 'transcriptView', 'collapseTiming', 'foldedReplies', 'performanceUsage',
+    'showFileChanges', 'plugin:access', 'command:goal',
   ])
   const state = createSettings(prefs, 'showFileChanges')
   const frame = renderSettings(state, createTheme(false, 'dark'), 100, 24).lines.join('\n')
@@ -648,8 +653,16 @@ it('controls file change summaries from General and localizes the setting', () =
   expect(applySettingsEvent(state, key('right'))).toMatchObject({ kind: 'apply', domain: 'tui', state: { prefs: { showFileChanges: false } } })
   expect(applySettingsEvent(state, key('ctrl+r'))).toEqual({ kind: 'reset', id: 'showFileChanges', label: 'File change summary' })
   expect(applySettingValue(prefs, 'showFileChanges', 'off').showFileChanges).toBe(false)
+  expect(applySettingValue(prefs, 'foldedReplies', 'Final answer only').foldedReplies).toBe('final')
+  expect(applySettingValue(prefs, 'foldedReplies', 'All replies').foldedReplies).toBe('all')
+  expect(applySettingValue(prefs, 'transcriptView', 'Detailed steps').transcriptView).toBe('detailed')
+  expect(applySettingValue(prefs, 'collapseTiming', 'Next message').collapseTiming).toBe('next-input')
+  expect(applySettingValue(prefs, 'performanceUsage', 'Detailed summary').performanceUsage).toBe('detailed')
   const chinese = { ...prefs, uiLanguage: 'zh-CN' as const }
   expect(renderSettings(createSettings(chinese, 'showFileChanges'), createTheme(false, 'truecolor', 'dark', undefined, 'zh-CN'), 100, 24).lines.join('\n')).toContain('文件变更摘要')
+  expect(renderSettings(createSettings(chinese, 'foldedReplies'), createTheme(false, 'truecolor', 'dark', undefined, 'zh-CN'), 100, 24).lines.join('\n')).toContain('收起后显示的回复')
+  expect(renderSettings(createSettings(chinese, 'transcriptView'), createTheme(false, 'truecolor', 'dark', undefined, 'zh-CN'), 100, 24).lines.join('\n')).toContain('工作步骤展示')
+  expect(renderSettings(createSettings(chinese, 'performanceUsage'), createTheme(false, 'truecolor', 'dark', undefined, 'zh-CN'), 100, 24).lines.join('\n')).toContain('性能与用量')
 })
 
 
@@ -709,7 +722,9 @@ it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item
   const config = { ...prefs, uiLanguage: language }, features = defaultFeatureStates()
   const items = tuiSettingItems(config, agent, features, plugins, undefined, actions)
   const targets = [
-    ['uiLanguage', 'Language'], ['access', 'Session controls'], ['showFileChanges', 'Transcript display'],
+    ['uiLanguage', 'Language'], ['access', 'Session controls'], ['transcriptView', 'Session preferences'],
+    ['collapseTiming', 'Session preferences'], ['foldedReplies', 'Session preferences'],
+    ['performanceUsage', 'Session preferences'], ['showFileChanges', 'Session preferences'],
     ['plugin:preset', 'Session controls'], ['preset', 'Session controls'], ['plugins', 'Plugin management'],
     ['plugin:shell', 'Tools'], ['plugin:subagents', 'Agents'], ['plugin:codex', 'Agents'], ['plugin:web', 'Integrations'],
     ['feature:workspace-changes', 'Optional features'],
@@ -732,7 +747,8 @@ it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item
     }
   }
   let state = createSettings(config, 'uiLanguage', agent, features, plugins, undefined, actions)
-  for (const id of ['agentLanguage', 'plugin:permission', 'plugin:preset', 'access', 'goal', 'preset', 'showFileChanges']) {
+  for (const id of ['agentLanguage', 'plugin:permission', 'plugin:preset', 'access', 'goal', 'preset',
+    'transcriptView', 'collapseTiming', 'foldedReplies', 'performanceUsage', 'showFileChanges']) {
     const moved = applySettingsEvent(state, key('down'))
     expect(moved.kind).toBe('update')
     if (moved.kind === 'update') state = moved.state

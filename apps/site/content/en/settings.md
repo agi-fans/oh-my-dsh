@@ -38,6 +38,10 @@ The sections below follow the exact tab order in `/settings`.
 | **Current session preset** | Preset roster | Active session | Switchable on blank sessions before the first message and on resumed sessions with no recorded preset until the next turn starts; once locked, use `/agent inspect` or `/agent creator`. See [Tools and presets](tools.md). |
 | **Current goal** | Edit / pause / resume / clear | None | Manages the active `/goal` objective. |
 | **File change summary** | `On` / `Off` | `On` | Shows per-turn `Changed` summaries in the transcript (turning off keeps `/diff turn` available). |
+| **Work steps display** | `Compact` / `Standard` / `Detailed` / `Verbose` | `Standard` | Controls work-step detail: Compact hides settled thought previews; Detailed keeps the latest completed turn open until the next message; Verbose never folds completed turns. |
+| **When work steps collapse** | `After answer` / `Next message` | `After answer` | Choose when completed turns fold their work steps. |
+| **Replies after collapse** | `All replies` / `Final answer only` | `All replies` | When work details are folded, keep every assistant reply or only the turn’s final answer; opening a turn (`Ctrl+O`) still shows every reply. |
+| **Performance & usage** | `Compact` / `Detailed` | `Compact` | Detailed shows per-turn token usage at the end of each completed turn; Compact keeps the transcript compact. |
 
 ---
 
@@ -65,7 +69,7 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 - **Shell:** Platform-specific default timeout (120s) and in-memory output cap for each stream (accepts readable units like `30s`, `2m`, `512 KiB`, `2 MiB`). Maximum timeout, retained spill-file limit, shutdown grace, and platform-specific executable fields remain in `/plugins → Configure plugins` advanced fields or `cordis.patch.yml`.
 - **Tool parallelism:** Maximum safe parallel tool calls in a single step (separate from subagent concurrency); edits save immediately.
 - **File recovery snapshots:** Off by default. Captures per-turn snapshots so you can restore files via `Alt+R` in the Session Tree. See [Sessions and recovery](sessions.md#3-recovering-turn-files-file-recovery-snapshots).
-- **Tmux location context:** On by default inside real POSIX `tmux` panes (`$TMUX_PANE`), injecting session/window/pane layout context on layout changes (zero overhead outside tmux). The minimum refresh interval remains available as an advanced plugin field or in YAML.
+- **Multiplexer location context:** On by default inside real POSIX tmux, Herdr, or Zellij panes, injecting session/pane/layout context when the layout changes (zero overhead outside those multiplexers). The minimum refresh interval remains available as an advanced plugin field or in YAML.
 - **Computer use:** Available on macOS and Windows (off by default, even though upstream defaults it on). Enables built-in desktop automation (`cua` inside `run_code` under `PTC`, `cua_run_code` under other presets) live without restarting, automatically guides through missing macOS Accessibility/Screen Recording permissions or Windows desktop issues on activation (on macOS, choose **Quit & Reopen** or toggle Computer use off and back on after granting Screen Recording), controls whether the model may send system-wide mouse and keyboard input (allowed by default once enabled; block it to keep automation window-only), and lets you clear saved per-application approvals or denials. On first application access it shows a one-time notice, and application/system-input approvals default to a 30-second Host timeout; the TUI shows a countdown and Ctrl+T (or starting an answer) pauses it. The upstream `computer-use` skill is registered while enabled.
 - **Retain worktree on archive:** Shown when Git Worktrees is enabled; defaults to `true` so archiving a session in `/resume` keeps its worktree until you turn this off.
 
@@ -77,8 +81,6 @@ Centralizes built-in tools, subagents, integrations, and optional feature toggle
 
 - **MCP servers:** Opens the live `/mcp` manager to add, toggle, probe, restart, or remove servers without restarting omdsh. See [Skills and MCP](skills-and-mcp.md).
 - **Web search and fetch:** Choose search/fetch backends (defaults to hosted `deepseek-search-api` and `deepseek-fetch-api` to avoid local proxy/DNS failures; switch fetch to **`Direct fetch`** `http` when accessing localhost or internal networks), results per search (1–50), and billing source (`auto` / `account` / `api-key`).
-- **Command hooks:** Enable synchronous command hooks (`off` / `codex` / `claude-code`, default `off`); the default config path is `.codex/hooks.json` or `.claude/settings.json` and a custom path remains an advanced plugin field or YAML setting. Toggle or restart after editing the hook file.
-- **Plugin market:** Configure market index URLs (`indexes`, also editable inline via `Alt+U` in `/plugins → Discover`); edits apply live without restarting. Fetch timeout and index cache TTL remain advanced plugin fields or YAML settings.
 
 ### Optional features
 

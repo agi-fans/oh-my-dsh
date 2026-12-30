@@ -190,7 +190,7 @@ export async function mountOmdsh(options: {
     entry.name === '@agi-fans/dsh-tui' || entry.name === '@agi-fans/dsh-tui/provider-local'
     || entry.name === '@agi-fans/dsh-tui/runner' || entry.name === '@agi-fans/dsh-tui/session-runtime'
     || entry.name === '@agi-fans/dsh-tui/human-interaction' || entry.name === '@agi-fans/dsh-tui/startup-notices'
-    || entry.name === '@agi-fans/dsh-tui/tool-presentation' || entry.name === '@agi-fans/dsh-tui/hook-settings'
+    || entry.name === '@agi-fans/dsh-tui/tool-presentation'
     || entry.name === '@deepseek-ai/dsh-host-webserver' || entry.name === '@deepseek-ai/dsh-hmr'
     || entry.name?.startsWith('@agi-fans/dsh-tui/command-'),
   ).map(entry => ({ id: entry.id, disabled: true })) : []

@@ -21,6 +21,6 @@ export function preferencePaths(id: string): string[][] | undefined {
   if (id === 'statusReset') return [['statusBar'], ['statusPreset']]
   const status: Record<string, string> = { statusEnabled: 'enabled', statusDensity: 'density', statusLabels: 'labels', statusContextStyle: 'contextStyle' }
   if (Object.hasOwn(status, id)) return [['statusBar', status[id]!]]
-  if (['uiLanguage', 'theme', 'colors', 'motion', 'mathMode', 'mermaidMode', 'hideThinking', 'showFileChanges', 'editor', 'terminalTitle', 'terminalState', 'busyEnter', 'pasteProtection', 'copyOnSelect', 'mouseInteraction', 'checkUpdates', 'startupChangelog', 'notifications', 'notificationFocus', 'notificationThreshold'].includes(id)) return [[id]]
+  if (['uiLanguage', 'theme', 'colors', 'motion', 'mathMode', 'mermaidMode', 'hideThinking', 'showFileChanges', 'foldedReplies', 'transcriptView', 'collapseTiming', 'performanceUsage', 'editor', 'terminalTitle', 'terminalState', 'busyEnter', 'pasteProtection', 'copyOnSelect', 'mouseInteraction', 'checkUpdates', 'startupChangelog', 'notifications', 'notificationFocus', 'notificationThreshold'].includes(id)) return [[id]]
   return undefined
 }

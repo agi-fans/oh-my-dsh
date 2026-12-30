@@ -7,7 +7,6 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createStoredSession } from '../test-support/session.ts'
 import type { PluginInfo, ChangeResult, PluginInstallRequestId } from '@deepseek-ai/dsh-plugin-manager'
-import type PluginMarket from '@deepseek-ai/dsh-plugin-market'
 import type { TuiService } from '../definition.ts'
 import z from '@deepseek-ai/schemastery'
 import * as plugins from './plugins.ts'
@@ -59,7 +58,7 @@ describe('native plugin management', () => {
       writable: true,
       describe: () => [
         { ns: 'bash', revision: 1, schema: z.object({ timeoutMs: z.number(), maxOutputMs: z.number() }).toJSON(), value: {}, base: {}, user: {} },
-        { ns: 'plugin-market', revision: 1, schema: z.object({ indexes: z.array(z.string()), cacheTtlMs: z.number() }).toJSON(), value: {}, base: {}, user: {} },
+        { ns: 'web', revision: 1, schema: z.object({ searchProvider: z.string(), cacheTtlMs: z.number() }).toJSON(), value: {}, base: {}, user: {} },
         { ns: 'custom', revision: 1, schema: z.object({ token: z.string() }).toJSON(), value: {}, base: {}, user: {} },
       ],
     })
@@ -70,8 +69,8 @@ describe('native plugin management', () => {
       const groups = options.map(option => option.group)
       expect(groups.filter((group, index) => group !== groups[index - 1])).toEqual(['Tools', 'Integrations', 'Additional fields', 'Plugin configuration'])
       expect(options.find(option => option.value === 'bash')).toMatchObject({ group: 'Tools', label: 'Shell' })
-      expect(options.find(option => option.value === 'plugin-market')).toMatchObject({ group: 'Integrations', label: 'Plugin market' })
-      expect(options.find(option => option.value === 'advanced:plugin-market')).toMatchObject({ group: 'Additional fields', label: 'Advanced · Plugin market' })
+      expect(options.find(option => option.value === 'web')).toMatchObject({ group: 'Integrations', label: 'Web providers' })
+      expect(options.find(option => option.value === 'advanced:web')).toMatchObject({ group: 'Additional fields', label: 'Advanced · Web providers' })
       expect(options.find(option => option.value === 'advanced:custom')).toMatchObject({ group: 'Plugin configuration', label: 'Advanced · Custom' })
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -319,256 +318,6 @@ describe('native plugin management', () => {
     expect(h.manager.installBundle).toHaveBeenCalledTimes(approval === 'approve' ? 2 : 1)
     if (approval === 'approve') expect(h.manager.installBundle).toHaveBeenNthCalledWith(2, 'demo', expect.objectContaining({ approvedBuilds: ['native-a', 'native-b'] }))
     await h.ctx.fiber.dispose()
-  })
-})
-
-describe('Discover', () => {
-  const entry = {
-    name: 'dsh-plugin-example',
-    defaultVersion: '1.2.0',
-    description: { en: 'An example plugin.' },
-    versions: [{ version: '1.2.0', install: { spec: 'dsh-plugin-example@1.2.0' }, compatibility: { compatible: true } }],
-    installation: { status: 'not-installed' },
-  }
-
-  async function discoverHarness(options: { indexes: unknown[]; entries?: Awaited<ReturnType<PluginMarket['search']>>['entries'] }) {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(Commands)
-    const prompt = vi.fn<TuiService['prompt']>(async () => null)
-    const commandOutput = vi.fn(), notice = vi.fn()
-    const search = vi.fn<PluginMarket['search']>(async () => ({
-      url: 'https://market.test/index.json', title: { en: 'Test market' }, metadata: {},
-      fetchedAt: 1, entries: options.entries ?? [entry], total: 1, nextOffset: null,
-    }))
-    ctx.provide('pluginMarket', { listIndexes: () => options.indexes, search } as never)
-    // The command plugin injects the manager, so it must exist for the row to mount.
-    const manager = { listPlugins: async () => [], listBundles: async () => [],
-      inspect: vi.fn(async () => ({ status: 'accepted', name: entry.name, version: '1.2.0' })),
-      installBundle: vi.fn(async () => ({ ...changed, target: entry.name, stage: 'install', enabled: true })), cancelInstall: vi.fn() }
-    ctx.provide('pluginManager', manager as never)
-    ctx.provide('tui', { prompt, commandOutput, notice, prefs: () => ({ uiLanguage: 'en' }) } as unknown as TuiService)
-    await ctx.plugin(plugins)
-    const session = createStoredSession(ctx, SessionId('market-test'))
-    const agent = { id: session.id, session, status: 'idle', inbox: { nextTurn: [], nextStep: [] } } as unknown as Agent
-    return { ctx, agent, prompt, commandOutput, notice, search, manager }
-  }
-
-  it('loads later pages and retries only the source that failed', async () => {
-    const first = 'https://market.test/index.json', second = 'https://other.test/index.json'
-    const h = await discoverHarness({ indexes: [{ url: first }, { url: second }] })
-    const page = (url: string, suffix: string, nextOffset: number | null) => ({
-      url, title: { en: url }, metadata: {}, fetchedAt: 1,
-      entries: [{ ...entry, name: `${entry.name}-${suffix}` }], total: 2, nextOffset,
-    })
-    h.search.mockImplementation(async (url, query) => page(url, `${url}-${query.offset}`, query.offset === 0 ? 1 : null))
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('')
-      .mockImplementationOnce(async request => {
-        Object.assign(promptBrowserState(request)!, { query: 'example', selected: request.options![0]!.value })
-        h.search.mockRejectedValueOnce(new Error('temporarily offline'))
-        return 'more:'
-      }).mockResolvedValueOnce('retry:')
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      const failed = h.prompt.mock.calls[3]![0], recovered = h.prompt.mock.calls[4]![0]
-      expect(failed.options).toHaveLength(3)
-      expect(failed.detail).toContain(`${first} · temporarily offline`)
-      expect(recovered.options).toHaveLength(4)
-      expect(recovered.detail).toBe('Showing 4 of 4 plugins')
-      expect(recovered.actions?.some(action => action.valuePrefix === 'more:')).toBe(false)
-      expect(recovered.actions?.some(action => action.valuePrefix === 'retry:')).toBe(false)
-      expect(promptBrowserState(recovered)?.query).toBe('example')
-      expect(h.search.mock.calls.slice(2)).toEqual([
-        [first, expect.objectContaining({ offset: 1, fetchedAt: 1 })],
-        [second, expect.objectContaining({ offset: 1, fetchedAt: 1 })],
-        [first, expect.objectContaining({ offset: 1, fetchedAt: 1 })],
-      ])
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('shows successful sources when another source fails on the first search', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://bad.test' }, { url: 'https://market.test/index.json' }] })
-    h.search.mockRejectedValueOnce(new Error('offline'))
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('')
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0]).toMatchObject({ options: [expect.objectContaining({ label: entry.name })],
-        detail: expect.stringContaining('https://bad.test · offline'),
-        actions: expect.arrayContaining([expect.objectContaining({ valuePrefix: 'retry:' })]) })
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('restarts pagination if the index snapshot changes between pages', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }] })
-    const page = { url: 'https://market.test/index.json', title: { en: 'Market' }, metadata: {}, total: 2 }
-    h.search.mockResolvedValueOnce({ ...page, fetchedAt: 1, entries: [entry], nextOffset: 1 })
-      .mockResolvedValueOnce({ ...page, fetchedAt: 2, entries: [{ ...entry, name: 'new-tail' }], nextOffset: null })
-      .mockResolvedValueOnce({ ...page, fetchedAt: 2, entries: [{ ...entry, name: 'new-head' }], nextOffset: 1 })
-    for (const answer of ['discover', '', 'more:', null]) h.prompt.mockResolvedValueOnce(answer)
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.search).toHaveBeenLastCalledWith(page.url, expect.objectContaining({ offset: 0, fetchedAt: 2 }))
-      expect(h.prompt.mock.calls[3]![0].options).toEqual([expect.objectContaining({ label: 'new-head' })])
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it.each(['dismiss', 'interrupt', 'supersede'] as const)('abandons a slow search on %s without publishing its late result', async action => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }] })
-    let finish!: (value: Awaited<ReturnType<PluginMarket['search']>>) => void
-    h.search.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const abort = new AbortController()
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('')
-      .mockImplementationOnce(async request => {
-        expect(request.presentation).toBe('progress')
-        if (action === 'interrupt') abort.abort()
-        if (action === 'supersede') request.onSuperseded?.('')
-        return null
-      })
-    try {
-      const run = h.ctx.commands.execute(h.agent, '/plugins', [], abort.signal)
-      if (action === 'interrupt') await expect(run).rejects.toMatchObject({ name: 'AbortError' })
-      else await run
-      const calls = h.prompt.mock.calls.length
-      if (action === 'dismiss') expect(h.prompt.mock.calls[3]![0]).toMatchObject({ options: [], detail: 'Loading cancelled. Refresh to try again.' })
-      else expect(calls).toBe(3)
-      finish({ url: 'https://market.test/index.json', title: { en: 'Market' }, metadata: {}, fetchedAt: 1, entries: [entry], total: 1, nextOffset: null })
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(h.prompt).toHaveBeenCalledTimes(calls)
-      expect(h.manager.installBundle).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('keeps source setup guidance and retry in Discover', async () => {
-    const h = await discoverHarness({ indexes: [] })
-    try {
-      h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('')
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0]).toMatchObject({ title: 'Discover plugins', detail: expect.stringContaining('No plugin index sources') })
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('lists a source that cannot be read with the reason it was refused', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json', error: 'not canonical' }] })
-    try {
-      h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('')
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0].detail).toContain('not canonical')
-      expect(h.commandOutput).not.toHaveBeenCalled()
-      expect(h.search).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('searches the configured indexes and offers the entry that was chosen', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }] })
-    try {
-      h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('example').mockResolvedValueOnce(JSON.stringify(['https://market.test/index.json', entry.name])).mockResolvedValueOnce(null)
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.search).toHaveBeenCalledWith('https://market.test/index.json', expect.objectContaining({ text: 'example', offset: 0 }))
-      const results = h.prompt.mock.calls[2]![0]
-      expect(results.options?.[0]).toMatchObject({ label: 'dsh-plugin-example', value: JSON.stringify(['https://market.test/index.json', entry.name]) })
-      expect(results.options?.[0]?.preview).toBe('An example plugin.')
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('returns from cancelled installation to the same search result', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }] })
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('example')
-      .mockImplementationOnce(async request => {
-        Object.assign(promptBrowserState(request)!, { query: 'plugin', selected: request.options![0]!.value })
-        return request.options![0]!.value!
-      }).mockResolvedValueOnce(null)
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[3]![0].title).toBe('Install bundle')
-      expect(h.prompt.mock.calls[4]![0]).toMatchObject({ title: 'Discover plugins', question: 'example' })
-      expect(promptBrowserState(h.prompt.mock.calls[4]![0])).toMatchObject({ query: 'plugin', selected: JSON.stringify(['https://market.test/index.json', entry.name]) })
-      expect(h.search).toHaveBeenCalledTimes(1)
-      expect(h.manager.installBundle).not.toHaveBeenCalled()
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('allows a new search from empty results and keeps its text on cancellation', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }], entries: [] })
-    for (const answer of ['discover', 'missing', 'search:', null, 'search:', 'example', null]) h.prompt.mockResolvedValueOnce(answer)
-    h.search.mockResolvedValueOnce({ url: 'https://market.test/index.json', title: { en: 'Test market' }, metadata: {}, fetchedAt: 1, entries: [], total: 0, nextOffset: null })
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[2]![0]).toMatchObject({ emptyText: 'No matching plugins.', actions: expect.arrayContaining([expect.objectContaining({ valuePrefix: 'search:', scope: 'list' })]) })
-      expect(h.prompt.mock.calls[3]![0].initialInput).toBe('missing')
-      expect(h.prompt.mock.calls[4]![0].question).toBe('missing')
-      expect(h.search).toHaveBeenLastCalledWith('https://market.test/index.json', expect.objectContaining({ text: 'example' }))
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('retains the previous search results after a failed refresh and retries in place', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }] })
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('example')
-      .mockImplementationOnce(async () => { h.search.mockRejectedValueOnce(new Error('Index unavailable')); return 'refresh:' })
-      .mockResolvedValueOnce('refresh:')
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[3]![0]).toMatchObject({ question: 'example', detail: expect.stringContaining('Index unavailable'), options: expect.arrayContaining([expect.objectContaining({ label: entry.name })]) })
-      expect(h.prompt.mock.calls[4]![0].detail).toBe('Showing 1 of 1 plugins')
-      expect(h.search).toHaveBeenCalledTimes(3)
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('keeps incompatible plugin feedback with the results', async () => {
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }], entries: [{ ...entry,
-      versions: [{ ...entry.versions[0], compatibility: { compatible: false, requirements: { dsh: '99.0.0' } } }] }] })
-    h.prompt.mockResolvedValueOnce('discover').mockResolvedValueOnce('example')
-      .mockResolvedValueOnce(JSON.stringify(['https://market.test/index.json', entry.name]))
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      expect(h.prompt.mock.calls[3]![0]).toMatchObject({ title: 'Discover plugins', question: 'example', detail: expect.stringContaining('requires dsh 99.0.0') })
-      expect(h.manager.inspect).not.toHaveBeenCalled()
-      expect(h.commandOutput).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
-  })
-
-  it('routes update-available entries through updateBundle and guards provided or different-version entries', async () => {
-    const updatable = {
-      ...entry,
-      name: 'dsh-plugin-updatable',
-      defaultVersion: '1.3.0',
-      versions: [{ version: '1.3.0', publishTimestamp: 1, source: { type: 'npm' as const, registry: 'https://registry.example' }, engines: {}, install: { spec: 'dsh-plugin-updatable@1.3.0', registry: 'https://registry.example' }, compatibility: { compatible: true as const }, update: false }],
-      installation: { status: 'update-available' as const, installedVersion: '1.1.0' },
-    }
-    const provided = {
-      ...entry,
-      name: '@deepseek-ai/dsh-experimental-tool-worktree',
-      installation: { status: 'provided' as const, installedVersion: '0.2.2-rc.3' },
-    }
-    const h = await discoverHarness({ indexes: [{ url: 'https://market.test/index.json' }], entries: [updatable, provided] as never })
-    const updateBundle = vi.fn(async () => ({
-      from: '1.1.0',
-      to: '1.3.0',
-      step: 'install',
-      result: { ...changed, target: updatable.name, stage: 'install', enabled: true },
-    }))
-    Object.assign(h.manager, { updateBundle })
-    h.prompt
-      .mockResolvedValueOnce('discover')
-      .mockResolvedValueOnce('')
-      .mockResolvedValueOnce(JSON.stringify(['https://market.test/index.json', provided.name]))
-      .mockResolvedValueOnce(JSON.stringify(['https://market.test/index.json', updatable.name]))
-      .mockResolvedValueOnce('accept')
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-    try {
-      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
-      const listPrompt = h.prompt.mock.calls[2]![0]
-      expect(listPrompt.options?.[0]?.description).toContain('Update available (1.1.0)')
-      expect(listPrompt.options?.[1]?.description).toContain('Included with omdsh')
-      expect(h.prompt.mock.calls[3]![0].detail).toContain('included with omdsh')
-      expect(h.prompt.mock.calls[4]![0]).toMatchObject({ title: 'Update bundle', question: 'dsh-plugin-updatable (1.1.0 → 1.3.0)' })
-      expect(updateBundle).toHaveBeenCalledWith('dsh-plugin-updatable', '1.3.0', expect.objectContaining({ registry: 'https://registry.example' }))
-      expect(h.manager.installBundle).not.toHaveBeenCalled()
-    } finally { await h.ctx.fiber.dispose() }
   })
 })
 

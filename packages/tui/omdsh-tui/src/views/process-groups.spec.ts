@@ -89,6 +89,53 @@ describe('processGroups', () => {
     expect(text).toContain('The cohort is current.')
   })
 
+  it('can keep only the final answer visible once the process folds', () => {
+    const state = fold(oneTurn())
+    const finalOnly = body(state, { foldedReplies: 'final' })
+    expect(finalOnly).not.toContain('Reading them.')
+    expect(finalOnly).toContain('The cohort is current.')
+    const key = processGroups(state.blocks)[0]!.key
+    const opened = body(state, { foldedReplies: 'final', openedGroups: new Set([key]) })
+    expect(opened).toContain('Reading them.')
+    expect(opened).toContain('The cohort is current.')
+  })
+
+  it('hides settled thought previews in the compact work-steps mode', () => {
+    const state = fold(oneTurn())
+    const key = processGroups(state.blocks)[0]!.key
+    const openedGroups = new Set([key])
+    expect(body(state, { openedGroups })).toContain('The cohort is fine.')
+    expect(body(state, { transcriptView: 'compact', openedGroups })).not.toContain('The cohort is fine.')
+  })
+
+  it('defers the latest completed turn until the next message and expands every turn in verbose mode', () => {
+    const state = fold(oneTurn())
+    expect(body(state)).toContain('Worked')
+    expect(body(state, { collapseTiming: 'next-input' })).not.toContain('Worked')
+    expect(body(state, { transcriptView: 'detailed' })).not.toContain('Worked')
+    expect(body(state, { transcriptView: 'verbose' })).not.toContain('Worked')
+    const nextTurn = fold([...oneTurn(), ev('user/message', { source: { kind: 'user' }, content: [{ type: 'text', text: 'again' }] }, 10)])
+    expect(body(nextTurn, { collapseTiming: 'next-input' })).toContain('Worked')
+    expect(body(nextTurn, { transcriptView: 'detailed' })).toContain('Worked')
+    expect(body(nextTurn, { transcriptView: 'verbose' })).not.toContain('Worked')
+  })
+
+  it('shows per-turn token usage only in detailed performance mode', () => {
+    const events = oneTurn()
+    const last = events.at(-1)!
+    const data = last.data as Record<string, unknown>
+    const withUsage = [...events.slice(0, -1), {
+      ...last,
+      data: { ...data, usage: { inputTokens: 1200, outputTokens: 300, cacheReadTokens: 800 } },
+    } as SessionEvent]
+    const state = fold(withUsage)
+    expect(body(state, { performanceUsage: 'compact' })).not.toContain('40% cache')
+    const detailed = body(state, { performanceUsage: 'detailed' })
+    expect(detailed).toContain('Usage')
+    expect(detailed).toContain('40% cache')
+    expect(detailed).toContain('out')
+  })
+
   it('splits two turns that no prompt separates', () => {
     // A goal continuing itself starts a turn with no prompt; the turn number on
     // each block is what still tells the two runs apart.
