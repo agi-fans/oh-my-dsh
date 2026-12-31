@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.38.0] - 2026-12-31
+
 ### Added
 
 - Added bundle component inspection and per-component management in `/plugins`: `Bundles` lists each bundle's contributed components with localized metadata, ids, status, diagnostics, confirmation-guarded Enable/Disable switches, and direct `Settings` access; `Plugin entries` also opens matching raw plugin settings.
@@ -1408,7 +1410,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...v0.36.0
 [0.35.2]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.1...v0.35.2
