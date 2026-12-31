@@ -166,11 +166,54 @@ describe('a question that is only text', () => {
     expect(frame.cursor.row).toBe(1)
   })
 
-  it('keeps the card when the question carries supporting copy', () => {
-    // A question with a paragraph under it needs rows the bottom rule cannot give.
-    const frame = textPrompt({ detail: 'Uses a committed snapshot and no tools.' })
-    expect(frame.lines.map(line => stripAnsi(line)).join('\n')).toContain('Uses a committed snapshot')
-    expect(frame.lines.length).toBeGreaterThan(4)
+  it('embeds the input field inside one single card when supporting copy is present', () => {
+    const frame = renderPromptSelector({
+      request: {
+        title: 'Parallel tool calls',
+        question: 'Enter a value',
+        detail: 'Current: 10 · Leave empty to reset to default.',
+        allowCustom: true,
+        submitLabel: 'save',
+      },
+      selected: 0,
+      checked: new Set(),
+    }, createTheme(false), 72, '10', 2)
+    const lines = frame.lines.map(line => stripAnsi(line))
+    const text = lines.join('\n')
+    // Single rounded card: top and bottom borders only, no detached "custom answer" editor.
+    expect(lines.filter(line => /^[╭╰]/u.test(line)).length).toBe(2)
+    expect(text).not.toContain('custom answer')
+    expect(text).toContain('Current: 10')
+    expect(text).toContain('❯ 10')
+    expect(text).toContain('enter save')
+    expect(frame.cursorVisible).toBe(true)
+    const inputRow = lines.findIndex(line => line.includes('❯ 10'))
+    expect(frame.cursor.row).toBe(inputRow)
+    expect(frame.cursor.column).toBe(8)
+    expect(lines.every(line => visibleWidth(line) <= 72)).toBe(true)
+  })
+
+  it('masks secret inputs inside the single embedded card when detail is present', () => {
+    const frame = renderPromptSelector({
+      request: {
+        title: 'API key',
+        question: 'API key',
+        detail: 'Leave empty to keep the saved credential.',
+        allowCustom: true,
+        secret: true,
+        submitLabel: 'save',
+      },
+      selected: 0,
+      checked: new Set(),
+    }, createTheme(false), 72, 'sk-secret', 9)
+    const lines = frame.lines.map(line => stripAnsi(line))
+    const text = lines.join('\n')
+    expect(lines.filter(line => /^[╭╰]/u.test(line)).length).toBe(2)
+    expect(text).toContain('API key · hidden')
+    expect(text).toContain('•••••••••')
+    expect(text).not.toContain('sk-secret')
+    expect(text).not.toContain('custom answer')
+    expect(frame.cursorVisible).toBe(true)
   })
 })
 

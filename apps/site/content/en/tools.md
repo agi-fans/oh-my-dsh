@@ -48,7 +48,7 @@ File and search tools obey the current `/permission` mode and sandbox policy; ov
 
 | Tool | Purpose and notes |
 |---|---|
-| `bash` (POSIX) / `pwsh` (Windows) | One-shot platform shell. Every call starts a fresh shell, so cwd, variables, and functions do not persist; use `workdir` instead of `cd`. The shipped default timeout is 120 seconds, configured under `/settings` → **`Plugins` → `Tools` → `Shell`**. Long commands can run with `run_in_background: true`, and in omdsh a foreground timeout promotes the command to a background job. A sandbox denial can be retried once with a wider `sandbox_permissions` and `justification`, subject to approval. |
+| `bash` (POSIX) / `pwsh` (Windows) | One-shot platform shell. Every call starts a fresh shell, so cwd, variables, and functions do not persist; use `workdir` instead of `cd`. The shipped default timeout is 120 seconds, configured under `/settings` → **`Features` → `Tools` → `Shell`**. Long commands can run with `run_in_background: true`, and in omdsh a foreground timeout promotes the command to a background job. A sandbox denial can be retried once with a wider `sandbox_permissions` and `justification`, subject to approval. |
 | `terminal_open` | Create a persistent, owner-isolated terminal session from a registered backend type, for REPL or interactive state that must survive across calls. |
 | `terminal_send` | Send text to a persistent terminal, optionally submitting Enter, and wait for a prompt, stdin wait, silence, timeout, or exit; `run_in_background: true` returns a job id. |
 | `terminal_read` | Read a bounded page of retained terminal output without sending input. |
@@ -67,7 +67,7 @@ Use one-shot shell or `read` for bounded work and persistent terminals only when
 |---|---|
 | `skill` | Load the full instructions for an exact skill name from the session skill catalog. User-invocable Skills are also available as `/<skill-name>`. |
 | `web_search` | Search the web and return an optional summary answer plus source URLs. Defaults to the hosted DeepSeek search API (`deepseek-search-api`). |
-| `web_fetch` | Fetch an HTTP(S) URL and return decoded text. Defaults to the hosted DeepSeek fetch API (`deepseek-fetch-api`); switch the fetch provider to **`Direct fetch`** (`http`) under `/settings` → **`Plugins` → `Integrations` → `Web search and fetch`** to reach `localhost` or internal URLs. |
+| `web_fetch` | Fetch an HTTP(S) URL and return decoded text. Defaults to the hosted DeepSeek fetch API (`deepseek-fetch-api`); switch the fetch provider to **`Direct fetch`** (`http`) under `/settings` → **`Features` → `Integrations` → `Web search and fetch`** to reach `localhost` or internal URLs. |
 | `lsp` | Query a configured language server for `goToDefinition`, `findReferences`, `goToImplementation`, or `hover`; `line` and `character` are one-based UTF-16 positions. Mounted only when `lsp.json` configures at least one enabled server: user `$OMDSH_HOME/lsp.json` and project `<repo>/.dsh/lsp.json` are merged with project entries overriding same-named user entries. Nothing is mounted when no server is configured. See [Language servers](language-servers.md). |
 
 ### Planning, goals, schedules, questions, and deliverables
@@ -96,7 +96,7 @@ Use one-shot shell or `read` for bounded work and persistent terminals only when
 | `session_event_trace` | Read direct replacements and cited-source relationships for one event. |
 | `session_event_read` | Read one complete event as JSON with optional neighboring summaries. |
 
-All five tools are read-only and scope cross-session access to an exact working-directory match. Disable **Session history tools** under `/settings` → **`Plugins` → `Optional features`** to remove all five schemas from every request.
+All five tools are read-only and scope cross-session access to an exact working-directory match. Disable **Session history tools** under `/settings` → **`Features` → `Agents`** to remove all five schemas from every request.
 
 ### Delegation and Agent Teams
 
@@ -131,14 +131,13 @@ MCP tools appear dynamically as `mcp__<serverName>__<toolName>` for each connect
 
 ## Turning optional tools and features on or off
 
-Most built-in controls need no file editing and live under `/settings` → **`Plugins`**:
+Most built-in controls need no file editing and live under `/settings` → **`Features`**:
 
-- **Tools:** configure **Shell** (default timeout, output limit), **Tool parallelism**, **File recovery snapshots**, **Keep worktrees when archiving** (shown while Git Worktrees is enabled), **Multiplexer location context**, and—on macOS and Windows only—**Computer use** (off by default; live-mounts `cua` in PTC's `run_code` and `cua_run_code` elsewhere without restarting; guides OS and application permissions; shows a first-use notice and a 30-second approval countdown that `Ctrl+T` or typing can pause; registers the `computer-use` skill). Multiplexer location context is also built into the product bundle rather than a separate `Bundles` entry; its `refreshIntervalMs` (default `0`, inject on every change) is an advanced field or YAML override.
-- **Agents:** configure **Subagents** depth and concurrency limits and optional model selection.
-- **Integrations:** manage **MCP servers** and **Web search and fetch** providers.
-- **Optional features:** toggle **Record file changes**, **Session history tools**, **Repeat-tool reminder**, **Forge PR/MR integration (experimental)** (off by default; `/pr` and `/mr`; requires `gh` or `glab`), and **Timeline task tree (experimental)** (off by default; `Alt+T` or bare `/timeline`; timed reports stay off until enabled). Toggles write a managed block in the Profile patch and apply live when supported.
+- **Tools:** configure **Shell** (default timeout, output limit), **Parallel tool calls**, **Computer use** (macOS and Windows only; off by default; live-mounts `cua` in PTC's `run_code` and `cua_run_code` elsewhere without restarting; guides OS and application permissions; registers the `computer-use` skill), **File recovery snapshots**, **Record file changes**, **Keep worktrees on archive** (shown while Git Worktrees is enabled), and **Terminal pane context** (built into the product bundle; its `refreshIntervalMs` stays in `/plugins` or YAML).
+- **Agents:** configure **Subagents** limits and model selection, **Agent team**, **Timeline task tree** (unified toggle plus timed reports, interval, language, and Todo coexistence; off by default), **Session history tools**, and **Repeated tool reminder**.
+- **Integrations:** configure **Web search and fetch** providers and billing, **MCP servers**, and **Forge PR/MR** (unified toggle plus GitHub/GitLab hosts; off by default; requires `gh` or `glab`).
 
-For installed plugins and less common fields, open `/plugins` → **`Configure plugins`**. It presents grouped **Tools**, **Agents**, **Integrations**, **Other settings**, **Additional fields**, and **Plugin configuration** entries, with advanced labels for unclaimed fields: curated product forms plus generated forms for any active plugin whose `Config` declares live `.volatile()` fields, with inherited/override status and revision-checked writes. Built-in fields not claimed by a curated form appear as advanced entries; third-party plugin schemas appear as advanced plugin configuration entries keyed by their profile row id.
+Feature switches backed by Loader `disabled` rows write a managed block in the Profile patch and apply live when supported. For installed plugins, per-component toggles, and all raw plugin `Config` fields (including custom-page `autoGenerate: false` plugins and low-level fields omitted from `/settings`), open `/plugins` → **`Configure plugins`**, **`Bundles` → `Components` / `Settings`**, or **`Plugin entries`** (also reachable from the bottom **Manage plugins** row in `/settings` → **Features**).
 
 Only fine-grained overrides that no form exposes require editing the Profile patch `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` (a home patch at `$OMDSH_HOME/cordis.patch.yml` has higher priority). Patch entries target a row id and replace that row's `config` object, so provide the complete configuration you want. For example, keep fetch while disabling search, or enable model-initiated subagent interruption:
 

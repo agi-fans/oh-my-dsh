@@ -44,7 +44,7 @@ export function webSettingsEntry(ctx: Context, sections?: readonly SettingsDescr
     : search === '' && fetch === '' ? text(ctx, 'Automatic')
       : [...new Set([search, fetch].map(providerName))].join(' · ')
   return [{ id: ID, label: 'Web search and fetch', section: 'integrations' as const, fields: [], rawValue: true, behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only', summary,
-    description: 'Choose search and fetch providers, edit their settings, then Apply to save.' }]
+    description: 'Choose search and fetch providers and billing.' }]
 }
 
 interface Draft {
@@ -150,7 +150,7 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
       return rows
     }
     while (!signal.aborted) {
-      const answer = await ctx.tui.prompt({ ...list, title: kind === 'search' ? 'Search provider' : 'Fetch provider', question: 'Choose a provider', filterable: true,
+      const answer = await ctx.tui.prompt({ ...list, title: kind === 'search' ? 'Search provider' : 'Fetch provider', question: 'Choose a provider', filterable: catalog[kind].length > 6,
         initialValue: selected(kind) ? 'provider:' + selected(kind) : '@automatic', options: options(), refreshOptions: options, signal })
       if (answer === null) return
       if (answer === '@refresh') { dirty = true; continue }
@@ -168,7 +168,8 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
     let input = String(effective(ns, field) ?? ''), error = ''
     while (!signal.aborted) {
       const raw = await ctx.tui.prompt(askPrompt({ localize: ['title', 'question', 'actions'], title: 'Web search and fetch', question: label,
-        detail: text(ctx, error || 'Leave empty to restore inheritance.'), initialInput: input, signal }))
+        submitLabel: text(ctx, 'save'),
+        detail: text(ctx, error || 'Leave empty to reset to default.'), initialInput: input, signal }))
       if (raw === null) return
       input = raw
       try {
@@ -198,7 +199,7 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
         { label: text(ctx, 'Automatic'), value: 'auto', preview: text(ctx, 'Follow the conversation’s model provider, falling back to the other DeepSeek credential when available.') },
         { label: text(ctx, 'DeepSeek account'), value: 'account', preview: text(ctx, 'Bill only the signed-in DeepSeek account; never fall back to an API key.') },
         { label: text(ctx, 'API key'), value: 'api-key', preview: text(ctx, 'Bill only the DeepSeek API key; never fall back to the signed-in account.') },
-        ...(hasOverride ? [{ label: text(ctx, 'Restore inheritance'), value: '@inherit', preview: text(ctx, 'Restoring inheritance changes the draft. Apply saves it.') }] : []),
+        ...(hasOverride ? [{ label: text(ctx, 'Reset to default'), value: '@inherit', preview: text(ctx, 'Staged in draft until you Apply.') }] : []),
       ], dismissLabel: text(ctx, 'Back'), signal })
     if (answer === null) return
     if (answer === '@inherit') {
@@ -288,7 +289,7 @@ export async function openWebSettings(ctx: Context, signal: AbortSignal): Promis
           await editField('web-search-deepseek', answer, answer === 'baseURL' ? 'Base URL' : 'Maximum searches per request'); diagnostic = ''; continue
         }
         if (answer === 'key' && legacy) {
-          const raw = await ctx.tui.prompt(askPrompt({ localize: true, title: 'Web search and fetch', question: 'API key', detail: 'Leave empty to keep the saved credential. Stored keys are never displayed.', initialInput: key, secret: true, signal }))
+          const raw = await ctx.tui.prompt(askPrompt({ localize: true, title: 'Web search and fetch', question: 'API key', submitLabel: 'save', detail: 'Leave empty to keep the saved credential. Stored keys are never displayed.', initialInput: key, secret: true, signal }))
           if (raw !== null) {
             const value = raw.trim()
             if (value && (!/^[\x21-\x7e]+$/u.test(value) || /^\w+=/u.test(value) || /^(".*"|'.*')$/u.test(value))) throw new Error('Paste only the API key, without quotes or an environment assignment.')

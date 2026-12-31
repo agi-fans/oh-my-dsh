@@ -3,7 +3,7 @@ import z from '@deepseek-ai/schemastery'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import { describe, expect, it, vi } from 'vitest'
 import type { TuiPrompt } from '../definition.ts'
-import { editSettingsEntry, pluginSettingsEntries, resetSettingsControl } from './plugin-settings.ts'
+import { editSettingsEntry, pluginSettingsEntries, rawPluginSettingsEntries, resetSettingsControl } from './plugin-settings.ts'
 
 type Answer = string | null | ((request: TuiPrompt) => string | null)
 function harness(answers: Answer[], ns = 'bash', language = 'en', autoDiscard = true) {
@@ -25,12 +25,14 @@ function harness(answers: Answer[], ns = 'bash', language = 'en', autoDiscard = 
 }
 
 describe('staged Shell and tool parallelism settings', () => {
-  it.each(['bash', 'pwsh'])('opens %s without writes and keeps Advanced separate', async ns => {
+  it.each(['bash', 'pwsh'])('opens %s without writes and keeps raw fields only in /plugins', async ns => {
     const h = harness(['@cancel'], ns)
     try {
       const entry = pluginSettingsEntries(h.ctx).find(entry => entry.id === ns)!
-      expect(entry.description).toContain('Apply')
-      expect(pluginSettingsEntries(h.ctx).find(entry => entry.id === `advanced:${ns}`)?.fields).toEqual(['maxTimeoutMs', 'maxSpillBytes', 'graceMs', 'executable'])
+      expect(entry.behavior).toContain('Apply')
+      expect(entry.description).toBe('Default command timeout and output limit.')
+      expect(pluginSettingsEntries(h.ctx).some(item => item.section === 'advanced')).toBe(false)
+      expect(rawPluginSettingsEntries(h.ctx).find(item => item.id === `raw:${ns}`)?.fields).toEqual(['timeoutMs', 'maxTimeoutMs', 'maxOutputBytes', 'maxSpillBytes', 'graceMs', 'executable'])
       await h.run()
       expect(h.prompt.mock.calls[0]![0].options?.find(row => row.value === '@apply')?.disabled).toBe(true)
       expect(h.mutate).not.toHaveBeenCalled()
@@ -64,7 +66,7 @@ describe('staged Shell and tool parallelism settings', () => {
     try {
       const entry = pluginSettingsEntries(h.ctx).find(entry => entry.id === 'bash')!
       await resetSettingsControl(h.ctx, 'bash', entry, h.signal)
-      expect(h.prompt.mock.calls[0]![0].question).toBe('Choose a setting to restore')
+      expect(h.prompt.mock.calls[0]![0].question).toBe('Reset which setting?')
       expect(h.mutate.mock.calls).toEqual([['bash', [{ op: 'unset', path: ['timeoutMs'] }, { op: 'unset', path: ['maxOutputBytes'] }], 7]])
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -209,19 +211,19 @@ describe('staged Shell and tool parallelism settings', () => {
     finally { await h.ctx.fiber.dispose() }
   })
 
-  it('validates hidden Shell fields when edited through plugin advanced configuration', async () => {
-    const h = harness(['2', 'set', '2147483648', null, null], 'bash')
+  it('validates hidden Shell fields when edited through raw plugin configuration', async () => {
+    const h = harness(['4', 'set', '2147483648', null, null], 'bash')
     try {
-      await editSettingsEntry(h.ctx, 'advanced:bash', new AbortController().signal)
+      await editSettingsEntry(h.ctx, 'raw:bash', new AbortController().signal)
       expect(h.mutate).not.toHaveBeenCalled()
       expect(h.prompt.mock.calls.some(([request]) => (request.detail ?? '').includes('must not exceed 2147483647'))).toBe(true)
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('rejects non-positive hidden Shell fields through plugin advanced configuration', async () => {
-    const h = harness(['0', 'set', '0', null, null], 'bash')
+  it('rejects non-positive hidden Shell fields through raw plugin configuration', async () => {
+    const h = harness(['1', 'set', '0', null, null], 'bash')
     try {
-      await editSettingsEntry(h.ctx, 'advanced:bash', new AbortController().signal)
+      await editSettingsEntry(h.ctx, 'raw:bash', new AbortController().signal)
       expect(h.mutate).not.toHaveBeenCalled()
       expect(h.prompt.mock.calls.some(([request]) => (request.detail ?? '').includes('positive finite'))).toBe(true)
     } finally { await h.ctx.fiber.dispose() }

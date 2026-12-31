@@ -780,7 +780,7 @@ describe('upstream capability adaptation rows', () => {
     const rows = productRows()
     const row = (id: string) => rows.find(entry => entry.id === id)
     expect(row('auxiliary-model')?.name).toBe('@deepseek-ai/dsh-auxiliary-model')
-    for (const slot of ['auxiliary-model-session-title', 'auxiliary-model-timeline-report', 'auxiliary-model-translation', 'auxiliary-model-auto-review']) {
+    for (const slot of ['auxiliary-model-session-title', 'auxiliary-model-timeline-report', 'auxiliary-model-auto-review']) {
       expect(row(slot)?.name, slot).toBe('@deepseek-ai/dsh-auxiliary-model/slot')
     }
     expect(row('session-environment')?.name).toBe('@deepseek-ai/dsh-session-environment')

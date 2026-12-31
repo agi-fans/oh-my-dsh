@@ -58,17 +58,17 @@ DSH 官方客户端是 Web GUI，一个表面可以同时容纳侧栏、右栏�
 | `ui-settings-general` | `/settings → General` |
 | `ui-settings-models` `dsh-auxiliary-model` | `/login`、`/settings → Models`（含 `off` 推理 wire 值编辑与过期 `modelOverrides` 清理）及 `Models → Auxiliary models` 共用/分任务辅助模型配置 |
 | `ui-settings-account` | `/login` 与 `/settings → Models → DeepSeek account`（含账户通知阅读、动作与忽略上报） |
-| `ui-settings-mcp` `dsh-mcp-manager` | `/mcp` 与 `/settings → Plugins → Integrations → MCP servers`（实时增删、启停、`probe` 探测、`restart` 重连，与静态 `mcp.json` 并存） |
-| `dsh-agent-team` `dsh-tool-agent-team` | `/team [on\|off\|status]` 与 `team_task_*` 工具卡（按会话开启的 CAS 共享任务面板） |
-| 终端多路复用位置上下文 | `/settings → Plugins → Tools → Multiplexer location context`（内置，支持 tmux / Herdr / Zellij，默认开启，仅在真实 POSIX 对应窗格下自动挂载并注入布局上下文，其他环境零开销） |
-| `ui-settings-shell` | `/settings → Plugins` |
-| `ui-settings-web-search` | `/settings → Plugins`（含 Search/Fetch `billing` 模式切换） |
-| `ui-settings-agent-loop` | `/settings → Plugins → Tool parallelism` |
-| `ui-settings-subagent` | `/settings → Plugins` |
-| `ui-plugin-manager` | `/plugins` 与 `/settings → Plugins`（含 bundle `Details`、`Update` 版本选择／Git 更新与回滚展示，以及以 Harness 设置 schema 表单提供的插件配置入口） |
+| `ui-settings-mcp` `dsh-mcp-manager` | `/mcp` 与 `/settings → Features → Integrations → MCP servers`（实时增删、启停、`probe` 探测、`restart` 重连，与静态 `mcp.json` 并存） |
+| `dsh-agent-team` `dsh-tool-agent-team` | `/team [on\|off\|status]`、`/settings → Features → Agents → Agent team` 与 `team_task_*` 工具卡（CAS 共享任务面板） |
+| 终端窗格上下文 | `/settings → Features → Tools → Terminal pane context`（内置，支持 tmux / Herdr / Zellij，默认开启，仅在真实 POSIX 对应窗格下自动挂载并注入布局上下文，其他环境零开销） |
+| `ui-settings-shell` | `/settings → Features → Tools → Shell` |
+| `ui-settings-web-search` | `/settings → Features → Integrations → Web search and fetch`（含 Search/Fetch `billing` 模式切换） |
+| `ui-settings-agent-loop` | `/settings → Features → Tools → Parallel tool calls` |
+| `ui-settings-subagent` | `/settings → Features → Agents → Subagents` |
+| `ui-plugin-manager` | `/plugins`（含 bundle `Details`、`Components` 逐组件启停、`Settings`、`Update` 版本选择／Git 更新与回滚展示，以及 `Configure plugins` 全量原始 schema 表单）；`/settings → Features` 底部留有 `Manage plugins` 跳转入口 |
 | `ui-connector-account` `dsh-cli-account` `dsh-mcp-account` | `/plugins → Connectors`（官方连接器按需安装、账号状态与操作；TUI 原生 `connectorAccounts` 注册表，不依赖 Web/Typert） |
-| `dsh-experimental-forge` `dsh-experimental-forge-session` `ui-forge` | `/pr`（别名 `/mr`）：绑定 PR/MR 列表、复用 `/diff` 渲染器查看 Diff、Checks/Threads 只读浏览并引用到 composer；可选功能默认关闭 |
-| `dsh-timeline` | 可选 Timeline：composer 上方单行进度条、`Alt+T`/无参 `/timeline` 任务树与历史报告只读面板、检查点导入导出；默认关闭且 `reportsEnabled: false` |
+| `dsh-experimental-forge` `dsh-experimental-forge-session` `ui-forge` | `/settings → Features → Integrations → Forge PR/MR`（统一启停与 GitHub/GitLab 主机配置）及 `/pr`：绑定 PR/MR 列表、复用 `/diff` 渲染器查看 Diff、Checks/Threads 只读浏览并引用到 composer；默认关闭 |
+| `dsh-timeline` | `/settings → Features → Agents → Timeline task tree`（统一启停与定时报告、间隔、语言、Todo 并存配置）、composer 上方单行进度条、`Alt+T`/无参 `/timeline` 任务树与历史报告只读面板、检查点导入导出；默认关闭且 `reportsEnabled: false` |
 
 ## 四、缺口
 

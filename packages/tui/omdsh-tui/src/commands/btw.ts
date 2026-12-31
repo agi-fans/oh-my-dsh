@@ -69,7 +69,6 @@ export function apply(ctx: Context): void {
     sideQuestion(ctx, { ...invocation, signal: AbortSignal.any([invocation.signal, closing.signal]) }, commandName)
   registerCommands(ctx, [
     { name: 'btw', description: 'Ask a separate question from a fixed conversation snapshot', input: { hint: '[question]' }, handler: handler('btw') },
-    { name: 'side', description: 'Alias for /btw — ask a separate question from a fixed conversation snapshot', input: { hint: '[question]' }, handler: handler('side') },
   ], 'side-question command')
   ctx.effect(() => () => { closing.abort() })
 }

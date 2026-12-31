@@ -78,17 +78,9 @@
       "types": "./lib/commands/model.d.ts",
       "default": "./lib/commands/model.js"
     },
-    "./command-permission": {
-      "types": "./lib/commands/permission.d.ts",
-      "default": "./lib/commands/permission.js"
-    },
     "./command-jobs": {
       "types": "./lib/commands/jobs.d.ts",
       "default": "./lib/commands/jobs.js"
-    },
-    "./model-readiness": {
-      "types": "./lib/session/model-readiness.d.ts",
-      "default": "./lib/session/model-readiness.js"
     },
     "./command-auth": {
       "types": "./lib/commands/auth.d.ts",
@@ -126,10 +118,6 @@
     "./subagent-model-selection": {
       "types": "./lib/runtime/subagent-model-selection.d.ts",
       "default": "./lib/runtime/subagent-model-selection.js"
-    },
-    "./command-terminal": {
-      "types": "./lib/commands/terminal.d.ts",
-      "default": "./lib/commands/terminal.js"
     },
     "./command-files": {
       "types": "./lib/commands/files.d.ts",

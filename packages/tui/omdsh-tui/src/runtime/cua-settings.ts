@@ -58,10 +58,10 @@ export function cuaSettingsEntry(ctx: Context, sections?: readonly SettingsDescr
   const access = ctx.get('cuaAccess')
   const input = readSystemInputPolicy(section, access)
   const summary = !enabled
-    ? 'Disabled'
+    ? 'Off'
     : input.blocked
-      ? 'Enabled'
-      : 'Enabled · system input allowed'
+      ? 'On'
+      : 'On · system input allowed'
   return [{
     id: CUA_SETTINGS_ID,
     label: 'Computer use',
@@ -71,7 +71,7 @@ export function cuaSettingsEntry(ctx: Context, sections?: readonly SettingsDescr
     summary,
     summaryTone: !enabled ? 'muted' : input.blocked ? 'success' : 'warning',
     keywords: ['computer use', 'cua', 'desktop', 'accessibility', 'screen recording', 'system input'],
-    description: 'Observe and operate local desktop applications on macOS and Windows. Manage enablement, system mouse/keyboard access, OS permissions, and saved app grants.',
+    description: 'Let the agent see and operate local desktop apps on macOS and Windows.',
   }]
 }
 

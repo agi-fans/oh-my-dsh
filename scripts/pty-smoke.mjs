@@ -181,7 +181,7 @@ if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Search: Shell')
 }
 mark = out.length
 term.write('\r')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Default timeout') && cleanOutput(out.slice(mark)).includes('Restore inherited setting'), 'searched product form', deadline))) {
+if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Default timeout') && cleanOutput(out.slice(mark)).includes('Reset to default'), 'searched product form', deadline))) {
   term.kill()
   process.exit(1)
 }
@@ -201,7 +201,7 @@ if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('● General'), 
 }
 mark = out.length
 term.write('\x12')
-if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Restore inherited setting'), 'inherited preference confirmation', deadline))) {
+if (!(await waitFor(() => cleanOutput(out.slice(mark)).includes('Reset to default'), 'inherited preference confirmation', deadline))) {
   term.kill()
   process.exit(1)
 }

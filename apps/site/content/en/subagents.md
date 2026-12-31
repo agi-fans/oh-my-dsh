@@ -41,7 +41,7 @@ When multiple continuable subagents edit different parts of the same codebase co
 
 ### Depth, concurrency, and allowed models
 
-Enter `/settings` → **`Plugins` → `Agents` → `Subagents`** and save with **`Apply`**:
+Enter `/settings` → **`Features` → `Agents` → `Subagents`** and save with **`Apply`**:
 
 - **Delegation depth (`maxDepth`):** Defaults to `1` (root is `0`, direct children are `1`; a stricter tool-level limit takes precedence, and `subagent_isolated` is provider-managed). `0` disables delegation through tools inheriting the setting. Changes apply to future delegations.
 - **Concurrent subagents (`maxActiveSubagents`):** Defaults to `8`. Caps active local and external children at every depth under one root (excluding the root), including starting, idle resident, stopping, and external children. Lowering it affects new spawns and cold resumes without killing running children; capacity failures report `ACTIVATION_LIMIT_REACHED`.

@@ -17,7 +17,7 @@ describe('LocalTui (tty)', () => {
       press(term, '/settings\r\t\x1b[C'); await flushAsyncPaste()
       expect(term.visible().join('\n')).toContain('Feature toggles were not saved')
       press(term, '\x1b[27u'); await flushAsyncPaste()
-      expect(term.visible().find(row => row.includes('Record file changes'))).toMatch(/\bon\b/u)
+      expect(term.visible().find(row => row.includes('Record file changes'))).toMatch(/\bOn\b/u)
     } finally { await tui.dispose(); rmSync(directory, { recursive: true, force: true }) }
   })
 
@@ -88,7 +88,7 @@ describe('LocalTui (tty)', () => {
       press(term, '\x1b[27u')
       await flushAsyncPaste()
       const screen = term.visible().join('\n')
-      expect(screen).toContain('● Plugins')
+      expect(screen).toContain('● Features')
       expect(screen).toContain('❯ Advisor')
       expect(screen).not.toContain('❯ Subagent models')
     } finally { await unbind(); tui.dispose() }
@@ -227,7 +227,7 @@ describe('LocalTui (tty)', () => {
       press(term, '\t')
       const screen = term.visible().join('\n')
       expect(screen).toContain('归档时保留 worktree')
-      expect(screen).not.toContain('Keep worktrees when archiving')
+      expect(screen).not.toContain('Keep worktrees on archive')
     } finally { await unbind(); await tui.dispose(); await ctx.fiber.dispose() }
   })
 
@@ -425,18 +425,18 @@ describe('LocalTui (tty)', () => {
     writeFileSync(featurePatch, handwritten)
     let tui: LocalTui | undefined
     try {
-      for (const initial of ['off', 'on']) {
+      for (const initial of ['Off', 'On']) {
         const term = new FakeTerminal()
         tui = new LocalTui(term, 'm', false, 'dark', copyToClipboard, { featurePatch })
         void tui.readline()
         press(term, '/settings\r\t')
-        press(term, '\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B')
+        press(term, '\x1b[B\x1b[B\x1b[B')
         const screen = emulatedScreenRows(term.captured).map(stripAnsi).join('\n')
-        expect(screen).toMatch(new RegExp(`Timeline task tree \\(experimental\\)\\s+${initial}`, 'u'))
+        expect(screen).toMatch(new RegExp(`Timeline task tree\\s+${initial}`, 'u'))
         press(term, '\r')
         const patch = readFileSync(featurePatch, 'utf8')
         expect(patch).toContain(handwritten.trim())
-        if (initial === 'off') expect(patch).toContain('- id: timeline\n  disabled: false')
+        if (initial === 'Off') expect(patch).toContain('- id: timeline\n  disabled: false')
         else expect(patch).not.toContain('timeline')
         tui.dispose()
         tui = undefined

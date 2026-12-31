@@ -30,7 +30,7 @@ Assistant replies stream into the transcript with Markdown, code blocks, tables,
 
 ### Models, accounts, and reasoning
 
-Run `/login` to sign in with a DeepSeek account, store an API key for a built-in provider, or add a custom API provider. `/model` switches the saved default model; add `--session` or press `Ctrl+D` to change only the current session. Maintain a favorite cycle with `/model favorite` and cycle it with `Ctrl+P` / `Alt+P`, or cycle reasoning effort with `Shift+Tab`. `/settings` → **Models** also manages **Auxiliary models** for background tasks such as session titles, Timeline reports, translation, and Auto review, plus endpoints, protocols, model metadata, and `pi-ai` compatibility overrides.
+Run `/login` to sign in with a DeepSeek account, store an API key for a built-in provider, or add a custom API provider. `/model` switches the saved default model; add `--session` or press `Ctrl+D` to change only the current session. Maintain a favorite cycle with `/model favorite` and cycle it with `Ctrl+P` / `Alt+P`, or cycle reasoning effort with `Shift+Tab`. `/settings` → **Models** also manages **Auxiliary models** for background tasks such as session titles, Timeline reports, and Auto review, plus endpoints, protocols, model metadata, and `pi-ai` compatibility overrides.
 
 ### References, attachments, and side questions
 
@@ -76,7 +76,7 @@ File recovery data lives under `$OMDSH_HOME/omdsh/file-recovery/` and is never i
 - **Background jobs (`/jobs`):** Commands started in the background appear in `/jobs` with live output (up to roughly 256 KiB / 10,000 lines per view), can be inspected without interfering with the agent's own output reads, and require confirmation to stop. The model manages them with `job_list`, `job_output`, and `job_kill`.
 - **Persistent terminals:** The `terminal_open` / `terminal_send` / `terminal_read` / `terminal_signal` / `terminal_close` tool family keeps interactive state across steps for REPLs, debuggers, and long-lived shells. One-shot `bash` / `pwsh` remains the default for bounded commands.
 - **Scheduled reminders (`/schedule`):** Create reminders with `after`, `every` (minimum 60 seconds), `daily`, `weekly`, `cron`, or `at` timing; edit, pause/resume, delete, run now, and inspect delivery history. Delivery targets include this session, a reused new session, or a fresh session per run. Cold sessions can be resumed in the background to deliver a reminder. Delivery receipts confirm inbox delivery, not model completion.
-- **Timeline (optional):** Disabled by default. Enable **Timeline task tree (experimental)** to expose the Timeline bar, `Alt+T` / bare `/timeline` task-tree panel, reports, and checkpoint import/export. Timed report generation remains off until enabled in plugin settings.
+- **Timeline (optional):** Disabled by default. Enable **Timeline task tree** under `/settings` → **`Features` → `Agents`** to expose the Timeline bar, `Alt+T` / bare `/timeline` task-tree panel, reports, and checkpoint import/export, and configure timed reports, interval, language, and Todo coexistence in the same panel.
 - **Notifications and progress:** In-terminal notifications fire when long work finishes while unfocused or when approval is needed; compatible terminals and Herdr receive lifecycle/progress updates through **Terminal title** and **Terminal status**. See [Settings](settings.md#4-terminal).
 
 ## 4. Permissions, approvals, and safety
@@ -91,9 +91,9 @@ Every session has an explicit **access level** managed by `/permission`: **Read 
 
 The main agent can delegate through **`subagent`** (fresh in-process child), **`subagent_fork`** (forked from committed parent history in-process), or **`subagent_isolated`** (one-shot isolated ACP child process). In-process children are continuable and inspectable; isolated children run separately, cannot be steered or followed up, and have no local transcript. A live roster above the composer shows child names and status; press `↓` from an empty composer and `Enter` to inspect in-process children, `Esc` to return. External children print status/activity rather than a transcript. Follow-ups accept text and images only; approvals from multiple children queue sequentially.
 
-**Agent Teams** is opt-in per session with `/team on`: it exposes `team_task_*` tools to the root agent and continuable subagents, backed by a CAS task board (up to 256 tasks) with `writeScopes` overlap warnings. Overlap warnings are advisory, not locks; agents share one checkout unless you isolate work with Git worktrees. Configuration for depth, concurrency (default 8), default subagent model, and allowed models lives under **Plugins → Agents → Subagents**.
+**Agent Teams** is opt-in per session with `/team on` (or enabled by default for new sessions under **Features → Agents → Agent team**): it exposes `team_task_*` tools to the root agent and continuable subagents, backed by a CAS task board (up to 256 tasks) with `writeScopes` overlap warnings. Overlap warnings are advisory, not locks; agents share one checkout unless you isolate work with Git worktrees. Configuration for depth, concurrency (default 8), default subagent model, and allowed models lives under **Features → Agents → Subagents**.
 
-**Git Worktrees** let a session work in an isolated checkout via `/worktree` and the `enter_worktree` / `exit_worktree` tools; archiving retains worktrees by default (`Retain worktree on archive`). **Forge PR/MR integration** is optional and off by default, enabling `/pr` / `/mr` to inspect and act on pull/merge requests through `gh` or `glab`.
+**Git Worktrees** let a session work in an isolated checkout via `/worktree` and the `enter_worktree` / `exit_worktree` tools; archiving retains worktrees by default (`Retain worktree on archive`). **Forge PR/MR** is optional and off by default; open **Forge PR/MR** under `/settings` → **`Features` → `Integrations`** to enable `/pr` and configure custom GitHub/GitLab hosts through `gh` or `glab`.
 
 ## 6. Tools, context, and model behavior
 
@@ -106,7 +106,7 @@ Beyond tool calls, omdsh injects bounded context and safeguards: repository inst
 - **Skills:** Reusable instructions in `SKILL.md` files under project `.dsh/skills/` and user `$OMDSH_HOME/skills/`, plus `.agents/skills` and bundled skills. Type `/<skill-name>` to invoke manually; the model can load matching skills automatically unless `disable-model-invocation: true`; set `user-invocable: false` to hide the slash command. Files refresh without restarting.
 - **MCP servers:** Manage servers live in `/mcp` (stdio or streamable HTTP, probe, restart, enable/disable, remove, OAuth authorization/sign-out) or commit static `.dsh/mcp.json` / `$OMDSH_HOME/mcp.json`. Connected tools appear as `mcp__<server>__<tool>`; resources are available through `mcp-resources` tools. Eight states cover `connected`, `connecting`, `waiting-credentials`, `waiting-authorization`, `reconnecting`, `disabled`, `closed`, and `failed`.
 - **LSP:** Configure local language servers in `lsp.json` to expose the read-only `lsp` tool with `goToDefinition`, `findReferences`, `goToImplementation`, and `hover`.
-- **Plugins and integrations:** `/plugins` manages **Bundles**, **Connectors**, **Plugin entries**, **Configure plugins**, **Install bundle**, and Creator. Bundled integrations include Git Worktrees, Auto review, and Multiplexer location context; optional toggles include Record file changes, Session history tools, Repeat-tool reminder, Forge PR/MR, Timeline, and Computer use. See [Plugins and integrations](plugins.md).
+- **Plugins and integrations:** `/plugins` is the full plugin control plane for **Bundles** (with component lists, per-component switches, and raw plugin settings), **Connectors**, **Plugin entries**, **Configure plugins**, **Install bundle**, and Creator. **Settings → Features** organizes curated capability switches and options under **Tools**, **Agents**, and **Integrations**, with a bottom **Manage plugins** entry into `/plugins`. See [Plugins and integrations](plugins.md).
 
 ## 8. Diagnostics and terminal experience
 
@@ -121,7 +121,7 @@ Run `omdsh` for the TUI, pass a positional prompt to submit immediately, use `--
 
 ## 10. Settings and data
 
-`/settings` has four top tabs — **General**, **Models**, **Plugins**, and **Terminal** — with live search, inline editing, staged multi-field forms, reset-to-inherited (`Ctrl+R`), and conflict-safe draft merging. Settings persist in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`; keybindings, favorites, session library metadata, drafts, prompt history, recovery snapshots, approval rules, and logs live in separate files under `$OMDSH_HOME`. Configuration layers and the full storage map are covered in [Settings](settings.md#where-settings-are-saved), [Sessions and recovery](sessions.md#8-local-data-files), and [Architecture](architecture.md).
+`/settings` has four top tabs — **General**, **Models**, **Features**, and **Terminal** — with live search, inline editing, staged multi-field forms, reset-to-inherited (`Ctrl+R`), and conflict-safe draft merging. Settings persist in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`; keybindings, favorites, session library metadata, drafts, prompt history, recovery snapshots, approval rules, and logs live in separate files under `$OMDSH_HOME`. Configuration layers and the full storage map are covered in [Settings](settings.md#where-settings-are-saved), [Sessions and recovery](sessions.md#8-local-data-files), and [Architecture](architecture.md).
 
 ## Related
 

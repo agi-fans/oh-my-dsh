@@ -93,20 +93,20 @@ describe('Computer use settings', () => {
     expect(entries.find(entry => entry.id === CUA_SETTINGS_ID)).toMatchObject({
       label: 'Computer use',
       section: 'tools',
-      summary: 'Disabled',
+      summary: 'Off',
     })
     // Desktop-only preview/animation fields must not spill into Advanced.
     expect(entries.some(entry => entry.id === 'advanced:ui-cua')).toBe(false)
 
     const allowed = makeHarness({ enabled: true, blockSystemInput: false })
-    expect(cuaSettingsEntry(allowed.ctx)[0]?.summary).toBe('Enabled · system input allowed')
+    expect(cuaSettingsEntry(allowed.ctx)[0]?.summary).toBe('On · system input allowed')
 
     // Upstream 0.4.0-alpha.1 defaults blockSystemInput to false when omitted.
     const defaultAllowed = makeHarness({ enabled: true })
-    expect(cuaSettingsEntry(defaultAllowed.ctx)[0]?.summary).toBe('Enabled · system input allowed')
+    expect(cuaSettingsEntry(defaultAllowed.ctx)[0]?.summary).toBe('On · system input allowed')
 
     const explicitlyBlocked = makeHarness({ enabled: true, blockSystemInput: true })
-    expect(cuaSettingsEntry(explicitlyBlocked.ctx)[0]?.summary).toBe('Enabled')
+    expect(cuaSettingsEntry(explicitlyBlocked.ctx)[0]?.summary).toBe('On')
   })
 
   it('toggles ui-cua.enabled live and routes through editSettingsEntry', async () => {

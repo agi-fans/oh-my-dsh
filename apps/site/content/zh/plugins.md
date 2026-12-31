@@ -1,5 +1,5 @@
 ---
-description: 使用 /plugins 与 omdsh plugin 安装、更新和管理第三方插件及随包内置集成（Git Worktrees、自动审查与终端多路复用位置上下文）。
+description: 使用 /plugins 与 omdsh plugin 安装、更新和管理第三方插件及随包内置集成（Git Worktrees、自动审查与终端窗格上下文）。
 ---
 
 # 插件与内置集成
@@ -14,12 +14,16 @@ omdsh 构建在 DeepSeek Harness 插件体系之上：内置能力与你安装�
 
 | 入口 | 用途 |
 |---|---|
-| `配置插件`（`Configure plugins`） | 打开分组插件设置：Shell、子代理、网页服务与 MCP 的产品定制表单，为 `Config` 声明 live `.volatile()` 字段的已安装插件生成的表单，以及未认领字段的高级条目。仅在设置服务已挂载时显示。 |
+| `配置插件`（`Configure plugins`） | 打开所有已激活可配置插件命名空间的原始配置（包括 `autoGenerate: false` 自定义设置页插件，以及未在 `/settings` 暴露的全部底层字段）。仅在设置服务已挂载时显示。 |
 | `让 Agent 创建插件`（`Let the agent create a plugin`） | 启动内置 Creator 预设（等同 `/agent creator`），不改变默认预设。Creator 不可用或损坏时禁用。 |
-| `插件条目`（`Plugin entries`） | 查看单个插件行：模块名、行/条目 id、启用状态、加载状态、显示元数据与诊断。可写条目经确认后开关；终端必需的核心行、插件管理自身行与 `@agi-fans/*` 行为只读。 |
-| `插件包`（`Bundles`） | 管理已安装外部插件包与随包内置集成：查看 `Details`（读取插件包的 `meta.detail` 文档或 README）、更新、启停、重新安装缺失包、卸载配置档案包，或仅移除配置档案选择。随安装提供的包可以禁用，但不能单独卸载。 |
+| `插件条目`（`Plugin entries`） | 查看单个插件行：模块名、行/条目 id、启用状态、加载状态、显示元数据与诊断。可写条目经确认后开关，设置生效时可用 `打开设置`；终端必需的核心行、插件管理自身行与 `@agi-fans/*` 行为只读。 |
+| `插件包`（`Bundles`） | 管理已安装外部插件包与随包内置集成：查看 `Details`（读取插件包的 `meta.detail` 文档或 README）、查看 `组件`（`Components`）、打开当前可用的插件设置（`Settings`）、更新、启停、重新安装缺失包、卸载配置档案包，或仅移除配置档案选择。随安装提供的包可以禁用，但不能单独卸载。 |
 | `连接器`（`Connectors`） | 按当前 DSH 发行版本按需安装官方第三方连接器、启停对应插件包，并管理连接器账号状态、授权链接、操作按钮与刷新。 |
 | `安装插件包`（`Install bundle`） | 直接输入 npm 包名、包名加版本、Git URL、压缩包 URL 或本地绝对目录安装。 |
+
+`插件包` → `组件` 会列出该插件包贡献的所有行，显示本地化名称与描述、行/模块 id、启用与加载状态、诊断信息，并在插件包启用时为本包内可写行提供带确认的启用或停用操作。设置服务已挂载时，`打开设置` 会打开该组件当前生效的设置条目；部分插件关闭了自动生成设置页（`autoGenerate: false`），启用组件后仍可从组件设置编辑其配置字段。终端必需与其他只读行仍可查看详情，但不显示开关。
+
+`/plugins` 是插件包、逐组件开关、诊断、原始插件配置、连接器与 Creator 的全量管控面。面向用户的精选功能开关与常用选项位于 `/settings` → `功能`，页底保留一个 **管理插件** 入口跳转到 `/plugins`。
 
 ### 安装、更新、取消与回滚
 
@@ -64,11 +68,11 @@ omdsh 配置档案默认以三个层启动：产品组合 `@agi-fans/oh-my-dsh`�
 
 | 内置集成 | 默认状态 | 配置入口 | 作用 |
 |---|---|---|---|
-| **Git Worktrees**（插件包 `@deepseek-ai/dsh-experimental-tool-worktree`） | 默认开启 | `/plugins` → `插件包`；`/settings` → `插件` → `工具` → **归档时保留 worktree** | 该插件包 insert 两行：`worktree` 使用 `@deepseek-ai/dsh-experimental-worktree`，`tool-worktree` 使用 `@deepseek-ai/dsh-experimental-tool-worktree`。添加 `enter_worktree`/`exit_worktree` 工具，以及 `/worktree` 背后的 worktree 服务；在独立 Git 工作树里做实验性改动，不影响当前分支。归档会话时默认保留 worktree（`retainOnArchive: true`，会作为配置档案补丁覆盖写入）。禁用该插件包会同时禁用两行。 |
+| **Git Worktrees**（插件包 `@deepseek-ai/dsh-experimental-tool-worktree`） | 默认开启 | `/plugins` → `插件包`；`/settings` → `功能` → `工具` → **归档时保留 worktree** | 该插件包 insert 两行：`worktree` 使用 `@deepseek-ai/dsh-experimental-worktree`，`tool-worktree` 使用 `@deepseek-ai/dsh-experimental-tool-worktree`。添加 `enter_worktree`/`exit_worktree` 工具，以及 `/worktree` 背后的 worktree 服务；在独立 Git 工作树里做实验性改动，不影响当前分支。归档会话时默认保留 worktree（`retainOnArchive: true`，会作为配置档案补丁覆盖写入）。禁用该插件包会同时禁用两行。 |
 | **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`） | 默认开启 | `/permission`（当前会话切换）与 `/plugins` → `插件包` | 注册会话级 `自动审查`（`Auto review`）权限模式，在敏感工具调用前进行额外辅助模型审查；按会话显式选择，从不作为默认权限级别。 |
-| **终端多路复用位置上下文**（内置于产品组合，不是独立插件包） | 在受支持的多路复用窗格内默认开启 | `/settings` → **`插件` → `工具` → `终端多路复用位置上下文`** | 支持 tmux、Herdr 与 Zellij。产品行 `tmux-context`（`@agi-fans/dsh-tui/multiplexer-settings`）仅在实际运行于受支持窗格时挂载上下文行为，并在回合第一步位置变化时报告会话/标签/窗格/布局元数据；不在这些环境中时零开销。它没有独立的 `插件包` 条目，因此应通过工具开关禁用。表单只提供开关；`refreshIntervalMs`（默认 `0`，每次变化都注入）位于高级字段或 YAML 覆盖中。 |
+| **终端窗格上下文**（内置于产品组合，不是独立插件包） | 在受支持的多路复用窗格内默认开启 | `/settings` → **`功能` → `工具` → `终端窗格上下文`** | 支持 tmux、Herdr 与 Zellij。产品行 `tmux-context`（`@agi-fans/dsh-tui/multiplexer-settings`）仅在实际运行于受支持窗格时挂载上下文行为，并在回合第一步位置变化时报告会话/标签/窗格/布局元数据；不在这些环境中时零开销。它没有独立的 `插件包` 条目，因此应通过工具开关禁用。该行可直接内联切换；`refreshIntervalMs`（默认 `0`，每次变化都注入）保留在 `/plugins` → `配置插件`（`tmux-context`）或 YAML 中。 |
 
-`/settings` → **`插件` → `可选功能`** 中的开关包括 **记录文件变更**（开）、**会话历史工具**（开）、**重复工具提醒**（开）、**Forge PR/MR 集成（实验性）**（关；`/pr` 与 `/mr`；需要 `gh` 或 `glab`）与 **Timeline 任务树（实验性）**（关；定时报告在插件设置启用前保持关闭；`Alt+T` 或无参 `/timeline`）。**电脑操作**位于 macOS 与 Windows 的 `/settings` → **`插件` → `工具`**（默认关闭；在 PTC 的 `run_code` 中实时挂载 `cua`，在其他预设挂载 `cua_run_code`；注册 `computer-use` 技能）。
+`/settings` → **`功能`** 按用途收拢精选能力：**工具**下包含 **记录文件变更**（开）与 macOS/Windows 上的 **桌面操控**（关）；**智能体**下包含 **智能体团队**（关）、**Timeline 任务树**（关；统一管理启停与定时报告、间隔、语言和 Todo 并存）、**会话历史工具**（开）与 **重复调用提醒**（开）；**外部集成**下包含 **Forge PR/MR**（关；统一管理启停与 GitHub/GitLab 主机）。底层对应行仍可在 `/plugins` → **`插件条目`** 与 **`插件包` → `组件`** 中逐行查看和开关。
 
 ## 三、插件包兼容性契约（给作者与高级用户）
 

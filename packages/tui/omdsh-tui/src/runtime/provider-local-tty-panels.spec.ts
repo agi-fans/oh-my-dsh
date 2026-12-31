@@ -274,7 +274,7 @@ describe('LocalTui (tty)', () => {
       tui.applyStoredPrefs({ theme: 'light', colors: color })
       press(term, '\x1b[27u')
       await flushAsyncPaste()
-      expect(term.visible().join('\n')).toContain('● Plugins')
+      expect(term.visible().join('\n')).toContain('● Features')
       expect(term.visible().join('\n')).toContain('❯ subagent')
       press(term, '\t')
       expect(term.visible().join('\n')).toContain('light')
@@ -283,6 +283,49 @@ describe('LocalTui (tty)', () => {
       press(term, 'next prompt\r')
       expect(await input).toEqual({ text: 'next prompt', images: [] })
     } finally { await unbind(); tui.dispose() }
+  })
+
+  it('shows unified Forge PR/MR in Settings and keeps raw plugin schemas out of Settings', async () => {
+    const z = (await import('@deepseek-ai/schemastery')).default
+    const term = new ScrollingTerminal(100, 30)
+    const tui = new LocalTui(term, 'm', false)
+    const ctx = new Context()
+    tui.applyStoredPrefs({ uiLanguage: 'en', colors: false })
+    ctx.provide('tui', tui)
+    ctx.provide('settings', { writable: true, describe: () => [
+      { ns: 'forge-github', revision: 1, autoGenerate: false,
+        schema: z.object({ hosts: z.array(z.string()) }).toJSON(),
+        value: { hosts: ['github.com'] }, base: {}, user: {}, applies: 'live' },
+      { ns: 'system-prompt', revision: 1, autoGenerate: true,
+        schema: z.object({ personaSuffix: z.string() }).toJSON(),
+        value: { personaSuffix: 'routing' }, base: {}, user: {}, applies: 'live' },
+    ], mutate: vi.fn() } as never)
+    const unbind = tui.bindPluginSettings({
+      entries: () => pluginSettingsEntries(ctx),
+      edit: (id, signal) => editSettingsEntry(ctx, id, signal),
+    })
+    try {
+      const input = tui.readInput()
+      press(term, '/settings\r\t')
+      await flushAsyncPaste()
+      const screen = term.visible().join('\n')
+      expect(screen).toContain('● Features')
+      expect(screen).toContain('Forge PR/MR')
+      expect(screen).not.toContain('Forge github')
+      expect(screen).not.toContain('System prompt')
+      expect(screen).not.toContain('Bundles and components')
+      press(term, 'github')
+      await flushAsyncPaste()
+      expect(term.visible().join('\n')).toContain('Forge PR/MR')
+      press(term, '\r')
+      await flushAsyncPaste()
+      expect(term.visible().join('\n')).toContain('GitHub hosts')
+      expect(input).toBeInstanceOf(Promise)
+    } finally {
+      await unbind()
+      tui.dispose()
+      await ctx.fiber.dispose()
+    }
   })
 
   it.each(['en', 'zh-CN'] as const)('stages Shell fields and restores inheritance without writing on cancellation (%s)', async language => {

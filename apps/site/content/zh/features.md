@@ -16,7 +16,7 @@ omdsh 是基于 DeepSeek Harness 构建的终端编程助手。本页说明**每
 | 长任务 | Todo、Plan 模式、Goal、后台任务、持久终端、定时提醒、Timeline | [命令参考](commands.md)、[掌控长任务与后台作业](tutorials/guide-a-turn.md) |
 | 权限与安全 | 访问级别、沙箱、Auto review、审批卡片、记忆规则、附加工作区目录 | [权限与安全](permissions.md) |
 | 子智能体与团队 | 三种委派方式、子智能体名册、Agent Teams 共享任务板、Git Worktree | [子智能体与团队协作](subagents.md) |
-| 上下文与保护 | 指令、动态上下文注入、会话历史工具、重复工具提醒、压缩与剪裁 | [上下文与提示保护](context.md) |
+| 上下文与保护 | 指令、动态上下文注入、会话历史工具、重复调用提醒、压缩与剪裁 | [上下文与提示保护](context.md) |
 | 工具与执行 | 内置工具、预设、PTC 程序化调用、Shell 与终端、网页、LSP、MCP、电脑操作 | [内置工具与预设](tools.md) |
 | 扩展 | Skills、MCP 服务器、LSP 服务器、插件、bundle、连接器、可选集成 | [Skills 与 MCP](skills-and-mcp.md)、[插件与内置集成](plugins.md) |
 | 诊断与终端 | 状态栏、`/context`、`/trajectory`、`/diff`、通知、主题、数学与 Mermaid、终端状态 | [状态与诊断](observability.md)、[设置](settings.md) |
@@ -30,7 +30,7 @@ omdsh 是基于 DeepSeek Harness 构建的终端编程助手。本页说明**每
 
 ### 模型、账户与推理强度
 
-运行 `/login` 可登录 DeepSeek 账户、保存内置服务商的 API Key 或添加自定义模型服务商。`/model` 切换保存的默认模型；加上 `--session` 或按 `Ctrl+D` 只改变当前会话。用 `/model favorite` 维护收藏列表并用 `Ctrl+P` / `Alt+P` 轮换，或用 `Shift+Tab` 切换推理强度。`/settings` → **模型** 还可以配置用于会话标题、Timeline 报告、翻译和 Auto review 等后台任务的 **辅助模型**，以及端点、协议、模型元数据和 `pi-ai` 兼容性覆盖。
+运行 `/login` 可登录 DeepSeek 账户、保存内置服务商的 API Key 或添加自定义模型服务商。`/model` 切换保存的默认模型；加上 `--session` 或按 `Ctrl+D` 只改变当前会话。用 `/model favorite` 维护收藏列表并用 `Ctrl+P` / `Alt+P` 轮换，或用 `Shift+Tab` 切换推理强度。`/settings` → **模型** 还可以配置用于会话标题、Timeline 报告和 Auto review 等后台任务的 **辅助模型**，以及端点、协议、模型元数据和 `pi-ai` 兼容性覆盖。
 
 ### 引用、附件与旁路提问
 
@@ -76,7 +76,7 @@ omdsh 是基于 DeepSeek Harness 构建的终端编程助手。本页说明**每
 - **后台任务（`/jobs`）：** 后台运行中的命令会出现在 `/jobs`，支持实时输出（每个视图约 256 KiB / 10,000 行），查看不会干扰模型自己的输出读取，停止需要确认。模型通过 `job_list`、`job_output` 和 `job_kill` 管理。
 - **持久终端：** `terminal_open` / `terminal_send` / `terminal_read` / `terminal_signal` / `terminal_close` 工具族在步骤之间保留交互状态，适合 REPL、调试器和长期 Shell。一次性 `bash` / `pwsh` 仍是有限命令的默认选择。
 - **定时提醒（`/schedule`）：** 支持 `after`、`every`（最小 60 秒）、`daily`、`weekly`、`cron`、`at` 规则；可编辑、暂停/恢复、删除、立即运行并查看投递历史。投递目标包括当前会话、复用同一个新会话、每次运行新建会话。冷会话可在后台恢复以投递提醒。投递回执只确认进入收件箱，不代表模型已完成。
-- **Timeline（可选）：** 默认关闭。开启 **Timeline 任务树（实验性）** 后可用 Timeline 进度条、`Alt+T` / 裸 `/timeline` 任务树面板、报告与检查点导入导出；定时报告生成仍保持关闭，需在插件设置中启用。
+- **Timeline（可选）：** 默认关闭。在 `/settings` → **`功能` → `智能体`** 中打开 **Timeline 任务树** 即可启用 Timeline 进度条、`Alt+T` / 裸 `/timeline` 任务树面板、报告与检查点导入导出，并在同一页面配置定时报告、间隔、语言和 Todo 并存。
 - **通知与进度：** 长任务在未聚焦时完成，或需要审批时，可触发终端通知；兼容终端与 Herdr 通过 **终端标题** 和 **终端状态** 接收生命周期/进度更新。详见[设置](settings.md)。
 
 ## 4. 权限、审批与安全
@@ -91,22 +91,22 @@ omdsh 是基于 DeepSeek Harness 构建的终端编程助手。本页说明**每
 
 主智能体可通过 **`subagent`**（进程内全新子智能体）、**`subagent_fork`**（进程内继承父级已提交历史）或 **`subagent_isolated`**（一次性隔离 ACP 子进程）委派工作。进程内子智能体可继续追问、可切进去查看；隔离子智能体独立运行，不能插话或追问，也没有本地转录。输入框上方会显示子智能体名册（名称与状态）；在空输入框按 `↓` 再按 `Enter` 打开进程内子智能体，按 `Esc` 返回。外部子智能体只打印状态/活动，而不是转录。追问只接受文字和图片；多个子智能体的审批会依次排队。
 
-**Agent Teams** 通过 `/team on` 按会话开启：向根智能体和可继续子智能体暴露 `team_task_*` 工具，背后是 CAS 共享任务板（最多 256 个任务），并显示 `writeScopes` 重叠警告。重叠警告只是提示而非强制锁；除非用 Git Worktree 隔离，否则智能体共享同一个 checkout。深度、并发（默认 8）、默认子智能体模型和允许模型列表位于 **插件 → Agents → 子智能体**。
+**Agent Teams** 通过 `/team on` 按会话开启（也可在 **功能 → 智能体 → 智能体团队** 中为新会话默认开启）：向根智能体和可继续子智能体暴露 `team_task_*` 工具，背后是 CAS 共享任务板（最多 256 个任务），并显示 `writeScopes` 重叠警告。重叠警告只是提示而非强制锁；除非用 Git Worktree 隔离，否则智能体共享同一个 checkout。深度、并发（默认 8）、默认子智能体模型和允许模型列表位于 **功能 → 智能体 → 子代理**。
 
-**Git Worktree** 让会话通过 `/worktree` 以及 `enter_worktree` / `exit_worktree` 工具在独立 checkout 中工作；默认归档时保留 worktree（**归档时保留 worktree**）。**Forge PR/MR 集成**为可选功能，默认关闭，通过 `gh` 或 `glab` 提供 `/pr` / `/mr` 来查看和操作合并请求。
+**Git Worktree** 让会话通过 `/worktree` 以及 `enter_worktree` / `exit_worktree` 工具在独立 checkout 中工作；默认归档时保留 worktree（**归档时保留 worktree**）。**Forge PR/MR** 为可选功能，默认关闭；在 `/settings` → **`功能` → `外部集成`** 中打开 **Forge PR/MR** 即可启用 `/pr` 并配置自定义 GitHub/GitLab 主机（需 `gh` 或 `glab`）。
 
 ## 6. 工具、上下文与模型行为
 
 内置工具覆盖文件与搜索、沙箱 Shell、持久终端、网页搜索/抓取、规划与 Todo、Goal、定时提醒、后台任务、Skills、子智能体、团队、交付物（`present`）、用户提问、会话历史、Worktree 以及可选电脑操作。`/tools` 可搜索当前智能体实际可见的工具目录。四个预设决定工具组合：**Standard**（完整日常编程工具）、**PTC**（`run_code` 加生成式工具 SDK）、**Minimal**（持久 Shell + `str_replace_editor`）和 **Creator**（插件作者工具与技能）。完整目录见[内置工具与预设](tools.md)。
 
-除工具调用外，omdsh 还会注入有边界的上下文和保护机制：仓库指令（`AGENTS.md` / `CLAUDE.md`，上限 64 KiB）、工作目录上下文、时钟读数、tmux/Herdr/Zellij 多路复用位置上下文、`@` 引用、会话历史工具以及建议性的重复工具提醒。过大的工具输出会溢出到文件，上下文溢出时裁剪旧工具结果并卸载旧图片，`/compact` 可总结历史。模型实际看到的完整图景见[上下文与提示保护](context.md)。
+除工具调用外，omdsh 还会注入有边界的上下文和保护机制：仓库指令（`AGENTS.md` / `CLAUDE.md`，上限 64 KiB）、工作目录上下文、时钟读数、tmux/Herdr/Zellij 终端窗格上下文、`@` 引用、会话历史工具以及建议性的重复调用提醒。过大的工具输出会溢出到文件，上下文溢出时裁剪旧工具结果并卸载旧图片，`/compact` 可总结历史。模型实际看到的完整图景见[上下文与提示保护](context.md)。
 
 ## 7. 扩展与集成
 
 - **Skills：** 可复用指令放在项目 `.dsh/skills/` 和用户 `$OMDSH_HOME/skills/` 下的 `SKILL.md`，同时发现 `.agents/skills` 与内置 Skills。输入 `/<skill-name>` 可手动调用；除非设置 `disable-model-invocation: true`，模型也能自动加载匹配的 Skill；设置 `user-invocable: false` 可隐藏斜杠命令。文件修改无需重启即可刷新。
 - **MCP 服务器：** 通过 `/mcp` 实时管理（stdio 或 streamable HTTP，支持 probe、重启、启停、移除、OAuth 授权/登出），或提交静态 `.dsh/mcp.json` / `$OMDSH_HOME/mcp.json`。连接后的工具名为 `mcp__<server>__<tool>`；资源通过 `mcp-resources` 工具使用。八个状态包括 `connected`、`connecting`、`waiting-credentials`、`waiting-authorization`、`reconnecting`、`disabled`、`closed`、`failed`。
 - **LSP：** 在 `lsp.json` 配置本地语言服务器后开放只读 `lsp` 工具，提供 `goToDefinition`、`findReferences`、`goToImplementation` 和 `hover`。
-- **插件与集成：** `/plugins` 管理 **Bundles**、**Connectors**、**Plugin entries**、**Configure plugins**、**Install bundle** 和 Creator。内置集成包括 Git Worktree、Auto review 与终端多路复用位置上下文；可选开关包括记录文件变更、会话历史工具、重复工具提醒、Forge PR/MR、Timeline 和电脑操作。详见[插件与内置集成](plugins.md)。
+- **插件与集成：** `/plugins` 是完整的插件管控面，负责 **Bundles**（含组件列表、逐组件开关与原始插件设置）、**Connectors**、**Plugin entries**、**Configure plugins**、**Install bundle** 和 Creator。**设置 → 功能** 按 **工具**、**智能体** 和 **外部集成** 组织面向用户的精选开关与常用选项，并在底部保留 **管理插件** 跳转入口。详见[插件与内置集成](plugins.md)。
 
 ## 8. 诊断与终端体验
 
@@ -121,7 +121,7 @@ omdsh 是基于 DeepSeek Harness 构建的终端编程助手。本页说明**每
 
 ## 10. 设置与数据
 
-`/settings` 有四个顶层标签——**常规**、**模型**、**插件**、**终端**——支持实时搜索、行内编辑、多字段表单、`Ctrl+R` 恢复继承值和冲突安全的草稿合并。设置保存在 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`；快捷键、模型收藏、会话库元数据、草稿、提示词历史、恢复快照、审批规则和日志位于 `$OMDSH_HOME` 下的独立文件。配置层次与完整存储地图见[设置](settings.md)、[会话与恢复](sessions.md)与[架构概览](architecture.md)。
+`/settings` 有四个顶层标签——**常规**、**模型**、**功能**、**终端**——支持实时搜索、行内编辑、多字段表单、`Ctrl+R` 恢复继承值和冲突安全的草稿合并。设置保存在 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`；快捷键、模型收藏、会话库元数据、草稿、提示词历史、恢复快照、审批规则和日志位于 `$OMDSH_HOME` 下的独立文件。配置层次与完整存储地图见[设置](settings.md)、[会话与恢复](sessions.md)与[架构概览](architecture.md)。
 
 ## 相关
 

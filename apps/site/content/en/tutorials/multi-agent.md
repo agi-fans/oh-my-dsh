@@ -82,7 +82,7 @@ Run `/team` anytime to open the interactive board (or `/team status` to print a 
 ## Practical tips and limits
 
 - **Don’t over-split tiny tasks:** Spawning a subagent adds overhead; a two-file fix is usually faster in the main thread.
-- **Configure limits:** Open `/settings` → `Plugins` → `Agents` → `Subagents` and save with `Apply`:
+- **Configure limits:** Open `/settings` → `Features` → `Agents` → `Subagents` and save with `Apply`:
 - `Delegation depth` (`maxDepth`) defaults to `1` (root is `0`, direct children are `1`; a stricter tool-level limit takes precedence, and `subagent_isolated` is provider-managed). Changes apply to future delegations; `0` disables delegation through tools inheriting the setting.
 - `Concurrent subagents` (`maxActiveSubagents`) defaults to `8`. It counts active local and external children at every depth under one root, excluding the root. Lowering it affects new spawns and cold resumes without killing running children; capacity failures report `ACTIVATION_LIMIT_REACHED`.
 - `Default model` (`defaultModel`) is the optional route used when a delegation does not specify a model. It applies independently of model selection; tool-configured or provider-owned route defaults take precedence, and leaving it unset inherits the parent route. It is read at each call, so an edit applies to the next delegation.

@@ -83,14 +83,15 @@ describe('plugin configuration', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('places built-in forms in product categories and preserves unclaimed fields in Advanced', async () => {
+  it('keeps curated forms in Settings and exposes full raw plugin fields only through rawPluginSettingsEntries', async () => {
     const h = await harness([])
     const descriptors = [
       { ...h.section, ns: 'tui', schema: z.object({ theme: z.string(), statusBar: z.dict(z.string()), foldDensity: z.string(), hideThinking: z.boolean(), showFileChanges: z.boolean(), future: z.boolean() }).toJSON() },
       { ...h.section, ns: 'agent-behavior', schema: z.object({ language: z.string() }).toJSON() },
       { ...h.section, ns: 'sample-form', schema: z.object({ mode: z.union(['off', 'one', 'two'] as const), future: z.string() }).toJSON() },
       { ...h.section, ns: 'agent-loop', schema: z.object({ maxParallelToolCalls: z.number() }).toJSON() },
-      { ...h.section, ns: 'bash', schema: z.object({ timeoutMs: z.number(), cwd: z.string() }).toJSON() },
+      { ...h.section, ns: 'agent-team', schema: z.object({ defaultEnabled: z.boolean().default(false), maxTasks: z.number().default(256) }).toJSON() },
+      { ...h.section, ns: 'bash', schema: z.object({ timeoutMs: z.number(), maxTimeoutMs: z.number(), cwd: z.string() }).toJSON() },
       { ...h.section, ns: 'permission', schema: z.object({ defaultPreset: z.string(), future: z.boolean() }).toJSON() },
       { ...h.section, ns: 'agent-preset-registry', schema: z.object({ selectedDefault: z.string() }).toJSON() },
       { ...h.section, ns: 'private-page', autoGenerate: false },
@@ -100,30 +101,33 @@ describe('plugin configuration', () => {
     h.ctx.provide('pluginManager', {} as never)
     try {
       const entries = config.pluginSettingsEntries(h.ctx)
-      expect(entries.find(entry => entry.id === 'advanced:tui')).toMatchObject({ section: 'advanced', subgroup: 'Plugin configuration', fields: ['future'] })
+      expect(entries.some(entry => entry.section === 'advanced')).toBe(false)
       expect(entries.find(entry => entry.id === 'permission')).toMatchObject({ subgroup: 'Session controls' })
       expect(entries.find(entry => entry.id === 'agent-preset-registry')).toMatchObject({ subgroup: 'Session controls' })
-      expect(entries.find(entry => entry.id === 'advanced:permission')).toMatchObject({ subgroup: 'Additional fields', fields: ['future'] })
-      expect(entries.some(entry => entry.id === 'agent-behavior' || entry.id === 'private-page')).toBe(false)
-      // A namespace without a product form keeps only its unclaimed fields.
-      expect(entries.find(entry => entry.id === 'advanced:sample-form')).toMatchObject({ section: 'advanced', fields: ['mode', 'future'] })
+      expect(entries.find(entry => entry.id === 'agent-team')).toMatchObject({ section: 'agent', fields: ['defaultEnabled'], inline: { path: ['defaultEnabled'], value: 'Off' } })
+      expect(entries.some(entry => entry.id === 'agent-behavior' || entry.id === 'private-page' || entry.id === 'third-party' || entry.id === 'sample-form')).toBe(false)
       expect(entries.find(entry => entry.id === 'agent-loop')?.section).toBe('tools')
       expect(entries.find(entry => entry.id === 'bash')).toMatchObject({ section: 'tools', fields: ['timeoutMs'] })
-      expect(entries.some(entry => entry.id === 'advanced:bash')).toBe(false)
-      expect(entries.find(entry => entry.id === 'advanced:third-party')?.section).toBe('advanced')
+
+      const raw = config.rawPluginSettingsEntries(h.ctx)
+      expect(raw.find(entry => entry.id === 'raw:bash')).toMatchObject({ namespace: 'bash', fields: ['timeoutMs', 'maxTimeoutMs'] })
+      expect(raw.find(entry => entry.id === 'raw:sample-form')).toMatchObject({ namespace: 'sample-form', fields: ['mode', 'future'] })
+      expect(raw.find(entry => entry.id === 'raw:private-page')).toMatchObject({ namespace: 'private-page' })
+      expect(raw.find(entry => entry.id === 'raw:third-party')).toMatchObject({ namespace: 'third-party' })
+      expect(raw.some(entry => entry.namespace === 'tui' || entry.namespace === 'permission')).toBe(false)
     } finally { await h.ctx.fiber.dispose() }
   })
 
   it('keeps third-party namespaces distinct from product and native control identities', async () => {
     const h = await harness([])
-    h.describe.mockReturnValue(['sample-form', 'advanced:sample-form', 'integration:legacy', 'constructor'].map(ns => ({ ...h.section, ns,
+    h.describe.mockReturnValue(['sample-form', 'raw:sample-form', 'integration:legacy', 'constructor'].map(ns => ({ ...h.section, ns,
       schema: z.object({ mode: z.union(['off', 'one', 'two'] as const), extra: z.string() }).toJSON() })))
     h.ctx.provide('pluginManager', {} as never)
     try {
-      const entries = config.pluginSettingsEntries(h.ctx)
+      const entries = config.rawPluginSettingsEntries(h.ctx)
       expect(new Set(entries.map(entry => entry.id)).size).toBe(entries.length)
-      expect(entries.find(entry => entry.id === 'advanced:integration:legacy')?.namespace).toBe('integration:legacy')
-      expect(entries.find(entry => entry.id === 'advanced:constructor')?.fields).toEqual(['mode', 'extra'])
+      expect(entries.find(entry => entry.id === 'raw:integration:legacy')?.namespace).toBe('integration:legacy')
+      expect(entries.find(entry => entry.id === 'raw:constructor')?.fields).toEqual(['mode', 'extra'])
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -138,6 +142,25 @@ describe('plugin configuration', () => {
       expect(h.prompt.mock.calls[1]![0].options?.map(option => option.label)).toEqual(['off', 'one', 'two'])
       expect(h.mutate).toHaveBeenCalledWith('file-recovery', [{ op: 'set', path: ['enabled'], value: 'two' }], 7)
       expect(h.notice).toHaveBeenCalledWith('Snapshots: saved.', { transient: true })
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('exposes custom-page Forge fields in raw plugin settings while Settings shows the unified Forge panel', async () => {
+    const h = await harness([])
+    h.describe.mockReturnValue([
+      { ...h.section, ns: 'forge-github', autoGenerate: false,
+        schema: z.object({ hosts: z.array(z.string()), timeoutMs: z.number() }).toJSON() },
+      { ...h.section, ns: 'llm-deepseek', autoGenerate: false,
+        schema: z.object({ apiKey: z.string() }).toJSON() },
+    ])
+    h.ctx.provide('pluginManager', {} as never)
+    try {
+      expect(config.pluginSettingsEntries(h.ctx)).toMatchObject([
+        { id: 'forge:settings', label: 'Forge PR/MR', section: 'integrations' },
+      ])
+      expect(config.rawPluginSettingsEntries(h.ctx)).toMatchObject([
+        { id: 'raw:forge-github', namespace: 'forge-github', section: 'advanced', fields: ['hosts', 'timeoutMs'] },
+      ])
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -182,7 +205,7 @@ describe('plugin configuration', () => {
     try {
       await config.resetSettingsControl(h.ctx, id, undefined, new AbortController().signal, 'Readable label')
       const paths = id === 'statusReset' ? [['statusBar'], ['statusPreset']] : id === 'statusDensity' ? [['statusBar', 'density']] : [[id === 'agentLanguage' ? 'language' : 'theme']]
-      expect(h.prompt.mock.calls[0]![0].question).toBe('Readable label')
+      expect(h.prompt.mock.calls[0]![0].question).toBe('Reset Readable label to default?')
       expect(h.mutate).toHaveBeenCalledWith(h.section.ns, paths.map(path => ({ op: 'unset', path })), 7)
     } finally { await h.ctx.fiber.dispose() }
   })
@@ -195,7 +218,7 @@ describe('plugin configuration', () => {
     } as typeof h.section])
     try {
       await config.resetSettingsControl(h.ctx, 'statusItem:context', undefined, new AbortController().signal, 'Context')
-      expect(h.prompt.mock.calls[0]![0].question).toBe('Context')
+      expect(h.prompt.mock.calls[0]![0].question).toBe('Reset Context to default?')
       expect(h.mutate).toHaveBeenCalledWith('tui', [
         { op: 'set', path: ['statusBar', 'hidden'], value: ['effort'] },
         { op: 'set', path: ['statusBar', 'shown'], value: ['speed', 'context'] },
@@ -211,15 +234,14 @@ describe('plugin configuration', () => {
     } as typeof h.section])
     try {
       await config.resetSettingsControl(h.ctx, 'statusItem:context', undefined, new AbortController().signal, 'Context')
-      expect(h.prompt.mock.calls[0]![0].detail).toBe('显示\n仅移除这些配置档案覆盖项。')
-      expect(h.notice).toHaveBeenCalledWith('已恢复继承设置。', { transient: true })
+      expect(h.prompt.mock.calls[0]![0].detail).toBe('显示')
+      expect(h.notice).toHaveBeenCalledWith('已恢复默认。', { transient: true })
       await config.resetSettingsControl(h.ctx, 'statusReset', undefined, new AbortController().signal, 'Readable label')
       const reset = h.prompt.mock.calls[1]![0]
-      expect(reset.title).toBe('恢复继承的设置')
+      expect(reset.title).toBe('恢复默认')
       expect(reset.detail).toContain('上下文：百分比')
       expect(reset.detail).toContain('遥测：')
       expect(reset.detail).toContain('标题栏：')
-      expect(reset.detail).toContain('仅移除这些配置档案覆盖项。')
       await config.resetSettingsControl(h.ctx, 'theme', undefined, new AbortController().signal, 'Readable label')
       expect(h.prompt.mock.calls[2]![0].detail).toContain('Readable label: 未设置')
     } finally { await h.ctx.fiber.dispose() }
@@ -264,10 +286,10 @@ describe('plugin configuration', () => {
       const actionPrompt = h.prompt.mock.calls[1]![0]
       expect(actionPrompt.title).toBe('label')
       expect(actionPrompt.detail).toContain('当前：User')
-      expect(actionPrompt.detail).toContain('继承：Branch')
+      expect(actionPrompt.detail).toContain('默认：Branch')
       expect(actionPrompt.detail).not.toContain('用户')
       expect(actionPrompt.detail).not.toContain('分支')
-      expect(actionPrompt.options?.map(option => option.label)).toEqual(['设置值', '恢复继承'])
+      expect(actionPrompt.options?.map(option => option.label)).toEqual(['设置值', '恢复默认'])
       const valuePrompt = h.prompt.mock.calls[2]![0]
       expect(valuePrompt.title).toBe('label')
       expect(valuePrompt.options?.map(option => option.label)).toEqual(['User', 'Branch'])
@@ -287,35 +309,37 @@ describe('plugin configuration', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('keeps Advanced scoped to unclaimed fields and hides native environment overrides', async () => {
+  it('edits all raw fields through rawPluginSettingsEntries without leaking into Settings', async () => {
     const h = await harness([null])
     h.section.ns = 'sample-form'
     h.section.schema = z.object({ mode: z.union(['off', 'one', 'two'] as const), future: z.string() }).toJSON()
     try {
-      await config.editSettingsEntry(h.ctx, 'advanced:sample-form', new AbortController().signal)
-      // No product form claims anything here, so Advanced owns every field.
+      await config.editSettingsEntry(h.ctx, 'raw:sample-form', new AbortController().signal)
       expect(h.prompt.mock.calls[0]![0].options?.map(option => option.label)).toEqual(['mode', 'future'])
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('keeps stable namespaces behind readable labels and displays schema help', async () => {
+  it('keeps stable namespaces behind raw labels and displays schema help', async () => {
     const h = await harness([null])
     h.section.ns = 'third-party'
     h.describe.mockReturnValue([h.section])
-    expect(config.pluginSettingsEntries(h.ctx)[0]).toMatchObject({ id: 'advanced:third-party', section: 'advanced' })
+    expect(config.pluginSettingsEntries(h.ctx)).toEqual([])
+    expect(config.rawPluginSettingsEntries(h.ctx)[0]).toMatchObject({ id: 'raw:third-party', label: 'third-party', section: 'advanced' })
     await config.editPluginSettings(h.ctx, 'third-party', new AbortController().signal)
     expect(h.prompt.mock.calls[0]![0].options![0]!.preview).toContain('Maximum wait in seconds')
     await h.ctx.fiber.dispose()
   })
 
-  it.each(['bash', 'pwsh'])('presents the mounted %s owner as Shell and preserves platform-specific fields', async ns => {
+  it.each(['bash', 'pwsh'])('presents the mounted %s owner as Shell in Settings and exposes all raw fields in /plugins', async ns => {
     const h = await harness(['@restore', 'timeoutMs', '@apply'])
     h.section.ns = ns
     h.section.schema = z.object({ timeoutMs: z.number(), maxTimeoutMs: z.number(), maxOutputBytes: z.number(), maxSpillBytes: z.number(), graceMs: z.number(), executable: z.string() }).toJSON()
     try {
       expect(config.pluginSettingsEntries(h.ctx)).toMatchObject([
         { id: ns, label: 'Shell', section: 'tools', fields: ['timeoutMs', 'maxOutputBytes'] },
-        { id: `advanced:${ns}`, fields: ['maxTimeoutMs', 'maxSpillBytes', 'graceMs', 'executable'] },
+      ])
+      expect(config.rawPluginSettingsEntries(h.ctx)).toMatchObject([
+        { id: `raw:${ns}`, fields: ['timeoutMs', 'maxTimeoutMs', 'maxOutputBytes', 'maxSpillBytes', 'graceMs', 'executable'] },
       ])
       await config.editSettingsEntry(h.ctx, ns, new AbortController().signal)
       expect(h.mutate).toHaveBeenCalledWith(ns, [{ op: 'unset', path: ['timeoutMs'] }], 7)
@@ -371,7 +395,7 @@ describe('plugin configuration', () => {
     try {
       const entries = config.pluginSettingsEntries(h.ctx)
       expect(entries).toMatchObject([
-        { id: 'worktree', label: 'Keep worktrees when archiving', section: 'tools', fields: ['retainOnArchive'], inline: { path: ['retainOnArchive'], value: 'On' } },
+        { id: 'worktree', label: 'Keep worktrees on archive', section: 'tools', fields: ['retainOnArchive'], inline: { path: ['retainOnArchive'], value: 'On' }, summaryTone: 'success' },
       ])
       expect(entries.some(entry => entry.section === 'advanced')).toBe(false)
       await config.setSettingsEntry(h.ctx, entries[0]!, 'false', new AbortController().signal)
@@ -531,7 +555,7 @@ describe('plugin configuration', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('keeps secondary Tmux fields out of its primary form', async () => {
+  it('keeps secondary Multiplexer fields out of Settings while preserving them in raw plugin settings', async () => {
     const h = await harness([])
     h.describe.mockReturnValue([
       { ...h.section, ns: 'tmux-context', schema: z.object({ enabled: z.boolean(), refreshIntervalMs: z.number() }).toJSON() },
@@ -539,7 +563,10 @@ describe('plugin configuration', () => {
     try {
       const entries = config.pluginSettingsEntries(h.ctx)
       expect(entries.find(entry => entry.id === 'tmux-context')).toMatchObject({ fields: ['enabled'] })
-      expect(entries.find(entry => entry.id === 'advanced:tmux-context')).toMatchObject({ fields: ['refreshIntervalMs'] })
+      expect(entries.some(entry => entry.section === 'advanced')).toBe(false)
+      expect(config.rawPluginSettingsEntries(h.ctx).find(entry => entry.id === 'raw:tmux-context')).toMatchObject({
+        fields: ['enabled', 'refreshIntervalMs'],
+      })
     } finally { await h.ctx.fiber.dispose() }
   })
 })

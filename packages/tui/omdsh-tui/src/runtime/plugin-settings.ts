@@ -14,9 +14,11 @@ import { BTW_PRESET } from './btw-policy.ts'
 import { accountSettingsEntry, openAccountSettings } from './account-settings.ts'
 import { AUXILIARY_SETTINGS_ID, auxiliaryModelSettingsEntry, openAuxiliaryModelSettings } from './auxiliary-model-settings.ts'
 import { CUA_SETTINGS_FIELDS, CUA_SETTINGS_ID, cuaSettingsEntry, openCuaSettings } from './cua-settings.ts'
+import { FORGE_SETTINGS_ID, forgeSettingsEntry, openForgeSettings } from './forge-settings.ts'
 import { MCP_MANAGER_NS, MCP_SETTINGS_ID, mcpSettingsEntry, openMcpSettings } from './mcp-settings.ts'
 import { modelSettingsEntry, openModelSettings } from './model-settings.ts'
 import { SUBAGENT_SETTINGS_FIELDS, openSubagentSettings, subagentSettingsEntry } from './subagent-settings.ts'
+import { TIMELINE_SETTINGS_ID, openTimelineSettings, timelineSettingsEntry } from './timeline-settings.ts'
 import { WEB_SETTINGS_FIELDS, openWebSettings, webSettingsEntry } from './web-settings.ts'
 import { formatAgentPreset } from '../session/session-configuration.ts'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -39,6 +41,7 @@ interface ProductForm {
 }
 
 const SHELL_FORM: ProductForm = { label: 'Shell', section: 'tools', staged: true,
+  effect: 'Default command timeout and output limit.',
   fields: { timeoutMs: 'Default timeout', maxOutputBytes: 'Output limit' },
   help: {
     timeoutMs: 'Used when a command has no explicit timeout. Accepts ms, s, m or h. Applies to new commands.',
@@ -50,16 +53,20 @@ const SHELL_FORM: ProductForm = { label: 'Shell', section: 'tools', staged: true
 const PRODUCT_FORMS: Record<string, ProductForm> = {
   permission: { label: 'Default access', behavior: 'Profile · Saves immediately · New sessions', section: 'general', subgroup: 'Session controls', fields: { defaultPreset: 'Default access' }, effect: 'Applies to new sessions only. Use /permission to change this session.' },
   'agent-preset-registry': { label: 'Default Agent preset', behavior: 'Profile · Saves immediately · New sessions', section: 'general', subgroup: 'Session controls', fields: { selectedDefault: 'Default Agent preset' }, effect: 'Applies to new sessions only. Use /agent to change a blank session.' },
-  'agent-loop': { label: 'Tool parallelism', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { maxParallelToolCalls: 'Parallel tool calls' },
+  'agent-loop': { label: 'Parallel tool calls', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { maxParallelToolCalls: 'Parallel tool calls' },
+    effect: 'Max tool calls the agent can run at the same time in one step.',
     help: { maxParallelToolCalls: 'Maximum parallel-safe tool calls in one step. Other calls remain serial. Applies to subsequent tool batches; does not change subagent capacity.' } },
   bash: SHELL_FORM,
   pwsh: SHELL_FORM,
-  'file-recovery': { label: 'File recovery snapshots', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { enabled: 'Snapshots' }, inline: 'enabled', effect: 'Keeps private file contents. Changes apply to the next Turn; existing snapshots remain readable.' },
-  worktree: { label: 'Keep worktrees when archiving', behavior: 'Profile · Saves immediately · Applies now', section: 'tools', fields: { retainOnArchive: 'Keep worktrees when archiving' }, inline: 'retainOnArchive',
-    effect: 'When off, archiving a session removes its clean, unreferenced Git worktree checkout while keeping the branch.' },
-  'tmux-context': { label: 'Multiplexer location context', behavior: 'Profile · Saves immediately · Next turn', section: 'tools',
-    fields: { enabled: 'Multiplexer location context' }, inline: 'enabled',
-    effect: 'When enabled inside a supported tmux, Herdr, or Zellij pane, appends session, pane, and layout context when the pane layout changes.' },
+  'file-recovery': { label: 'File recovery snapshots', behavior: 'Profile · Saves immediately · Next turn', section: 'tools', fields: { enabled: 'Snapshots' }, inline: 'enabled', effect: 'Save file snapshots before each turn so you can undo edits with Alt+R.' },
+  worktree: { label: 'Keep worktrees on archive', behavior: 'Profile · Saves immediately · Applies now', section: 'tools', fields: { retainOnArchive: 'Keep worktrees on archive' }, inline: 'retainOnArchive',
+    effect: 'Keep session Git worktrees when archiving a session; turn off to delete clean ones.' },
+  'tmux-context': { label: 'Terminal pane context', behavior: 'Profile · Saves immediately · Next turn', section: 'tools',
+    fields: { enabled: 'Terminal pane context' }, inline: 'enabled',
+    effect: 'Share your tmux, Herdr, or Zellij pane layout with the agent when it changes.' },
+  'agent-team': { label: 'Agent team', behavior: 'Profile · Saves immediately · New sessions', section: 'agent',
+    fields: { defaultEnabled: 'Agent team' }, inline: 'defaultEnabled',
+    effect: 'Start new sessions with the shared /team task board enabled. Use /team for the current session.' },
   web: { label: 'Web providers', section: 'integrations', fields: { searchProvider: 'Search provider', fetchProvider: 'Fetch provider' },
     effect: 'Default: deepseek-search-api and deepseek-fetch-api. Fallbacks: deepseek-official (Messages) and http (local). With more than one provider installed, an empty value is ambiguous.' },
   'web-deepseek-api': { label: 'Web search · API', section: 'integrations',
@@ -80,6 +87,13 @@ const DEDICATED_FIELDS: Record<string, readonly string[]> = {
   pwsh: ['cwd'],
   [MCP_MANAGER_NS]: ['servers'],
 }
+
+/** Built-in host/model namespaces owned by dedicated non-plugin settings surfaces. */
+const DEDICATED_CUSTOM_PAGES = new Set([
+  'tui', 'agent-behavior', 'permission', 'agent-preset-registry',
+  'llm-deepseek', 'llm-deepseek-account', 'llm-pi-ai', 'agent-default-model',
+  'auxiliary-model', 'auxiliary-model-session-title', 'auxiliary-model-timeline-report', 'auxiliary-model-auto-review',
+])
 
 /** A failed user action needs acknowledgement before its covering form reopens. */
 export async function showSettingsError(tui: Pick<TuiService, 'notice' | 'prompt'>, detail: string, signal?: AbortSignal): Promise<void> {
@@ -170,18 +184,13 @@ function fieldHelp(field: ConfigField): string | undefined {
   return typeof help === 'string' && help !== '' ? help : undefined
 }
 
-function fieldDescription(section: SettingsDescriptor, field: ConfigField, fields: ConfigField[], human = false, language: UiLanguage = 'en'): string {
-  const help = fieldHelp(field)
-  return `${fieldSummary(section, field, fields, human, language)}${help === undefined ? '' : ` · ${help}`}`
-}
-
 export function parseConfigValue(field: ConfigField, text: string): unknown {
   const value: unknown = field.schema.type === 'string' ? text : JSON.parse(text)
   field.schema(value)
   return value
 }
 
-const list = { presentation: 'card' as const, filterable: true, allowCustom: false, notify: false }
+const list = { presentation: 'card' as const, allowCustom: false, notify: false }
 
 function constantValues(field: ConfigField): unknown[] | undefined {
   return field.schema.type === 'boolean' ? [true, false] : field.schema.type === 'union'
@@ -200,7 +209,7 @@ export function fieldDisplay(field: ConfigField, value: unknown): string {
   const name = field.path.at(-1) ?? ''
   if (name.endsWith('Ms')) return value !== 0 && value % 60_000 === 0 ? `${value / 60_000}m` : value !== 0 && value % 1000 === 0 ? `${value / 1000}s` : `${value}ms`
   if (name.endsWith('Bytes')) {
-    for (const [unit, factor] of [['GiB', 1024 ** 3], ['MiB', 1024 ** 2], ['KiB', 1024]] as const) if (value !== 0 && value % factor === 0) return `${value / factor} ${unit}`
+    for (const [unit, factor] of [['GiB', 1024 ** 3], ['MiB', 1024 ** 2], ['KiB', 1024], ['GB', 1000 ** 3], ['MB', 1000 ** 2], ['KB', 1000]] as const) if (value !== 0 && value % factor === 0) return `${value / factor} ${unit}`
     return `${value} B`
   }
   return display(value)
@@ -228,32 +237,36 @@ function validateShellFieldValue(ns: string, field: Pick<ConfigField, 'path'>, v
   if (key === 'graceMs' && value > 2_147_483_647) throw new Error('Shutdown grace must not exceed 2147483647 ms.')
 }
 
+/** Curated product settings shown in `/settings`. Never dumps raw plugin schemas. */
 export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
-  const s = (text: string, values?: Readonly<Record<string, string | number>>): string => scoped(language, text, values)
   // `ctx.settings.describe()` re-reads and composes profile overlays synchronously;
   // snapshot once and share across every settings-entry builder.
   const sections = ctx.settings.describe({ redactSecrets: true })
   const cuaEntries = cuaSettingsEntry(ctx, sections)
   const webEntries = webSettingsEntry(ctx, sections)
   const subagentEntries = subagentSettingsEntry(ctx, sections)
+  const forgeEntries = forgeSettingsEntry(ctx, sections)
+  const timelineEntries = timelineSettingsEntry(ctx, sections)
   const entries: PluginSettingsEntry[] = sections.flatMap(section => {
     const fields = configFields(new z(section.schema as Partial<z>))
-    const ns = String(section.ns), cuaOwned = cuaEntries.length > 0 && Object.hasOwn(CUA_SETTINGS_FIELDS, ns), webOwned = webEntries.length > 0 && Object.hasOwn(WEB_SETTINGS_FIELDS, ns)
+    const ns = String(section.ns)
+    const cuaOwned = cuaEntries.length > 0 && Object.hasOwn(CUA_SETTINGS_FIELDS, ns)
+    const webOwned = webEntries.length > 0 && Object.hasOwn(WEB_SETTINGS_FIELDS, ns)
     const subagentOwned = subagentEntries.length > 0 && Object.hasOwn(SUBAGENT_SETTINGS_FIELDS, ns)
     const form = !cuaOwned && !subagentOwned && !webOwned && Object.hasOwn(PRODUCT_FORMS, ns) ? PRODUCT_FORMS[ns] : undefined
+    if (form === undefined) return []
     const paths = fields.map(field => field.path.join('.'))
-    const claimed = [...(Object.hasOwn(DEDICATED_FIELDS, ns) ? DEDICATED_FIELDS[ns] ?? [] : []), ...Object.keys(form?.fields ?? {}), ...(cuaOwned ? CUA_SETTINGS_FIELDS[ns] ?? [] : []), ...(webOwned ? WEB_SETTINGS_FIELDS[ns] ?? [] : []), ...(subagentOwned ? SUBAGENT_SETTINGS_FIELDS[ns] ?? [] : [])]
-    const owned = paths.filter(path => Object.hasOwn(form?.fields ?? {}, path))
-    const advanced = section.autoGenerate === false && !cuaOwned && !webOwned && !subagentOwned ? [] : paths.filter(path => !claimed.some(claim => path === claim || path.startsWith(`${claim}.`)))
+    const owned = paths.filter(path => Object.hasOwn(form.fields, path))
+    if (owned.length === 0) return []
     const writable = ctx.settings.writable ? 'Edits apply live to this profile.' : 'This profile is read-only.'
-    const formEffect = ctx.settings.writable && form?.staged ? 'Edit the draft, then Apply to save.' : writable
+    const formEffect = ctx.settings.writable && form.staged ? 'Edit the draft, then Apply to save.' : writable
     const defaultPreset = ctx.get('agentPresets')?.defaultId
     const summary = (ns === 'agent-preset-registry' ? (defaultPreset === undefined ? undefined : formatAgentPreset(defaultPreset)) : ns === 'permission' ? ctx.get('permissionPresets')?.defaultPreset : undefined) ?? fields.filter(field => owned.includes(field.path.join('.')) && !field.secret && !field.protected
       && configValue(section.value, field.path) !== undefined).slice(0, 2)
-      .map(field => `${form?.fields[field.path.join('.')]}: ${Array.isArray(configValue(section.value, field.path)) ? `${(configValue(section.value, field.path) as unknown[]).length} selected` : fieldDisplay(field, configValue(section.value, field.path))}`).join(' · ')
-    const field = fields.find(field => field.path.join('.') === form?.inline)
+      .map(field => Array.isArray(configValue(section.value, field.path)) ? `${(configValue(section.value, field.path) as unknown[]).length} selected` : fieldDisplay(field, configValue(section.value, field.path))).join(' · ')
+    const field = fields.find(field => field.path.join('.') === form.inline)
     const values = field === undefined || field.secret || field.protected ? undefined : constantValues(field)
     // A field with a schema default is already in effect, so the row shows that
     // value rather than "not set": the reader's choice is what the schema says it
@@ -264,18 +277,76 @@ export function pluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
       path: field.path, revision: section.revision, value: choiceLabel(effective),
       choices: ctx.settings.writable ? values.map(value => ({ label: choiceLabel(value), value: JSON.stringify(value) })) : [],
     }
-    return [
-      ...(form === undefined || owned.length === 0 ? [] : [{ id: ns, namespace: ns, label: t(form.label), rawLabel: true, rawDescription: true,
-        section: form.section, fields: owned,
-        ...(inline === undefined ? { rawValue: true } : { inline }), ...(form.subgroup === undefined ? {} : { subgroup: form.subgroup }), behavior: !ctx.settings.writable ? 'Profile · Read only' : form.behavior ?? (form.staged ? 'Profile · Apply to save' : 'Profile · Saves on confirmation'), summary, keywords: Object.values(form.fields), rawKeywords: owned,
-        description: `${form.effect === undefined ? '' : `${t(form.effect)} `}${field === undefined ? '' : `${fieldDescription(section, field, fields, false, language)} · `}${t(formEffect)}` }]),
-      ...(advanced.length === 0 ? [] : [{ id: `advanced:${ns}`, namespace: ns, rawLabel: true, rawDescription: true, rawValue: true,
-        label: String(section.ns).replace(/[-_]+/gu, ' ').replace(/^./u, first => first.toUpperCase()), section: 'advanced' as const, subgroup: form === undefined ? 'Plugin configuration' : 'Additional fields', fields: advanced,
-        behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only', summary: s('{count} fields', { count: advanced.length }), summaryTone: 'muted' as const, keywords: [], rawKeywords: advanced,
-        description: `${ns} · ${s('{count} fields', { count: advanced.length })} · ${t(writable)}` }]),
-    ]
+    const summaryTone = inline === undefined ? undefined
+      : inline.value === 'On' ? 'success' as const
+        : inline.value === 'Off' ? 'muted' as const : undefined
+    return [{
+      id: ns, namespace: ns, label: t(form.label), rawLabel: true, rawDescription: true,
+      section: form.section, fields: owned,
+      ...(inline === undefined ? { rawValue: true } : { inline }),
+      ...(summaryTone === undefined ? {} : { summaryTone }),
+      ...(form.subgroup === undefined ? {} : { subgroup: form.subgroup }),
+      behavior: !ctx.settings.writable ? 'Profile · Read only' : form.behavior ?? (form.staged ? 'Profile · Apply to save' : 'Profile · Saves on confirmation'),
+      summary, keywords: Object.values(form.fields), rawKeywords: owned,
+      description: form.effect !== undefined
+        ? `${t(form.effect)}${ctx.settings.writable ? '' : ` ${t('This profile is read-only.')}`}`
+        : t(formEffect),
+    }]
   })
-  return [...entries, ...cuaEntries, ...accountSettingsEntry(ctx), ...auxiliaryModelSettingsEntry(ctx, sections), ...modelSettingsEntry(ctx, sections), ...mcpSettingsEntry(ctx, sections), ...webEntries, ...subagentEntries]
+  return [
+    ...entries,
+    ...cuaEntries,
+    ...accountSettingsEntry(ctx),
+    ...auxiliaryModelSettingsEntry(ctx, sections),
+    ...modelSettingsEntry(ctx, sections),
+    ...mcpSettingsEntry(ctx, sections),
+    ...webEntries,
+    ...subagentEntries,
+    ...forgeEntries,
+    ...timelineEntries,
+  ]
+}
+
+/**
+ * Full raw plugin configuration entries for `/plugins` (`Configure plugins`,
+ * bundle `Settings`, component `Open settings`, and `Plugin entries`).
+ * Exposes every live schema field of each configurable plugin namespace,
+ * including fields also surfaced through curated `/settings` forms and
+ * custom-page (`autoGenerate: false`) plugin namespaces.
+ */
+export function rawPluginSettingsEntries(ctx: Context): PluginSettingsEntry[] {
+  const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
+  const t = (text: string, values?: Readonly<Record<string, string | number>>): string => uiText(language, text, values)
+  const s = (text: string, values?: Readonly<Record<string, string | number>>): string => scoped(language, text, values)
+  const sections = ctx.settings.describe({ redactSecrets: true })
+  const writable = ctx.settings.writable ? 'Edits apply live to this profile.' : 'This profile is read-only.'
+  return sections.flatMap(section => {
+    const ns = String(section.ns)
+    if (DEDICATED_CUSTOM_PAGES.has(ns)) return []
+    const fields = configFields(new z(section.schema as Partial<z>))
+    const dedicated = Object.hasOwn(DEDICATED_FIELDS, ns) ? DEDICATED_FIELDS[ns] ?? [] : []
+    const paths = fields
+      .map(field => field.path.join('.'))
+      .filter(path => !dedicated.some(claim => path === claim || path.startsWith(`${claim}.`)))
+    if (paths.length === 0) return []
+    return [{
+      id: `raw:${ns}`,
+      namespace: ns,
+      rawLabel: true,
+      rawDescription: true,
+      rawValue: true,
+      label: ns,
+      section: 'advanced' as const,
+      subgroup: 'Plugin configuration',
+      fields: paths,
+      behavior: ctx.settings.writable ? 'Profile · Saves on confirmation' : 'Profile · Read only',
+      summary: s('{count} fields', { count: paths.length }),
+      summaryTone: 'muted' as const,
+      keywords: [],
+      rawKeywords: paths,
+      description: `${s('{count} fields', { count: paths.length })} · ${t(writable)}`,
+    }]
+  })
 }
 
 /** Write the displayed snapshot's revision; a concurrent change must never be silently overwritten. */
@@ -293,18 +364,31 @@ export async function setSettingsEntry(ctx: Context, entry: PluginSettingsEntry,
   ctx.tui.notice(`${form?.fields[field.path.join('.')] ?? entry.label}: saved.`, { transient: true })
 }
 
-/** Route a product row to its original owner; installation remains in /plugins. */
-export async function editSettingsEntry(ctx: Context, id: string, signal: AbortSignal, resetOnly = false): Promise<void> {
+/** Route a product row or raw plugin row to its owner; installation remains in /plugins. */
+export async function editSettingsEntry(
+  ctx: Context,
+  id: string,
+  signal: AbortSignal,
+  resetOnly = false,
+): Promise<void> {
   if (id === CUA_SETTINGS_ID) { await openCuaSettings(ctx, signal); return }
+  if (id === FORGE_SETTINGS_ID) { await openForgeSettings(ctx, signal); return }
+  if (id === TIMELINE_SETTINGS_ID) { await openTimelineSettings(ctx, signal); return }
   if (id === 'subagents:settings') { await openSubagentSettings(ctx, signal, resetOnly); return }
   if (id === 'web:settings') { await openWebSettings(ctx, signal); return }
   if (id === MCP_SETTINGS_ID) { await openMcpSettings(ctx, signal, resetOnly); return }
   if (id === 'account:deepseek') { await openAccountSettings(ctx, signal); return }
   if (id === AUXILIARY_SETTINGS_ID) { await openAuxiliaryModelSettings(ctx, signal, resetOnly); return }
   if (id === 'models:providers') { await openModelSettings(ctx, signal); return }
+  if (id.startsWith('raw:')) {
+    const rawEntry = rawPluginSettingsEntries(ctx).find(entry => entry.id === id)
+    if (rawEntry?.namespace === undefined) return
+    await editPluginSettings(ctx, rawEntry.namespace, signal, rawEntry.fields, undefined, resetOnly)
+    return
+  }
   const entry = pluginSettingsEntries(ctx).find(entry => entry.id === id)
   if (entry?.namespace === undefined) return
-  const form = entry.section === 'advanced' ? undefined : PRODUCT_FORMS[entry.namespace]
+  const form = PRODUCT_FORMS[entry.namespace]
   if (form?.staged) {
     const section = ctx.settings.describe({ redactSecrets: true }).find(section => section.ns === entry.namespace)
     if (section === undefined) return
@@ -326,7 +410,13 @@ export async function editSettingsEntry(ctx: Context, id: string, signal: AbortS
 }
 
 /** Restore only the chosen owner fields, fenced to the configuration shown by the confirmation. */
-export async function resetSettingsControl(ctx: Context, id: string, entry: PluginSettingsEntry | undefined, signal: AbortSignal, label = entry?.label ?? id): Promise<void> {
+export async function resetSettingsControl(
+  ctx: Context,
+  id: string,
+  entry: PluginSettingsEntry | undefined,
+  signal: AbortSignal,
+  label = entry?.label ?? id,
+): Promise<void> {
   if (entry !== undefined && entry.inline === undefined) { await editSettingsEntry(ctx, entry.id, signal, true); return }
   const ns = entry?.namespace ?? (id === 'agentLanguage' ? 'agent-behavior' : 'tui')
   const paths = entry?.inline === undefined ? id === 'agentLanguage' ? [['language']] : preferencePaths(id) : [[...entry.inline.path]]
@@ -352,9 +442,9 @@ export async function resetSettingsControl(ctx: Context, id: string, entry: Plug
     if (value === undefined) value = field?.schema.meta.default
     return `${path[0] === 'statusBar' && path.length === 1 ? s('Layout') : t(label)}: ${displayValue(value, language)}`
   }).join('\n')
-  const detail = `${inherited}\n${s('Only these Profile overrides will be removed.')}`
-  const choice = await ctx.tui.prompt({ title: t('Restore inherited setting'), question: t(label),
-    detail, options: [{ label: t('Restore inherited value'), value: 'restore' }], allowCustom: false, notify: false, signal })
+  const detail = `${inherited}`
+  const choice = await ctx.tui.prompt({ title: t('Reset to default'), question: t('Reset {label} to default?', { label: t(label) }),
+    detail, options: [{ label: t('Reset to default'), value: 'restore' }], allowCustom: false, notify: false, signal })
   if (choice !== 'restore' || signal.aborted) return
   if (entry?.inline !== undefined) {
     const field = configFields(new z(section.schema as Partial<z>)).find(field => field.path.join('.') === entry.inline!.path.join('.'))
@@ -376,7 +466,7 @@ export async function resetSettingsControl(ctx: Context, id: string, entry: Plug
     }
   }
   if (changes.length > 0) await ctx.settings.mutate(ns, changes, revision)
-  ctx.tui.notice(s('Inherited setting restored.'), { transient: true })
+  ctx.tui.notice(s('Reset to default.'), { transient: true })
 }
 
 export async function editPluginSettings(ctx: Context, ns: string, signal: AbortSignal, allowedFields?: readonly string[], presentation?: Pick<ProductForm, 'label' | 'fields'>, resetOnly = false): Promise<void> {
@@ -407,15 +497,19 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         ...(help === undefined ? {} : { preview: help }),
       }
     })
-    let selected = directField && !resetOnly ? '0' : await ctx.tui.prompt({ ...list, ...(currentIndex < 0 ? {} : { initialValue: String(currentIndex) }), title,
-      question: t(resetOnly ? 'Choose a setting to restore' : 'Choose a setting'),
-      options: fieldOptions().concat(presentation !== undefined && !resetOnly
-        ? [{ label: t('Restore inherited setting…'), value: 'restore', group: t('Actions'), preview: t('Remove a selected Profile override.') }]
-        : []), dismissLabel: t('Back'), signal })
+    let selected = directField && !resetOnly ? '0'
+      : resetOnly && fields.length === 1 ? '0'
+        : await ctx.tui.prompt({ ...list, filterable: fields.length > 6, ...(currentIndex < 0 ? {} : { initialValue: String(currentIndex) }), title,
+          question: t(resetOnly ? 'Reset which setting?' : 'Choose a setting'),
+          options: fieldOptions().concat(presentation !== undefined && !resetOnly
+            ? [{ label: t('Reset to default'), value: 'restore', group: t('Actions') }]
+            : []), dismissLabel: t('Back'), signal })
     if (selected === null) break
     const restore = resetOnly || selected === 'restore'
-    if (selected === 'restore') selected = await ctx.tui.prompt({ ...list, title, question: t('Choose a setting to restore'),
-      options: fieldOptions(), dismissLabel: t('Back'), signal })
+    if (selected === 'restore') {
+      selected = fields.length === 1 ? '0' : await ctx.tui.prompt({ ...list, filterable: fields.length > 6, title, question: t('Reset which setting?'),
+        options: fieldOptions(), dismissLabel: t('Back'), signal })
+    }
     if (selected === null || signal.aborted) continue
     const field = fields[Number(selected)]
     if (field === undefined || field.protected) continue
@@ -424,14 +518,14 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
     const label = fieldLabel(field)
     const action = presentation !== undefined && !restore ? 'set' : await ctx.tui.prompt({
       title: label,
-      question: t(restore ? 'Restore inherited value?' : 'Set a value or restore inheritance'),
+      question: t(restore ? 'Reset to default?' : 'Edit or reset'),
       detail: field.secret
-        ? t('Secret values are never shown. Reset removes the profile value and its paired credential reference; inherited credentials may still apply.')
+        ? t('Secret values are hidden. Reset removes this profile’s saved key.')
         : [
           s('Current: {value}', { value: fieldValueLabel(field, configValue(section.value, field.path), presentation !== undefined, language) }),
-          s('Inherited: {value}', { value: fieldValueLabel(field, configValue(section.base, field.path), presentation !== undefined, language) }),
-        ].join('\n'),
-      options: [...(restore ? [] : [{ label: t('Set value'), value: 'set' }]), { label: t('Reset to inherited'), value: 'reset' }],
+          s('Default: {value}', { value: fieldValueLabel(field, configValue(section.base, field.path) ?? field.schema.meta.default, presentation !== undefined, language) }),
+        ].join(' · '),
+      options: [...(restore ? [] : [{ label: t('Set value'), value: 'set' }]), { label: t('Reset to default'), value: 'reset' }],
       allowCustom: false, notify: false, signal,
     })
     if (action === null || signal.aborted) continue
@@ -444,7 +538,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         const permissions = ctx.get('permissionPresets')
         if (permissions === undefined) throw new Error('Permission presets are unavailable.')
         const catalog = permissions.catalog()
-        const chosen = await ctx.tui.prompt({ ...list, title: label, question: t('Choose access for new sessions'),
+        const chosen = await ctx.tui.prompt({ ...list, filterable: catalog.defaultOptions.length > 6, title: label, question: t('Choose access for new sessions'),
           detail: t('The current session keeps its access level.'), initialValue: catalog.defaultPreset,
           options: catalog.defaultOptions.map(option => ({
             label: t(option.name), value: option.value,
@@ -458,7 +552,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         const registry = ctx.get('agentPresets')
         if (registry === undefined) throw new Error('Agent presets are unavailable.')
         const presets = (await registry.list()).filter(preset => preset.broken === undefined && preset.id !== BTW_PRESET)
-        const chosen = await ctx.tui.prompt({ ...list, title: label, question: t('Choose the default for new sessions'),
+        const chosen = await ctx.tui.prompt({ ...list, filterable: presets.length > 6, title: label, question: t('Choose the default for new sessions'),
           detail: t('Existing sessions keep their preset.'), ...(registry.defaultId === undefined ? {} : { initialValue: registry.defaultId }),
           options: presets.map(preset => ({
             label: preset.name ?? formatAgentPreset(preset.id), value: preset.id,
@@ -482,6 +576,7 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         ].filter(Boolean).join('\n')
         const text = await ctx.tui.prompt({ title: label, question,
           ...(field.secret ? {} : { detail }), secret: field.secret,
+          ...(constants === undefined ? { submitLabel: t('save') } : {}),
           ...(field.secret ? {} : constants === undefined ? { initialInput: current === undefined ? '' : presentation !== undefined && field.schema.type === 'number' ? fieldDisplay(field, current) : field.schema.type === 'string' ? String(current) : JSON.stringify(current) }
             : { initialValue: JSON.stringify(current) }),
           ...(constants === undefined ? { allowCustom: true } : { allowCustom: false, options: constants.map(value => ({
@@ -492,8 +587,9 @@ export async function editPluginSettings(ctx: Context, ns: string, signal: Abort
         const value = presentation === undefined ? parseConfigValue(field, text) : parseProductValue(field, text)
         await saveValue(ctx, section, field, value)
       }
-      ctx.tui.notice(`${presentation === undefined ? `${ns}.${field.path.join('.')}` : label}: ${s(action === 'reset' ? 'inherited value restored' : 'saved')}.`, { transient: true })
+      ctx.tui.notice(`${presentation === undefined ? `${ns}.${field.path.join('.')}` : label}: ${s(action === 'reset' ? 'reset to default' : 'saved')}.`, { transient: true })
       if (directField && !resetOnly) return
+      if (resetOnly && fields.length === 1) return
     } catch (error) {
       // Secret validation messages may echo their input.
       await showSettingsError(ctx.tui, field.secret ? 'Could not save the secret. Refresh the field and check its format or credential storage.' : error instanceof Error ? error.message : String(error), signal)

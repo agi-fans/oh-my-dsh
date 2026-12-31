@@ -14,8 +14,8 @@ description: 在 /plugins 中浏览和安装第三方插件包，管理脚本审
 |---|---|
 | `配置插件` / `Configure plugins` | 打开分组设置，覆盖 Shell、子代理、网页服务、MCP、已安装插件 Config 表单与高级字段 |
 | `让 Agent 创建插件` / `Let the agent create a plugin` | 启动内置 Creator 预设（等同 `/agent creator`），不改默认预设；Creator 不可用或损坏时禁用 |
-| `插件条目` / `Plugin entries` | 查看单个插件行（模块、id、启用/加载状态、诊断）、复制详情并开关可写行；终端必需、插件管理自身与 `@agi-fans/*` 行为只读 |
-| `插件包` / `Bundles` | 管理已安装外部插件包与内置集成：`详情`、`更新`、启停、重新安装缺失包、卸载配置档案包或移除配置档案选择 |
+| `插件条目` / `Plugin entries` | 查看单个插件行（模块、id、启用/加载状态、诊断）、复制详情、打开当前生效的设置并开关可写行；终端必需、插件管理自身与 `@agi-fans/*` 行为只读 |
+| `插件包` / `Bundles` | 管理已安装外部插件包与内置集成：`详情`、含逐组件启停与 `打开设置` 的 `组件`、插件包 `设置`、`更新`、启停、重新安装缺失包、卸载配置档案包或移除配置档案选择 |
 | `连接器` / `Connectors` | 按当前运行 DSH 版本安装官方第三方连接器，并管理插件包状态、账号、授权链接与操作 |
 | `安装插件包` / `Install bundle` | 通过 npm 包名、包名加版本、Git URL、压缩包 URL 或本地绝对路径安装 |
 
@@ -27,12 +27,12 @@ description: 在 /plugins 中浏览和安装第三方插件包，管理脚本审
 
 ### 1. Git Worktrees 与自动审查（默认开启）
 
-- **Git Worktrees**（插件包 `@deepseek-ai/dsh-experimental-tool-worktree`）：该插件包 insert 两行，`worktree` 行使用 `@deepseek-ai/dsh-experimental-worktree`，`tool-worktree` 行使用 `@deepseek-ai/dsh-experimental-tool-worktree`。它添加 `enter_worktree`/`exit_worktree` 工具，以及 `/worktree` 背后的 worktree 服务，让助手在独立 Git 工作树中做实验性改动而不影响当前分支。可在 `/settings` → **`插件` → `工具` → `归档时保留 worktree`** 配置归档时是否保留（默认 `retainOnArchive: true`，会写入配置档案补丁），不需要时可在 `/plugins` → `插件包` 禁用该插件包。
+- **Git Worktrees**（插件包 `@deepseek-ai/dsh-experimental-tool-worktree`）：该插件包 insert 两行，`worktree` 行使用 `@deepseek-ai/dsh-experimental-worktree`，`tool-worktree` 行使用 `@deepseek-ai/dsh-experimental-tool-worktree`。它添加 `enter_worktree`/`exit_worktree` 工具，以及 `/worktree` 背后的 worktree 服务，让助手在独立 Git 工作树中做实验性改动而不影响当前分支。可在 `/settings` → **`功能` → `工具` → `归档时保留 worktree`** 配置归档时是否保留（默认 `retainOnArchive: true`，会写入配置档案补丁），不需要时可在 `/plugins` → `插件包` 禁用该插件包。
 - **自动审查**（`@deepseek-ai/dsh-experimental-auto-review`）：在 `/permission` 中注册会话级 `自动审查`（`Auto review`）模式，在敏感工具调用前由辅助模型审查；需按会话显式选择，从不作为默认权限级别。不需要时可在 `/plugins` → `插件包` 禁用。
 
-### 2. 终端多路复用位置上下文（在 tmux / Herdr / Zellij 中默认开启）
+### 2. 终端窗格上下文（在 tmux / Herdr / Zellij 中默认开启）
 
-**终端多路复用位置上下文**内置于产品组合，不是独立插件包：产品行 `tmux-context`（`@agi-fans/dsh-tui/multiplexer-settings`）在 `插件包` 中没有独立条目。它仅在真实受支持的 tmux、Herdr 或 Zellij 窗格内生效，在回合第一步位置变化时注入会话、标签与窗格布局上下文；不在这些环境中时零开销。开关位于 `/settings` → **`插件` → `工具` → `终端多路复用位置上下文`**。表单只提供开关；最短刷新间隔（`refreshIntervalMs`，默认 `0`）位于高级字段或 YAML 覆盖中，不在主表单里。
+**终端窗格上下文**内置于产品组合，不是独立插件包：产品行 `tmux-context`（`@agi-fans/dsh-tui/multiplexer-settings`）在 `插件包` 中没有独立条目。它仅在真实受支持的 tmux、Herdr 或 Zellij 窗格内生效，在回合第一步位置变化时注入会话、标签与窗格布局上下文；不在这些环境中时零开销。开关位于 `/settings` → **`功能` → `工具` → `终端窗格上下文`**，支持内联直接切换；最短刷新间隔（`refreshIntervalMs`，默认 `0`）保留在 `/plugins` → `配置插件`（`tmux-context`）或 YAML 覆盖中。
 
 ## 三、安装、更新与卸载第三方插件
 
@@ -44,7 +44,7 @@ description: 在 /plugins 中浏览和安装第三方插件包，管理脚本审
 - 本地目录或压缩包：`/abs/path/to/my-plugin` 或 `/abs/path/to/my-plugin.tgz`
 
 安装前会先检查 spec，显示名称、版本、描述，或拒绝原因（`invalid-spec`、`already-installed`、`not-found`、`not-a-package`、`not-a-bundle`、`network`、`unknown`）。确认时会提示已安装的宿主代码会以你的用户权限运行并影响该配置档案的所有会话。安装会显示进度与日志路径；安装阶段按 `Esc` 或 `Ctrl+C` 可取消并恢复 `package.json` 与 `pnpm-lock.yaml`（`cancelled`），但已完成的包进入 applying 阶段后不能取消。pnpm 失败或被取消会恢复 manifest 与锁文件；已下载内容可能留在 `node_modules` 或 pnpm 存储中。若 pnpm 阻止依赖脚本，`/plugins` 会显示 **依赖脚本** 与 **允许这些脚本并重试？**；审批按包名持久化在 `$OMDSH_HOME/profiles/omdsh/pnpm-workspace.yaml` 的 `allowBuilds` 中，脚本会以你的用户权限运行。结果中 `application: applied` 表示已生效；`restart-required` 会附带 `restartReason`；`overridden` 表示被更高优先级层覆盖；失败会带诊断与完整日志路径。在结果上按 `Alt+D` 查看详情。
-2. **查看详情、更新与卸载**：在 `/plugins` → **`插件包`** 中选中已安装的包，可以使用 `详情`（读取插件包的 `meta.detail` 文档或 README）、`更新`、`启用`/`停用`、文件缺失时的 `重新安装`、`卸载`（卸载并移除配置档案软件包）或 `从配置档案移除`（只取消选择不卸载）。**停用**保留依赖并只取消层选择；**启用**会把插件包追加到顺序末尾，可能改变配置优先级。更新只对支持自动更新的插件包显示：以 registry spec 保存的第三方包会列出更新的已发布版本（不相容或非插件包的版本禁用），锁定到完整 commit 的 Git 包会询问目标 Git URL 与包版本。启用 HMR 时，更新会先移除旧版本再安装目标；失败或取消会重新安装旧版本并报告恢复结果与日志；未启用 HMR 时会覆盖运行中的版本并报告 `restart-required`。本地路径与压缩包不支持自动更新，请重新安装。
+2. **查看详情、管理组件、更新与卸载**：在 `/plugins` → **`插件包`** 中选中已安装的包，可以使用 `详情`（读取插件包的 `meta.detail` 文档或 README）、`组件`（列出贡献的行及本地化名称、描述、id、状态、诊断、逐行启用/停用与 `打开设置`）、`设置`（该插件包当前可用的原始插件设置）、`更新`、`启用`/`停用`、文件缺失时的 `重新安装`、`卸载`（卸载并移除配置档案软件包）或 `从配置档案移除`（只取消选择不卸载）。**停用**保留依赖并只取消层选择；**启用**会把插件包追加到顺序末尾，可能改变配置优先级。更新只对支持自动更新的插件包显示：以 registry spec 保存的第三方包会列出更新的已发布版本（不相容或非插件包的版本禁用），锁定到完整 commit 的 Git 包会询问目标 Git URL 与包版本。启用 HMR 时，更新会先移除旧版本再安装目标；失败或取消会重新安装旧版本并报告恢复结果与日志；未启用 HMR 时会覆盖运行中的版本并报告 `restart-required`。本地路径与压缩包不支持自动更新，请重新安装。所有已激活插件的原始配置位于 `/plugins` → **`配置插件`**，面向用户的精选功能位于 `/settings` → **`功能`**。
 
 ### 方式 2：在终端用 `omdsh plugin` 命令行
 
@@ -75,7 +75,7 @@ DeepSeek 账号登录单独位于 `/settings` → **`模型` → `DeepSeek 账�
 
 ## 常见问题
 
-- **为什么某些随包自带的插件不能卸载？** Git Worktrees 插件包（`@deepseek-ai/dsh-experimental-tool-worktree`）与自动审查（`@deepseek-ai/dsh-experimental-auto-review`）随 `omdsh` 本体一起发布更新，可在 `/plugins` → `插件包` 中禁用。**终端多路复用位置上下文**内置于产品组合，根本不是独立插件包；请在 `/settings` → `插件` → `工具` 中关闭。
+- **为什么某些随包自带的插件不能卸载？** Git Worktrees 插件包（`@deepseek-ai/dsh-experimental-tool-worktree`）与自动审查（`@deepseek-ai/dsh-experimental-auto-review`）随 `omdsh` 本体一起发布更新，可在 `/plugins` → `插件包` 中禁用。**终端窗格上下文**内置于产品组合，根本不是独立插件包；请在 `/settings` → `功能` → `工具` 中关闭。
 - **安装了插件但没出现新命令？** 先查看结果与 `/plugins` → `插件条目` 中是否有 `failed`、`restart-required` 及其 `restartReason`；如果是从命令行安装的，重启一次 `omdsh`。运行 `omdsh doctor` 或 `omdsh --dump-config` 检查兼容性与本地配置，包安装失败时查看日志路径。已有会话会保留已挂载的 Agent 预设修订版本。
 - **为什么依赖脚本被阻止了？** 查看 `pendingBuilds`，通过**依赖脚本**批准，或把准确键加入 `$OMDSH_HOME/profiles/omdsh/pnpm-workspace.yaml` 的 `allowBuilds`，然后重试安装。
 

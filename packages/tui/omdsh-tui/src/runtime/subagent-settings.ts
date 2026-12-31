@@ -50,7 +50,7 @@ export function subagentSettingsEntry(ctx: Context, sections?: readonly Settings
   const allowlist = model.enabled === true && routes(model.allowedModels).length > 0
   const summary = text(ctx, allowlist ? '{depth} depth · {count} max · Allowlist' : '{depth} depth · {count} max', { depth, count })
   return [{ id: 'subagents:settings', label: 'Subagents', section: 'agent' as const, fields: [], resettable: true, summary, rawValue: true, behavior: ctx.settings.writable ? 'Profile · Apply to save' : 'Profile · Read only',
-    keywords: ['Subagent models', ...Object.values(labels)], description: 'Edit delegation limits and model choices together, then Apply to save.' }]
+    keywords: ['Subagent models', ...Object.values(labels)], description: 'Delegation depth, concurrency limit, and allowed models.' }]
 }
 
 export async function openSubagentSettings(ctx: Context, signal: AbortSignal, resetOnly = false): Promise<void> {
@@ -196,7 +196,8 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
     let input = String(value(ns, field) ?? ''), error = ''
     while (!signal.aborted) {
       const raw = await ctx.tui.prompt(askPrompt({ ...list, title: 'Subagents', question: labels[field]!,
-        detail: [text(ctx, help[field]!), text(ctx, error || 'Leave empty to restore inheritance.')].join('\n'), initialInput: input, signal }))
+        submitLabel: text(ctx, 'save'),
+        detail: error !== '' ? text(ctx, error) : [text(ctx, help[field]!), text(ctx, 'Leave empty to reset to default.')].join('\n'), initialInput: input, signal }))
       if (raw === null) return
       input = raw
       try {
@@ -212,8 +213,8 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
   }
   const restore = async (): Promise<void> => {
     const entries = fields()
-    const selected = await ctx.tui.prompt({ ...list, title: 'Subagents', question: 'Choose a setting to restore',
-      detail: text(ctx, 'Restoring inheritance changes the draft. Apply saves it.'),
+    const selected = await ctx.tui.prompt({ ...list, title: 'Subagents', question: 'Reset which setting?',
+      detail: text(ctx, 'Staged in draft until you Apply.'),
       options: entries.map(({ ns, field, draft }) => ({
         label: text(ctx, labels[field]!), value: field,
         badge: { label: summary(ns, field, draft), tone: draft.changes.has(field) ? 'warning' as const : 'muted' as const },
@@ -267,7 +268,7 @@ export async function openSubagentSettings(ctx: Context, signal: AbortSignal, re
             badge: { label: summary(ns, field, draft), tone: draft.changes.has(field) ? 'warning' as const : 'muted' as const },
             preview: text(ctx, help[field]!), disabled: !writable,
           })),
-          { label: text(ctx, 'Restore inherited setting…'), value: 'restore', group: text(ctx, 'Actions'), disabled: !writable },
+          { label: text(ctx, 'Reset to default'), value: 'restore', group: text(ctx, 'Actions'), disabled: !writable },
           ...(drafts.has(MODELS) ? [{ label: text(ctx, 'Refresh models'), value: 'refresh', group: text(ctx, 'Actions') }] : []),
           { label: text(ctx, 'Apply'), value: 'apply', group: text(ctx, 'Actions'), submitLabel: text(ctx, 'Apply'), disabled: !writable || !drafts.size },
           { label: text(ctx, 'Cancel'), value: 'cancel', tone: 'muted' as const },

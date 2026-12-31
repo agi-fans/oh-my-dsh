@@ -59,7 +59,7 @@ description: omdsh 的 4 种权限模式怎么选、审批弹窗与“记住规�
 
 ## Shell 执行超时与资源限制
 
-omdsh 按平台挂载受限 Shell（macOS / Linux 为 Bash，Windows 为 PowerShell），默认单条命令超时为 120 秒。`/settings` → **`插件` → `工具` → `Shell`** 提供默认超时和输出上限；最大超时、关闭宽限、输出/溢出上限等其他高级字段仍可在 `/plugins` → `配置插件`（Configure plugins）或 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` 中设置。长时间运行在后台的命令可随时在 `/jobs` 中查看或停止。
+omdsh 按平台挂载受限 Shell（macOS / Linux 为 Bash，Windows 为 PowerShell），默认单条命令超时为 120 秒。`/settings` → **`功能` → `工具` → `Shell`** 提供默认超时和输出上限；最大超时、关闭宽限、输出/溢出上限等其他高级字段仍可在 `/plugins` → `配置插件`（Configure plugins）或 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` 中设置。长时间运行在后台的命令可随时在 `/jobs` 中查看或停止。
 
 ## 凭据安全
 

@@ -51,7 +51,7 @@ Anchored right below the input box with **fixed left/right semantics** so number
 
 Running `/context` opens a compact live overview:
 
-- A **5×8 occupancy dot grid** aligned row-for-row with the five occupancy and session summary rows (used/window tokens, remaining budget, turns/steps, cumulative input/output, active preset and access level).
+- Occupancy shows **used / context-window tokens with percentage**, a single-line progress bar, and the **remaining budget**, followed by session statistics (turns/steps, cumulative input/output, active preset and access level).
 - Occupancy uses the calibrated `contextPressure` projection (`projectedTokens` over `contextWindow`); warning color starts at **75%** and error color at **90%**.
 - The **Cumulative provider usage** detail separates non-cache input, cache read, cache write, and output from the local projection’s `tokenUsage`.
 - An **Estimated composition** section shows heuristic estimates for **System prompt**, **Tool schemas** (watch this when many MCP servers are enabled), and **Conversation messages**; attachments are listed as unavailable. The UI explicitly notes these categories use a separate token count and do not sum to the provider-anchored occupancy projection.

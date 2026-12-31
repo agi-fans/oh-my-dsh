@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import type { TuiPrompt } from '../definition.ts'
 import { openWebSettings, webSettingsEntry } from './web-settings.ts'
-import { editSettingsEntry, pluginSettingsEntries } from './plugin-settings.ts'
+import { editSettingsEntry, pluginSettingsEntries, rawPluginSettingsEntries } from './plugin-settings.ts'
 
 type Answer = string | null | ((request: TuiPrompt) => string | null)
 function harness(answers: Answer[], language = 'en') {
@@ -43,14 +43,16 @@ function harness(answers: Answer[], language = 'en') {
 }
 
 describe('Web search and fetch settings', () => {
-  it('replaces common generic fields with one entry and retains extra configuration under Advanced', async () => {
+  it('replaces web namespaces with one entry in Settings while keeping all raw fields in /plugins', async () => {
     const h = harness([])
     try {
       const rows = pluginSettingsEntries(h.ctx)
       expect(rows.filter(row => row.section === 'integrations').map(row => row.id)).toEqual(['web:settings'])
       expect(rows.find(row => row.id === 'web:settings')?.summary).toBe('DeepSeek API')
-      expect(rows.find(row => row.id === 'advanced:web-deepseek-api')?.fields).toEqual(['searchBaseURL'])
-      expect(rows.find(row => row.id === 'advanced:web-search-deepseek')?.fields).toEqual(['apiKeyEnv'])
+      expect(rows.some(row => row.section === 'advanced')).toBe(false)
+      const raw = rawPluginSettingsEntries(h.ctx)
+      expect(raw.find(row => row.id === 'raw:web-deepseek-api')?.fields).toEqual(['count', 'searchBilling', 'fetchBilling', 'searchBaseURL'])
+      expect(raw.find(row => row.id === 'raw:web-search-deepseek')?.fields).toEqual(['maxUses', 'baseURL', 'apiKeyEnv', 'apiKey'])
       expect(h.describeSettings).toHaveBeenCalledWith({ redactSecrets: true })
       await editSettingsEntry(h.ctx, 'web:settings', h.signal)
       expect(h.prompt).toHaveBeenCalledOnce()

@@ -220,19 +220,16 @@ describe('session status line', () => {
 
   it.each([
     ['percent', 'Ctx 40%'],
-    ['bar', 'Ctx ━━━━──────'],
-    ['tokens', 'Ctx 40K/100K'],
     ['detailed', 'Ctx 40% · 40K/100K'],
   ] as const)('renders the %s context style without redundant representations', (contextStyle, expected) => {
     expect(telemetryRow({ ...stats, contextTokens: 40_000, contextWindow: 100_000 },
       contextOnly(contextStyle))).toBe(expected)
   })
 
-  it('bounds the bar while retaining numeric over-capacity information in percent mode', () => {
+  it('retains numeric over-capacity information and ignores unknown density', () => {
     const overflow = { ...stats, contextTokens: 120, contextWindow: 100 }
-    expect(telemetryRow(overflow, contextOnly('bar'))).toBe('Ctx ━━━━━━━━━━')
     expect(telemetryRow(overflow, contextOnly('percent'))).toBe('Ctx 120%')
-    expect(telemetryRow({ ...overflow, contextTokens: -1 }, contextOnly('bar'))).toBe('Ctx ──────────')
+    expect(telemetryRow({ ...overflow, contextTokens: -1 }, contextOnly('percent'))).toBe('Ctx 0%')
     // The style is a density consequence now, so an unknown density falls back
     // instead of letting a stray document pick a representation.
     expect(resolveStatusBarConfig({ density: 'nope' as never }).contextStyle).toBe('percent')

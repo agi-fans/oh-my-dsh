@@ -40,7 +40,7 @@ Suppose turn 3 went fine, but by turn 7 you realize you want to try a different 
 
 If an edit goes sideways before you have made a Git commit, File recovery snapshots act as a per-turn undo button:
 
-1. **Enable once:** Open `Settings → Plugins → Tools → File recovery snapshots` (off by default). The change takes effect on the **next turn**; from then on every new turn captures before/after file snapshots automatically.
+1. **Enable once:** Open `Settings → Features → Tools → File recovery snapshots` (off by default). The change takes effect on the **next turn**; from then on every new turn captures before/after file snapshots automatically.
 2. **Preview and restore:** Press `Esc` twice to open the Session Tree, highlight the turn you want to undo, and press **`Alt+R`**:
 - Select which files to restore (files you edited manually *after* that turn are flagged as conflicts and skipped so your own edits are never overwritten; displaced files are kept as `.omdsh-recovery-<id>.backup` backups).
 - Preview the before/after contents for each selected file.
@@ -66,7 +66,7 @@ Both `/continue` and `/retry` require an idle main session with no pending queue
 As a conversation grows, every turn sends more history, increasing latency and cost:
 
 1. **Watch the footer:** Keep an eye on `Ctx` in the second footer line. It shifts to warning color above 75% and error color above 90%.
-2. **Inspect details (`/context`):** Run `/context` to see the 5×8 occupancy grid and estimated breakdown across system prompt, tool schemas, and conversation messages. Select `Details` for full token counters and session stats, `Copy session ID`, or `Compact` directly.
+2. **Inspect details (`/context`):** Run `/context` to see used/window occupancy with percentage, a single-line progress bar, remaining budget, and the estimated breakdown across system prompt, tool schemas, and conversation messages. Select `Details` for full token counters and session stats, `Copy session ID`, or `Compact` directly.
 3. **Compact with focus (`/compact`):** Run `/compact` on its own or tell it what must survive; `Ctrl+O` can reopen the saved summary:
 
 ```text

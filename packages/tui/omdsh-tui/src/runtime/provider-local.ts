@@ -2150,8 +2150,8 @@ export class LocalTui implements TuiService {
       if (this.#pluginSettings !== binding) return
       this.#pluginSettings = undefined
       this.#pluginSettingsAbort?.abort()
-    this.#statusItemsAbort?.abort()
-    this.#statusItemsAbort = undefined
+      this.#statusItemsAbort?.abort()
+      this.#statusItemsAbort = undefined
       await this.#pluginSettingsTask
       this.#rebuildSettings([])
       if (this.#tty && !this.#disposed) this.#render()
@@ -6141,7 +6141,7 @@ export class LocalTui implements TuiService {
       { id: 'command:agent', behavior: 'Current session · Before the first prompt', group: 'General', subgroup: 'Session controls', label: 'Current session preset', description: 'Choose before the first prompt; does not change the new-session default.', value: preset === undefined ? 'Choose' : formatAgentPreset(preset), values: [], action: 'agent', ...(preset === undefined ? {} : { rawValue: true }) },
       { id: 'command:login', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign in / add API key', description: 'Sign in to a provider account or save an API key.', keywords: ['Provider credentials', 'login', 'API key', 'OAuth'], value: 'Choose provider', values: [], action: 'login' },
       { id: 'command:logout', behavior: 'Accounts and API keys', group: 'Models', subgroup: 'Accounts and API keys', label: 'Sign out / remove key', description: 'Choose a provider or account to sign out or remove locally saved credentials.', keywords: ['logout', 'credentials'], value: 'Choose provider', values: [], action: 'logout' },
-      { id: 'command:plugins', group: 'Plugins', subgroup: 'Plugin management', label: 'Manage plugins', description: 'Inspect installed entries, enable bundles, or start Creator.', value: 'Open', values: [], action: 'plugins' },
+      { id: 'command:plugins', group: 'Features', subgroup: 'Plugins', label: 'Manage plugins', description: 'Install bundles, toggle components, or edit raw plugin settings (/plugins).', value: 'Open', values: [], action: 'plugins' },
     ].filter(item => this.#runtimeCommands.some(command => command.name === item.action))
     const customBindings = Object.entries(this.#keybindings).filter(([key, action]) => DEFAULT_KEYBINDINGS[key] !== action).length
     return [

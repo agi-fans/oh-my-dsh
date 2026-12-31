@@ -59,7 +59,7 @@ To prevent over-broad auto-approvals, a remembered rule matches **only** when al
 
 ## Shell limits
 
-omdsh mounts a platform-appropriate shell (`bash` on macOS/Linux, `pwsh` on Windows) with a default 120-second timeout. `/settings` → **`Plugins` → `Tools` → `Shell`** exposes the default timeout and output limit; maximum timeout, shutdown grace, spill/output caps, and other advanced fields remain available under `/plugins` → `Configure plugins` or in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`. Long-running background commands can be inspected or stopped in `/jobs`.
+omdsh mounts a platform-appropriate shell (`bash` on macOS/Linux, `pwsh` on Windows) with a default 120-second timeout. `/settings` → **`Features` → `Tools` → `Shell`** exposes the default timeout and output limit; maximum timeout, shutdown grace, spill/output caps, and other advanced fields remain available under `/plugins` → `Configure plugins` or in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`. Long-running background commands can be inspected or stopped in `/jobs`.
 
 ## Credentials security
 

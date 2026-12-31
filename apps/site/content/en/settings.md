@@ -1,5 +1,5 @@
 ---
-description: Complete /settings guide in UI tab order (General, Models, Plugins, Terminal), including exact labels, defaults, apply timing, status-line densities, and every save location.
+description: Complete /settings guide in UI tab order (General, Models, Features, Terminal), including exact labels, defaults, apply timing, status-line densities, and every save location.
 ---
 
 # Settings
@@ -20,7 +20,7 @@ Run `/settings` (alias `/set`) to open the bottom-docked settings panel right ab
 | Trim or expand the status footer live | `Terminal` → `Status line` (updates and underlines items directly on the real footer below) |
 | Drag-to-select freely in tmux | `Terminal` → `Input` → `Mouse interaction` → `native` |
 | Get pinged when long work finishes or needs approval | `Terminal` → `Notifications` → `unfocused` (Away) |
-| Enable per-turn file undo checkpoints | `Plugins` → `Tools` → `File recovery snapshots` |
+| Enable per-turn file undo checkpoints | `Features` → `Tools` → `File recovery snapshots` |
 | Make `Enter` steer instead of queue while busy | `Terminal` → `Input` → `Send behavior while busy` → `Steer` |
 
 The sections below follow the exact tab order in `/settings`.
@@ -51,7 +51,7 @@ The sections below follow the exact tab order in `/settings`.
 | Entry | Purpose |
 |---|---|
 | **Model and reasoning** | Opens `/model` to choose the saved default model and reasoning effort, or press `Ctrl+D` there to change only the current session. |
-| **Auxiliary models** | Configures the shared auxiliary model (with live `Automatic` resolution preview), the shared reasoning effort, and per-task overrides for background tasks such as session titles, Timeline reports, translation, and Auto review. Each task can inherit the task default, use the shared auxiliary route, follow the primary model, or pick a specific model and effort; restore inherited defaults from the page or with `Ctrl+R`. |
+| **Auxiliary models** | Configures the shared auxiliary model (with live `Automatic` resolution preview), the shared reasoning effort, and per-task overrides for background tasks such as session titles, Timeline reports, and Auto review. Each task can inherit the task default, use the shared auxiliary route, follow the primary model, or pick a specific model and effort; restore inherited defaults from the page or with `Ctrl+R`. |
 | **DeepSeek account** | Signs in or out of the shared DeepSeek account, views the profile, recharge and bonus wallet balances, and account notices, or picks the `deepseek-account` route. The shared account grant lives in the managed credential store’s `records`, not in the settings patch. |
 | **Sign in / add API key** | Activates a built-in provider and stores its API key in the local credential store, signs in to a provider account flow, or adds a custom API provider. |
 | **Sign out / remove key** | Signs out of the shared account, drops a provider profile route, or deletes a locally stored API key or OAuth record. Environment credentials are left untouched. |
@@ -61,43 +61,41 @@ The sections below follow the exact tab order in `/settings`.
 
 ---
 
-## 3. Plugins
+## 3. Features
 
-Centralizes built-in tools, subagents, integrations, and optional feature toggles:
+Organizes curated product capabilities by what you want the agent to do—combining enable/disable switches with each capability's curated options—without exposing raw plugin schemas or bundle internals:
 
 ### Tools
 
-- **Shell:** The primary form exposes only **`Default timeout`** (used when a command has no explicit timeout; accepts ms, s, m, or h; applies to new commands) and **`Output limit`** (in-memory cap for each output stream, overflow spills to a temporary file; accepts B, KB, KiB, MB, MiB, GB, or GiB). Both are staged until **`Apply`**. Maximum timeout, retained spill-file limit, shutdown grace, and platform executable fields remain in `/plugins → Configure plugins` advanced entries or `cordis.patch.yml`.
-- **Tool parallelism:** Maximum parallel-safe tool calls in one step (separate from subagent concurrency and does not change subagent capacity); edits save immediately and apply to subsequent tool batches.
+- **Shell:** Exposes **`Default timeout`** (used when a command has no explicit timeout; accepts ms, s, m, or h; applies to new commands) and **`Output limit`** (in-memory cap for each output stream, overflow spills to a temporary file; accepts B, KB, KiB, MB, MiB, GB, or GiB). Both are staged until **`Apply`**. Maximum timeout, retained spill-file limit, shutdown grace, and platform executable fields remain under `/plugins` → `Configure plugins` (namespace `bash` or `pwsh`) or in `cordis.patch.yml`.
+- **Parallel tool calls:** Maximum parallel-safe tool calls in one step (separate from subagent concurrency and does not change subagent capacity); edits save immediately and apply to subsequent tool batches.
+- **Computer use:** Available on macOS and Windows only (off by default in omdsh, even though upstream defaults it on; Linux leaves the rows disabled). Opening the row manages enablement and curated options together: enabling or disabling mounts or unloads the native desktop provider live without restarting, withdraws or exposes `cua` inside `run_code` under the `code` (PTC) preset and `cua_run_code` under other presets, and registers the upstream `computer-use` skill while enabled. The page shows Accessibility and Screen Recording state on macOS, desktop session/window capture/privilege on Windows, and allows requesting or opening system permission settings (after granting Screen Recording on macOS, choose **Quit & Reopen** or toggle Computer use off and on). It controls whether the model may send system-wide mouse and keyboard input (`blockSystemInput`; allowed by default once enabled—block it to keep automation window-only), and lists saved per-application allow/deny decisions with options to ask again or clear them. On first application access a one-time notice appears; application and system-input approvals use a 30-second Host timeout by default, the TUI shows a countdown, and `Ctrl+T` or starting an answer holds it.
 - **File recovery snapshots:** Off by default. Captures per-turn snapshots for new Turns (changes apply to the next Turn; existing snapshots remain readable) so you can restore files with `Alt+R` in the Session Tree. Restore is blocked under `Read only`. See [Sessions and recovery](sessions.md#3-recovering-turn-files-file-recovery-snapshots).
-- **Multiplexer location context:** On by default and active only inside real POSIX tmux, Herdr, or Zellij panes; appends session, pane, and layout context when the pane layout changes and has zero overhead outside those multiplexers. The minimum refresh interval remains an advanced plugin field or YAML setting; changes apply to the next Turn.
-- **Computer use:** Available on macOS and Windows only (off by default in omdsh, even though upstream defaults it on; Linux leaves the rows disabled). Enabling or disabling mounts or unloads the native desktop provider live without restarting, withdraws or exposes `cua` inside `run_code` under the `code` (PTC) preset and `cua_run_code` under other presets, and registers the upstream `computer-use` skill while enabled. The page shows Accessibility and Screen Recording state on macOS, desktop session/window capture/privilege on Windows, and allows requesting or opening system permission settings (after granting Screen Recording on macOS, choose **Quit & Reopen** or toggle Computer use off and on). It controls whether the model may send system-wide mouse and keyboard input (`blockSystemInput`; allowed by default once enabled—block it to keep automation window-only), and lists saved per-application allow/deny decisions with options to ask again or clear them. On first application access a one-time notice appears; application and system-input approvals use a 30-second Host timeout by default, the TUI shows a countdown, and `Ctrl+T` or starting an answer holds it.
-- **Keep worktrees when archiving:** Shown when Git Worktrees is enabled; defaults to `true` so archiving a session in `/resume` keeps its worktree. Turning it off removes clean, unreferenced worktree checkouts on archive while keeping the branch.
+- **Record file changes:** On by default. Writes to the managed feature-toggle block in `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` (preserving comments, hand-written rows, and `!!js` expressions) and applies live when supported or on the next launch. Turning it off skips Git snapshots for future turns and removes the `Changed` summary/`/diff turn` backing data.
+- **Keep worktrees on archive:** Shown when Git Worktrees is enabled; defaults to `true` so archiving a session in `/resume` keeps its worktree. Turning it off removes clean, unreferenced worktree checkouts on archive while keeping the branch.
+- **Terminal pane context:** On by default and active only inside real POSIX tmux, Herdr, or Zellij panes; appends session, pane, and layout context when the pane layout changes and has zero overhead outside those multiplexers. The minimum refresh interval (`refreshIntervalMs`) remains under `/plugins` → `Configure plugins` (`tmux-context`) or YAML; changes apply to the next Turn.
 
-### Agents / Subagents
+### Agents
 
 - **Subagents:** One staged form edits delegation limits and model choices together, then **`Apply`** saves:
 - **Delegation depth (`maxDepth`)**: defaults to `1` (main agent depth `0`, direct children `1`); a tool’s own depth limit takes precedence and changes apply to future delegations.
 - **Concurrent subagents (`maxActiveSubagents`)**: defaults to `8` (from the published Harness schema); counts live subagents at every depth under one main agent, excluding the main agent, and lowering it does not stop existing children.
 - **Default model (`defaultModel`)**: optional route used when a delegation does not specify a model, applied independently of the model allowlist; leave unset (`Inherit parent model`) to inherit the parent route.
 - **Model selection / Allowed models**: `enabled` turns on the allowed-model allowlist for the next delegation in every session; enabling requires at least one selected provider/model route. Forked children keep the parent route; disabling keeps the saved list. Use `Refresh models` if a provider catalog fails.
+- **Agent team:** Off by default. Controls whether new sessions start with the shared `/team` task board enabled automatically; you can still toggle any session with `/team`.
+- **Timeline task tree:** Off by default. Opening the row manages enablement (written to the managed block in `cordis.patch.yml`, applying live when supported) and curated options together: **`Timed reports`** (off by default because reports use background auxiliary-model calls), **`Report interval`** (when timed reports are on, accepting durations such as `15m`, `30m`, or `1h`), **`Language`** (`Follow UI`, `Match conversation`, or an explicit language), and **`Allow Todo alongside Timeline`**. Advanced fields such as `rollupFactors`, reminder cadence, and prompt templates remain under `/plugins` → `Configure plugins` (`timeline`).
+- **Session history tools:** On by default (managed block in `cordis.patch.yml`). Five tools that let the model search, trace, and read its own earlier sessions (`session_search`, `session_trace`, and related); turning it off removes those five tool schemas from every request.
+- **Repeated tool reminder:** On by default (managed block in `cordis.patch.yml`). Nudges the model out of identical tool-call loops; turning it off removes the advisory text those nudges inject into context.
 
 ### Integrations
 
+- **Web search and fetch:** Staged form for search and fetch providers. Defaults are the hosted `deepseek-search-api` and `deepseek-fetch-api` (avoiding local proxy/DNS failures); fallbacks are `DeepSeek (legacy)` (`deepseek-official`) and `Direct fetch` (`http`, which accesses localhost/internal networks with local DNS). Results per search is 1–50; search/fetch billing is `Automatic`, `DeepSeek account`, or `API key`; the legacy Messages provider also exposes endpoint, model, token limit, search limit, API version, and API key. Changes save on **`Apply`**. Low-level rate limits, custom endpoints, and credential-reference overrides remain under `/plugins` → `Configure plugins` (`web-deepseek-api`, `web-search-deepseek`).
 - **MCP servers:** Opens the live `/mcp` manager to add `stdio` or Streamable HTTP servers, enable/disable, `Probe connection`, `Restart server`, authorize OAuth in the browser, sign out, remove, or restore inherited definitions without restarting omdsh. `${credential:NAME}` templates resolve from the local credential store; static `.dsh/mcp.json` and `$OMDSH_HOME/mcp.json` servers continue to mount alongside runtime servers. See [Skills and MCP](skills-and-mcp.md).
-- **Web search and fetch:** Staged form for search and fetch providers. Defaults are the hosted `deepseek-search-api` and `deepseek-fetch-api` (avoiding local proxy/DNS failures); fallbacks are `DeepSeek (legacy)` (`deepseek-official`) and `Direct fetch` (`http`, which accesses localhost/internal networks with local DNS). Results per search is 1–50; search/fetch billing is `Automatic`, `DeepSeek account`, or `API key`; the legacy Messages provider also exposes endpoint, model, token limit, search limit, API version, and API key. Changes save on **`Apply`**.
+- **Forge PR/MR:** Off by default; requires the `gh` or `glab` CLI. Opening the row manages enablement (enabling all four Forge rows in `cordis.patch.yml` and exposing `/pr`) and curated **`GitHub hosts`** / **`GitLab hosts`** lists (comma-separated hostnames, including GitHub Enterprise Server and self-hosted GitLab). Additional Forge timeouts and batch limits remain under `/plugins` → `Configure plugins` (`forge-github`, `forge-gitlab`) or `cordis.patch.yml`.
 
-### Optional features
+### Plugins
 
-Toggle individual optional capabilities to trim context, runtime cost, or transcript noise. Each toggle writes only the managed block inside `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml` (keeping comments, hand-written rows, and `!!js` expressions), changing the row’s Loader `disabled` option. **Changes do not apply live:** they take effect on the **next launch**, or after the host’s configuration watcher recomposes the tree. Returning a toggle to the shipped default removes its override.
-
-| Toggle | Default | Effect |
-|---|---|---|
-| **Record file changes** | On | Records changed files and per-turn comparisons; off skips Git snapshots for future turns and removes the `Changed` summary/`/diff turn` backing data. |
-| **Session history tools** | On | Five tools that let the model search, trace, and read its own earlier sessions (`session_search`, `session_trace`, and related); off removes those five tool schemas from every request. |
-| **Repeat-tool reminder** | On | Nudges the model out of identical tool-call loops; off removes the advisory text those nudges inject into context. |
-| **Forge PR/MR integration (experimental)** | Off | Enables four Forge rows and `/pr`/`/mr` to inspect bound change requests, checks, and review threads, quote feedback, and perform supported actions; requires the `gh` or `glab` CLI. |
-| **Timeline task tree (experimental)** | Off | Enables Timeline task trees, the one-line progress bar, and historical reports (`Alt+T` or bare `/timeline`); timed report generation stays off until enabled in plugin settings. |
+- **Manage plugins:** Single jump entry at the bottom of **Features** that opens `/plugins` to install bundles, toggle individual components, inspect diagnostics, or edit raw configuration fields for any active plugin.
 
 ---
 
@@ -172,7 +170,7 @@ Changes under `Status line` **update immediately on the live status footer benea
 
 Credential resolution precedence is **stored file > launch environment > project `.env` > `$OMDSH_HOME/.env`**. `/login` writes the stored file and leaves environment variables untouched; `/logout` removes only stored entries. Environment-owned credentials are never replaced or removed by `/login`/`/logout`: when the active credential is owned by the launch environment or a `.env` file, `/login` refuses to replace it and names the source to change or unset before restarting.
 
-`/settings` has no top-level **Advanced** tab. Unclaimed built-in plugin fields stay out of Settings and can be edited in `/plugins → Configure plugins` advanced entries or directly in the profile patch; third-party plugin schemas still receive generated validation forms under `/plugins → Configure plugins`. See [Sessions and recovery](sessions.md#8-local-data-files) for the full local file map.
+`/settings` shows only curated product settings and never dumps raw plugin schemas or bundle internals. Raw plugin configuration—including unclaimed fields, `system-prompt`, custom-page (`autoGenerate: false`) plugin namespaces, and per-component Enable/Disable switches—lives under `/plugins` (`Configure plugins`, `Bundles` → `Components` / `Settings`, or `Plugin entries`) and directly in the profile patch; disabled plugins expose configuration once their component is enabled. See [Sessions and recovery](sessions.md#8-local-data-files) for the full local file map.
 
 ## Related
 

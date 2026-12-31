@@ -49,7 +49,7 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 |---|---|
 | `/plan [off\|<message>]` | Enter Plan mode (optionally sending an initial prompt with attachments); `off` exits. |
 | `/plans [latest\|<number>]` | Reopen plans submitted in this session (`exit_plan_mode`) in the full scrollable Markdown reader, including after approval, revision, or dismissal. |
-| `/btw <question>` (alias `/side`) | Ask a read-only side question against committed conversation context without polluting the main thread. |
+| `/btw <question>` | Ask a read-only side question against committed conversation context without polluting the main thread. |
 | `/queue [resume]` | Inspect, edit, reorder, promote to steer, or delete pending messages (`Alt+Q`); `/queue resume` wakes messages parked after an interrupt (also `Alt+Enter` inside the queue). |
 | `/goal [<objective>\|edit <objective>\|pause\|resume\|clear]` | Set or manage a multi-turn session goal (`Alt+G` opens the panel). |
 | `/team [on\|off\|status]` | Toggle Agent Teams (`on`/`off`), open the interactive shared task board (`/team`), or print a Markdown summary (`/team status`). |
@@ -73,12 +73,12 @@ Type `/` in the input box to search commands by name, alias, description, or loc
 
 | Command | Action |
 |---|---|
-| `/context` | Open the live 5×8 occupancy grid, estimated breakdown, and session stats, with `Details`, `Copy session ID`, and `Compact` actions. |
+| `/context` | Open the live occupancy summary with used/window tokens and percentage, a single-line progress bar, remaining budget, session stats, and estimated breakdown, with `Details`, `Copy session ID`, and `Compact` actions. |
 | `/diff [branch\|uncommitted\|unstaged\|staged\|path\|turn [number]]` | Open the interactive diff viewer for `uncommitted` (default), `branch`, `unstaged`, or `staged` Git scopes, one file, or a saved turn snapshot (`/diff turn`); switch scopes (`C`) and run explicit per-file or batch Git actions (`S` stage, `U` unstage, `X` restore/delete with confirmation, `Shift+S` stage all, `Shift+U` unstage all). |
 | `/trajectory` | Inspect turns, steps, and tool calls with duration, status, decoded input/result, and raw events; supports slowest-first (`s`), errors-only (`e`), and full search (`/`). |
 | `/mcp` | Manage live MCP servers (add, enable/disable, `Probe`, `Restart`, remove, and OAuth authorize/re-authorize/cancel/sign out), inspect static `mcp.json` registration, available tools and resources, and the last 10 calls with recorded outcomes. |
 | `/plugins` | Install/update/remove plugins, manage `Bundles` and `Connectors`, configure built-in integrations (Worktree, Auto review) and installed plugins, or launch `/agent creator`. |
-| `/pr [url\|discover]` (alias `/mr`) | With Forge integration enabled, inspect and act on change requests bound to this session: track a URL, auto-detect and discover the current Git branch (`/pr discover`), review My reviews, view diffs in the shared reader, browse checks and review threads, reply to or resolve/unresolve threads, quote feedback into the composer, and run confirmed Forge actions (merge, auto-merge, update branch, rerun failed checks, ready/draft/close/reopen). GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
+| `/pr [url\|discover]` | With Forge integration enabled, inspect and act on change requests bound to this session: track a URL, auto-detect and discover the current Git branch (`/pr discover`), review My reviews, view diffs in the shared reader, browse checks and review threads, reply to or resolve/unresolve threads, quote feedback into the composer, and run confirmed Forge actions (merge, auto-merge, update branch, rerun failed checks, ready/draft/close/reopen). GitHub reads `gh auth login` credentials and ignores `GH_TOKEN`/`GITHUB_TOKEN`. |
 | `/tools` | Search every tool visible to the agent and read its full description. |
 
 ## `/diff`, file attachments, and image viewer

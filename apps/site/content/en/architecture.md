@@ -48,7 +48,7 @@ packages/tui/omdsh-tui/             @agi-fans/dsh-tui
 | Plugins, bundles, connectors, profile composition | `/plugins`, `omdsh plugin`, `omdsh --dump-config` | [Plugins and integrations](plugins.md), [Command line](cli.md) | `@agi-fans/oh-my-dsh` `profile/plugin`; DSH `app-boot` and plugin manager |
 | Diagnostics, footer, context, trajectory, diff, doctor, logs | Footer, `/context`, `/trajectory`, `/diff`, `/mcp`, `omdsh doctor` | [Status and diagnostics](observability.md), [Performance and limits](performance.md) | DSH `session-stats`/`token-meter`/`session-persistence`; TUI views; `@agi-fans/oh-my-dsh` doctor |
 | CLI, scripting, pipe mode, completions | `omdsh`, `omdsh exec --json`, `omdsh doctor`, `omdsh completions` | [Command line](cli.md) | `@agi-fans/oh-my-dsh` CLI/boot/exec; TUI plain line reader |
-| Optional features: CUA, Timeline, Forge, toggles | `/settings` → `Plugins` → `Optional features`, `/timeline`, `/pr` | [Settings](settings.md), [Observability](observability.md) | Row-level composition in `cordis.yml` + Profile patch; DSH `cua`, experimental Forge/Timeline plugins |
+| Optional features: CUA, Timeline, Forge, toggles | `/settings` → `Features`, `/timeline`, `/pr` | [Settings](settings.md), [Observability](observability.md) | Row-level composition in `cordis.yml` + Profile patch; DSH `cua`, experimental Forge/Timeline plugins |
 
 ## 3. Runtime composition and configuration layers
 

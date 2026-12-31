@@ -49,7 +49,7 @@ description: omdsh 全部斜杠命令参考：会话与上下文、模型与配�
 |---|---|
 | `/plan [off\|<任务描述>]` | 进入计划模式（可附带首个规划请求和附件），`off` 退出。 |
 | `/plans [latest\|<序号>]` | 在完整可滚动的 Markdown 阅读器中重新打开本会话提交过的计划文档（`exit_plan_mode`），批准、修改或关闭后仍可随时回看。 |
-| `/btw <问题>`（别名 `/side`） | 基于当前已提交对话发起一次只读旁路提问，不污染主对话上下文。 |
+| `/btw <问题>` | 基于当前已提交对话发起一次只读旁路提问，不污染主对话上下文。 |
 | `/queue [resume]` | 查看、编辑、调序、升级为插话或删除待处理消息（`Alt+Q` 等效）；`/queue resume` 可唤醒中断后暂停的队列（在队列面板中按 `Alt+Enter` 等效）。 |
 | `/goal [<目标>\|edit <目标>\|pause\|resume\|clear]` | 设定或管理跨回合长期目标（`Alt+G` 打开管理面板）。 |
 | `/team [on\|off\|status]` | 开启/关闭当前会话的 Agent Teams 共享任务板，或用 `/team` 打开交互面板、`/team status` 打印文本总览。 |
@@ -73,12 +73,12 @@ description: omdsh 全部斜杠命令参考：会话与上下文、模型与配�
 
 | 命令 | 作用 |
 |---|---|
-| `/context` | 查看 5×8 实时上下文占用网格、估算组成和会话统计，支持打开完整 `详情`、复制会话 ID 或直接 `压缩`。 |
+| `/context` | 查看实时上下文占用摘要：已用/总容量 Token 与百分比、单行进度条、剩余预算、会话统计与估算组成，支持打开完整 `详情`、复制会话 ID 或直接 `压缩`。 |
 | `/diff [branch\|uncommitted\|unstaged\|staged\|路径\|turn [回合号]]` | 打开交互式 Diff 阅读器查看 `uncommitted`（默认）、`branch`、`unstaged`、`staged` 四种 Git 范围、单个文件或某回合快照（`/diff turn`）；支持切换对比范围（`C`）与显式文件操作（`S` 暂存、`U` 取消暂存、`X` 确认后恢复/删除、`Shift+S` 暂存全部、`Shift+U` 取消暂存全部）。 |
 | `/trajectory` | 查看回合、步骤和每次工具调用的耗时、状态、输入、结果与原始事件；支持按耗时排序（`s`）、仅看报错（`e`）和全记录搜索（`/`）。 |
 | `/mcp` | 管理实时 MCP 服务器（添加、启停、`探测`、`重启`、移除，以及 OAuth 授权、重新授权、取消授权、退出登录），查看静态 `mcp.json` 注册状态、可用工具与资源，以及最近 10 次调用的记录结果。 |
 | `/plugins` | 安装/更新/卸载插件包、管理插件包与官方连接器、管理内置扩展（Worktree / 自动审查）、配置已安装插件，或启动 `/agent creator`。 |
-| `/pr [URL\|discover]`（别名 `/mr`） | 启用 Forge 集成后查看并操作绑定到当前会话的变更请求：跟踪 URL、自动识别当前 Git 远程与分支（`/pr discover`）、查看我的评审、复用阅读器查看 Diff、浏览检查项与评审讨论、回复或标记解决/重新打开讨论、引用反馈到输入框，以及确认后执行合并、自动合并、更新分支、重跑失败检查和状态切换（ready/draft/close/reopen）。GitHub 读取 `gh auth login` 凭据库，并忽略 `GH_TOKEN`/`GITHUB_TOKEN`。 |
+| `/pr [URL\|discover]` | 启用 Forge 集成后查看并操作绑定到当前会话的变更请求：跟踪 URL、自动识别当前 Git 远程与分支（`/pr discover`）、查看我的评审、复用阅读器查看 Diff、浏览检查项与评审讨论、回复或标记解决/重新打开讨论、引用反馈到输入框，以及确认后执行合并、自动合并、更新分支、重跑失败检查和状态切换（ready/draft/close/reopen）。GitHub 读取 `gh auth login` 凭据库，并忽略 `GH_TOKEN`/`GITHUB_TOKEN`。 |
 | `/tools` | 搜索当前对模型可见的所有工具并阅读完整说明。 |
 
 ## `/diff`、文件附件与图片阅读器

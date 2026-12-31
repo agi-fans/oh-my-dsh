@@ -78,9 +78,6 @@
   - id: auxiliary-model-timeline-report
     name: '@deepseek-ai/dsh-auxiliary-model/slot'
 
-  - id: auxiliary-model-translation
-    name: '@deepseek-ai/dsh-auxiliary-model/slot'
-
   - id: auxiliary-model-auto-review
     name: '@deepseek-ai/dsh-auxiliary-model/slot'
 
@@ -746,7 +743,7 @@
 
   # Built-in desktop Computer Use (macOS and Windows). Upstream 0.3.0-rc.3
   # changed `ui-cua.enabled` to default true; omdsh keeps it explicitly off.
-  # Turning it on in `/settings → Plugins → Tools` live-mounts the exclusive
+  # Turning it on in `/settings → Features → Tools` live-mounts the exclusive
   # registry and the host platform's native provider without a restart. Linux
   # leaves both rows disabled.
   - id: ui-cua
@@ -778,7 +775,7 @@
         config:
           agentPreset: code
 
-  # Opt-in Forge integration (`/settings -> Plugins -> Optional features`).
+  # Opt-in Forge integration (`/settings -> Features -> Integrations -> Forge PR/MR`).
   # All four rows are host-only; the Web review panel is intentionally omitted.
   - id: forge
     name: '@deepseek-ai/dsh-experimental-forge'

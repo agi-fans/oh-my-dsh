@@ -12,36 +12,39 @@ import type ConnectorAccounts from '../runtime/connector-accounts.ts'
 import { startCreator } from './session-configuration.ts'
 import { registerCommands } from './registration.ts'
 import { askPrompt, confirmPrompt } from '../prompt-intents.ts'
-import { editSettingsEntry, pluginSettingsEntries } from '../runtime/plugin-settings.ts'
+import { editSettingsEntry, rawPluginSettingsEntries } from '../runtime/plugin-settings.ts'
 import { readReference } from '../runtime/reference-reader.ts'
 import { createPromptBrowser } from '../runtime/prompt-browser.ts'
 import { resolveUiLanguage, uiText, uiTextScoped } from '../locale/index.ts'
+import {
+  bundleStatus,
+  browseBundleComponents,
+  browseRowSettings,
+  changeSummary,
+  localizedText,
+  pluginForRow,
+  pluginReadOnly,
+  readOnlyReasonText,
+  RETIRED_BUNDLES,
+  settingsForRow,
+  type PluginComponentSurface,
+} from '../runtime/plugin-components.ts'
 import type { TuiDocumentPosition, TuiPrompt } from '../definition.ts'
 import { openExternal } from './open-external.ts'
+
+export { pluginReadOnly } from '../runtime/plugin-components.ts'
 
 export const name = 'omdsh-command-plugins'
 export const inject = ['commands', 'pluginManager', 'tui']
 
-// Removing the command's own presentation or session owner during its awaited
-// handler would make disposal wait for the operation that caused disposal.
-const TERMINAL_OWNERS = new Set([
-  'commands', 'agent', 'session', 'agent-preset-registry', 'tools', 'llm',
-  'settings', 'config-editor', 'credentials', 'agent-default-model',
-  'session-persistence', 'session-projection', 'authorization', 'approval',
-  'user-questions', 'plan-mode', 'working-directory',
-])
-
-export function pluginReadOnly(row: PluginInfo): string | undefined {
-  if (row.moduleName.startsWith('@agi-fans/') || TERMINAL_OWNERS.has(row.patchId ?? '')) return 'terminal-required'
-  return row.readOnlyReason
-}
-
-function changeSummary(result: ChangeResult): string {
-  const selection = result.application === 'cancelled' || result.application === 'failed' || result.enabled === undefined
-    ? '' : result.enabled ? ' · enabled' : ' · disabled'
-  const restart = result.application === 'restart-required' && result.restartReason !== undefined
-    ? ` · restart required (${result.restartReason})` : ''
-  return `${result.target}: ${result.application}${selection}${restart}`
+function componentSurface(ctx: Context, configurationCtx: Context | undefined): PluginComponentSurface {
+  return {
+    pluginManager: ctx.pluginManager,
+    ...(configurationCtx === undefined ? {} : { settingsCtx: configurationCtx }),
+    prompt: request => ctx.tui.prompt(request),
+    ...(ctx.tui.copyText === undefined ? {} : { copyText: (text: string, label?: string) => ctx.tui.copyText!(text, label) }),
+    language: () => resolveUiLanguage(ctx.tui.prefs?.().uiLanguage),
+  }
 }
 
 export function changeText(result: ChangeResult): string {
@@ -94,11 +97,6 @@ async function readChangeDetails(ctx: Context, result: ChangeResult | undefined,
     if (signal.aborted || action !== 'copy') return
     await ctx.tui.copyText?.(text, result.target)
   }
-}
-
-function bundleStatus(row: BundleInfo): string {
-  if (row.availability === 'missing') return row.installed ? 'Package unavailable' : 'Not installed'
-  return `Installed · ${row.enabled ? 'Enabled' : 'Disabled'}`
 }
 
 const list = { filterable: true, allowCustom: false, notify: false }
@@ -283,19 +281,26 @@ async function chooseBundleUpdate(ctx: Context, row: BundleInfo, signal: AbortSi
   return undefined
 }
 
-async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSignal): Promise<ChangeResult | undefined> {
+async function inspectPluginEntry(
+  ctx: Context,
+  row: PluginInfo,
+  signal: AbortSignal,
+  configurationCtx?: Context,
+): Promise<ChangeResult | undefined> {
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   const t = (text: string) => uiText(language, text)
-  const description = row.meta?.description
-  const introduction = typeof description === 'string' ? description : description?.[language] ?? description?.en
+  const introduction = localizedText(row.meta?.description, language)
   const reason = pluginReadOnly(row)
+  const allSettings = configurationCtx === undefined ? [] : rawPluginSettingsEntries(configurationCtx)
+  const settings = settingsForRow(allSettings, { rowId: row.patchId ?? String(row.entryId), moduleName: row.moduleName }, row)
+  const surface = componentSurface(ctx, configurationCtx)
   const text = [
     `${t('Module')}  ${row.moduleName}`,
     `${t('Plugin entry')}  ${row.patchId ?? row.entryId}`,
     `${t('Status')}  ${t(row.enabled ? 'Enabled' : 'Disabled')}`,
     `${t('Load state')}  ${row.fiberPhase ?? t('Not mounted')}`,
     ...(introduction === undefined ? [] : ['', introduction]),
-    ...(reason === undefined ? [] : ['', `${t('Read-only')}  ${reason === 'terminal-required' ? t('Required by the terminal.') : reason}`]),
+    ...(reason === undefined ? [] : ['', `${t('Read-only')}  ${readOnlyReasonText(t, reason)}`]),
     ...(row.diagnostic === undefined ? [] : ['', t('Diagnostic'), row.diagnostic]),
     ...(row.meta?.error === undefined ? [] : ['', t('Diagnostic'), row.meta.error]),
   ].join('\n')
@@ -307,9 +312,14 @@ async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSi
       onDocumentPosition: value => { position = value },
       options: [{ label: 'Back', value: 'back' },
         ...(ctx.tui.copyText === undefined ? [] : [{ label: 'Copy details', value: 'copy' }]),
+        ...(configurationCtx !== undefined && settings.length > 0 ? [{ label: 'Open settings', value: 'settings' }] : []),
         ...(reason === undefined ? [{ label: row.enabled ? 'Disable' : 'Enable', value: 'toggle' }] : [])] })
     if (signal.aborted || action === null || action === 'back') return
     if (action === 'copy') await ctx.tui.copyText?.(text, t('Plugin entry'))
+    if (action === 'settings' && configurationCtx !== undefined && settings.length > 0) {
+      await browseRowSettings(surface, settings, row.patchId ?? row.moduleName, signal)
+      continue
+    }
     if (action === 'toggle' && reason === undefined) {
       const confirmed = await confirmPrompt(request => ctx.tui.prompt(request), { localize: ['title', 'options'],
         title: 'Plugin entry', question: row.moduleName, acceptLabel: row.enabled ? 'Disable' : 'Enable', cancelLabel: null, signal })
@@ -322,14 +332,9 @@ async function inspectPluginEntry(ctx: Context, row: PluginInfo, signal: AbortSi
   }
 }
 
-/** Retired bundled Codex/Claude providers no longer shipped by omdsh. */
-const RETIRED_BUNDLES = new Set([
-  '@deepseek-ai/dsh-subagent-codex',
-  '@deepseek-ai/dsh-subagent-claude-code',
-])
-
-async function browseBundles(ctx: Context, signal: AbortSignal): Promise<void> {
+async function browseBundles(ctx: Context, configurationCtx: Context | undefined, signal: AbortSignal): Promise<void> {
   const browse = createPromptBrowser(request => ctx.tui.prompt(request))
+  const surface = componentSurface(ctx, configurationCtx)
   const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
   let result: ChangeResult | undefined
   while (!signal.aborted) {
@@ -340,6 +345,7 @@ async function browseBundles(ctx: Context, signal: AbortSignal): Promise<void> {
         description: [
           row.version ?? row.installTarget?.version ?? '',
           uiText(language, bundleStatus(row)),
+          ...(row.rows.length === 0 ? [] : [uiText(language, '{count} components', { count: row.rows.length })]),
           ...(row.error === undefined ? [] : [row.error.diagnostic ?? row.error.code]),
         ].filter(Boolean).join(' · '),
       })), signal })
@@ -358,11 +364,19 @@ async function browseBundles(ctx: Context, signal: AbortSignal): Promise<void> {
       const canReadDetail = typeof ctx.pluginManager.readBundleDetail === 'function'
         && (row.availability !== 'missing' || row.installTarget !== undefined)
       const canUpdate = row.readOnlyReason === undefined && row.update !== undefined && typeof ctx.pluginManager.updateBundle === 'function'
+      const hasComponents = row.rows.length > 0
+      const plugins = configurationCtx === undefined && !hasComponents ? [] : await ctx.pluginManager.listPlugins()
+      const allSettings = configurationCtx === undefined ? [] : rawPluginSettingsEntries(configurationCtx)
+      const bundleSettings = [...new Map(row.rows.flatMap(component =>
+        settingsForRow(allSettings, component, pluginForRow(plugins, component))).map(entry => [entry.id, entry])).values()]
       choice = await ctx.tui.prompt({ localize: ['question', 'options', 'actions'], title: row.name, question: 'Manage bundle', ...changeFeedback(result),
         detail: [detail, row.readOnlyReason, changeFeedback(result).detail].filter(Boolean).join('\n\n'),
         ...(choice === null ? {} : { initialValue: choice }),
         options: [
           ...(canReadDetail ? [{ label: 'Details', value: 'detail', group: 'Info' }] : []),
+          ...(hasComponents ? [{ label: uiText(language, 'Components ({count})', { count: row.rows.length }), value: 'components', group: 'Info' }] : []),
+          ...(configurationCtx !== undefined && bundleSettings.length > 0
+            ? [{ label: uiText(language, 'Settings ({count})', { count: bundleSettings.length }), value: 'settings', group: 'Info' }] : []),
           ...(row.readOnlyReason === undefined ? [
             ...(row.installTarget === undefined || row.availability === 'installation' ? [] : [{ label: row.availability === 'missing' ? 'Install' : 'Reinstall', value: 'install', group: 'Actions' }]),
             ...(canUpdate ? [{ label: 'Update', value: 'update', group: 'Actions' }] : []),
@@ -372,6 +386,15 @@ async function browseBundles(ctx: Context, signal: AbortSignal): Promise<void> {
         ], dismissLabel: 'Back', allowCustom: false, notify: false, signal })
       if (signal.aborted || choice === null) break
       if (choice === 'result:') { await readChangeDetails(ctx, result, signal); continue }
+      if (choice === 'components' && hasComponents) {
+        const change = await browseBundleComponents(surface, row.name, signal)
+        if (change !== undefined) result = change
+        continue
+      }
+      if (choice === 'settings' && configurationCtx !== undefined && bundleSettings.length > 0) {
+        await browseRowSettings(surface, bundleSettings, row.name, signal)
+        continue
+      }
       if (choice === 'detail' && canReadDetail) {
         try {
           const doc = await ctx.pluginManager.readBundleDetail(row.name, language)
@@ -745,31 +768,14 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
     if (action === 'configure') {
       if (configurationCtx === undefined) continue
       while (!signal.aborted) {
-        const entries = pluginSettingsEntries(configurationCtx).filter(entry => ['tools', 'agent', 'integrations', 'advanced'].includes(entry.section ?? 'advanced'))
+        const entries = rawPluginSettingsEntries(configurationCtx)
         const language = resolveUiLanguage(ctx.tui.prefs?.().uiLanguage)
         const t = (text: string) => uiText(language, text)
-        const groupLabel = (section: string | undefined): string => section === 'tools' ? t('Tools')
-          : section === 'agent' ? t('Agents') : section === 'integrations' ? t('Integrations') : t('Other settings')
-        const groupOrder = [t('Tools'), t('Agents'), t('Integrations'), t('Other settings'), t('Additional fields'), t('Plugin configuration')]
-        const groupRank = (group: string | undefined): number => {
-          const index = group === undefined ? -1 : groupOrder.indexOf(group)
-          return index < 0 ? groupOrder.length : index
-        }
-        const options = entries.map(entry => {
-          const detail = entry.summary ?? entry.description
-          const advanced = entry.section === 'advanced'
-          const primary = advanced ? entries.find(other => other.section !== 'advanced' && other.id === entry.namespace) : undefined
-          const baseLabel = entry.rawLabel === true ? entry.label : t(entry.label)
-          const label = advanced
-            ? `${t('Advanced')} · ${primary === undefined ? baseLabel : primary.rawLabel === true ? primary.label : t(primary.label)}`
-            : baseLabel
-          return {
-            label,
-            value: entry.id,
-            group: advanced ? t(entry.subgroup ?? 'Plugin configuration') : groupLabel(entry.section),
-            description: entry.rawDescription === true || entry.rawValue === true ? detail : t(detail),
-          }
-        }).sort((left, right) => groupRank(left.group) - groupRank(right.group))
+        const options = entries.map(entry => ({
+          label: entry.rawLabel === true ? entry.label : t(entry.label),
+          value: entry.id,
+          description: entry.rawDescription === true ? entry.description : t(entry.description),
+        })).sort((left, right) => left.label.localeCompare(right.label))
         const id = await browse({ localize: ['title', 'question', 'actions'], ...list, title: 'Plugin settings', question: 'Choose a plugin to configure',
           options, signal })
         if (id === null || signal.aborted) break
@@ -800,11 +806,11 @@ async function manage(ctx: Context, invocation: CommandInvocation, signal: Abort
         if (id === 'result:') { await readChangeDetails(ctx, entryResult, signal); continue }
         const row = rows.find(row => row.entryId === id)
         if (row === undefined || signal.aborted) break
-        const change = await inspectPluginEntry(ctx, row, signal)
+        const change = await inspectPluginEntry(ctx, row, signal, configurationCtx)
         if (change !== undefined) entryResult = change
       }
     } else if (action === 'bundles') {
-      await browseBundles(ctx, signal)
+      await browseBundles(ctx, configurationCtx, signal)
     } else if (action === 'connectors') {
       await browseConnectors(ctx, signal, onSuperseded)
     } else if (action === 'install') {

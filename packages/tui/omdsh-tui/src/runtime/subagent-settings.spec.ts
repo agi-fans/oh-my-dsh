@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { SettingsDescriptor, SettingsPathOp } from '@deepseek-ai/dsh-settings'
 import type { TuiPrompt } from '../definition.ts'
 import { openSubagentSettings } from './subagent-settings.ts'
-import { editSettingsEntry, pluginSettingsEntries } from './plugin-settings.ts'
+import { editSettingsEntry, pluginSettingsEntries, rawPluginSettingsEntries } from './plugin-settings.ts'
 
 type Answer = string | null | ((request: TuiPrompt) => string | null | Promise<string | null>)
 const MODELS = 'subagent-model-selection-settings'
@@ -46,13 +46,13 @@ function harness(answers: Answer[], language = 'en') {
 }
 
 describe('combined subagent settings', () => {
-  it('replaces both entries, retains advanced fields, and only reads when opened', async () => {
+  it('replaces both entries in Settings while keeping full raw fields in /plugins', async () => {
     const h = harness([])
     try {
       const entries = pluginSettingsEntries(h.ctx)
-      expect(entries.map(row => row.id)).toEqual(['advanced:subagent', 'subagents:settings'])
-      expect(entries[0]?.fields).toEqual(['extra'])
+      expect(entries.map(row => row.id)).toEqual(['subagents:settings'])
       expect(entries.find(row => row.id === 'subagents:settings')?.summary).toBe('1 depth · 8 max')
+      expect(rawPluginSettingsEntries(h.ctx).find(row => row.id === 'raw:subagent')?.fields).toContain('extra')
       await editSettingsEntry(h.ctx, 'subagents:settings', h.signal)
       expect(h.mutate).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }
@@ -107,7 +107,7 @@ describe('combined subagent settings', () => {
     const h = harness(['allowedModels', 'cancel'])
     try {
       await editSettingsEntry(h.ctx, 'subagents:settings', h.signal, true)
-      expect(h.prompt.mock.calls[0]![0].question).toBe('Choose a setting to restore')
+      expect(h.prompt.mock.calls[0]![0].question).toBe('Reset which setting?')
       expect(h.prompt.mock.calls[1]![0].options?.find(row => row.value === 'allowedModels')?.badge?.label).toContain('Draft')
       expect(h.mutate).not.toHaveBeenCalled()
     } finally { await h.ctx.fiber.dispose() }

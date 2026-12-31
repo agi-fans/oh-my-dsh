@@ -396,16 +396,19 @@ function statusSettingItems(prefs: TuiPrefs): SettingItem[] {
  * but the write lands in the Profile patch rather than this row's volatile
  * config, so it is applied through the `features` apply domain instead.
  */
-function featureSettingItems(features: FeatureStates): SettingItem[] {
-  return FEATURE_TOGGLES.map(feature => ({
-    id: `feature:${feature.id}`,
-    group: 'Optional features',
-    label: feature.label,
-    description: `${feature.description} Saved in profile; applies live when supported.`, behavior: 'Profile · Applies after reload or restart',
-    value: features[feature.id] === false ? 'off' : 'on',
-    values: COLOR_VALUES,
-    summaryTone: features[feature.id] === false ? 'muted' : 'success',
-  }))
+function featureSettingItems(features: FeatureStates, plugins?: readonly PluginSettingsEntry[]): SettingItem[] {
+  const ownedPanels = new Set((plugins ?? []).map(entry => entry.id))
+  return FEATURE_TOGGLES
+    .filter(feature => feature.panelId === undefined || !ownedPanels.has(feature.panelId))
+    .map(feature => ({
+      id: `feature:${feature.id}`,
+      group: feature.group,
+      label: feature.label,
+      description: feature.description, behavior: 'Profile · Applies live when supported',
+      value: features[feature.id] === false ? 'off' : 'on',
+      values: COLOR_VALUES,
+      summaryTone: features[feature.id] === false ? 'muted' : 'success',
+    }))
 }
 
 /** Product-owned rows shown in `/settings` (OMP settings-list cycle widgets). */
@@ -531,7 +534,7 @@ export function createSettings(
 
 
 interface SettingsSection {
-  id: 'general' | 'models' | 'plugins' | 'terminal'
+  id: 'general' | 'models' | 'features' | 'terminal'
   label: string
   start: number
   end: number
@@ -598,9 +601,11 @@ function settingGroups(state: Omit<SettingsState, 'selected'>): { id: SettingsSe
       ],
     },
     { id: 'models' as const, label: 'Models', items: modelItems },
-    { id: 'plugins' as const, label: 'Plugins', items: groupSettingItems(
-      [...actions('Plugins'), ...owned('tools', 'Tools'), ...owned('agent', 'Agents'), ...owned('integrations', 'Integrations'), ...(state.features === undefined ? [] : featureSettingItems(state.features))],
-      ['Plugin management', 'Tools', 'Agents', 'Integrations', 'Other settings', 'Optional features'], 'Other settings') },
+    { id: 'features' as const, label: 'Features', items: groupSettingItems(
+      [...owned('tools', 'Tools'), ...owned('agent', 'Agents'), ...owned('integrations', 'Integrations'),
+        ...(state.features === undefined ? [] : featureSettingItems(state.features, state.plugins)),
+        ...actions('Features'), ...actions('Plugins')],
+      ['Tools', 'Agents', 'Integrations', 'Plugins'], 'Tools') },
     { id: 'terminal' as const, label: 'Terminal', items: [...generalSettingItems(state.prefs, state.editors).map(item => ({ ...item,
       behavior: ['checkUpdates', 'startupChangelog'].includes(item.id) ? 'Profile · Saves immediately · Next launch' : 'Profile · Saves immediately',
       resettable: true, group: ['theme', 'colors', 'motion', 'mathMode', 'mermaidMode', 'hideThinking', 'terminalTitle', 'terminalState'].includes(item.id) ? 'Appearance'
@@ -748,7 +753,7 @@ export function applySettingsEvent(state: SettingsState, event: KeyEvent): Setti
   }
   if ((event.type === 'key' && event.id === 'enter') || (event.type === 'text' && event.value === ' ')) {
     const selected = tuiSettingItems(state.prefs, state.agent, state.features, state.plugins, state.editors, state.actions)[state.selected]
-    if (selected?.id.startsWith('plugin:') && (event.type === 'key' || selected.values.length === 0)) return { kind: 'open-plugin', id: selected.id.slice('plugin:'.length) }
+    if (selected?.id.startsWith('plugin:') && selected.values.length === 0) return { kind: 'open-plugin', id: selected.id.slice('plugin:'.length) }
   }
   if (event.type === 'text' && event.value === ' ') return cycleSelected(state)
   if (event.type !== 'key') return { kind: 'ignore' }
@@ -962,7 +967,8 @@ export function renderSettings(
   }
   const fullHint = matches !== undefined ? 'Type filter · ↑↓ select · ←→ change · Enter edit · Tab sections · Esc clear/back'
     : selected?.action !== undefined ? 'Enter open · Tab sections · / search · Esc back'
-      : selected?.id.startsWith('plugin:') === true ? `Enter configure${selected.values.length > 0 ? ' · ←→ change' : ''} · Tab sections · / search${selected.resettable ? ' · Ctrl+R reset' : ''} · Esc back`
+      : selected?.id.startsWith('plugin:') === true
+        ? `${selected.values.length > 0 ? '←→ / Enter change' : 'Enter configure'} · Tab sections · / search${selected.resettable ? ' · Ctrl+R reset' : ''} · Esc back`
         : selected?.id.startsWith('statusItem:') === true
           ? 'Space show/hide · / search · Ctrl+R reset · Esc back'
           : selected?.resettable === false ? '←→ change · Tab sections · / search · Esc back' : settingsHints()
@@ -992,9 +998,11 @@ function renderSettingRow(
   // selection has to win, or the reader cannot tell which row the cursor is on.
   const displayValue = item.id === 'uiLanguage'
     ? ({ auto: 'Auto', 'zh-CN': '简体中文', en: 'English' } as Record<string, string>)[item.value] ?? item.value
-    : item.id.startsWith('statusItem:') ? item.value === 'shown' ? 'on' : 'off' : item.value
+    : item.id.startsWith('statusItem:') ? item.value === 'shown' ? 'On' : 'Off'
+      : item.value === 'on' ? 'On' : item.value === 'off' ? 'Off' : item.value
   const rawValue = moving ? theme.text('moving') : item.rawValue === true ? displayValue : theme.text(displayValue)
-  const valueTone = item.summaryTone ?? (selected ? undefined : item.swatch)
+  const booleanTone = displayValue === 'On' ? 'success' as const : displayValue === 'Off' ? 'muted' as const : undefined
+  const valueTone = selected ? undefined : (item.summaryTone ?? item.swatch ?? booleanTone)
   const row: ListRow = {
     label: item.rawLabel === true ? item.label : theme.text(item.label),
     ...(item.sample === undefined ? {} : { description: item.sample }),

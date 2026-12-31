@@ -53,7 +53,7 @@ describe('native plugin management', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 
-  it('groups primary plugin forms apart from advanced fields in Configure plugins', async () => {
+  it('lists every live plugin namespace with all raw fields in Configure plugins', async () => {
     const h = await harness(['configure', null, null], {
       writable: true,
       describe: () => [
@@ -66,18 +66,16 @@ describe('native plugin management', () => {
       await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
       const configure = h.prompt.mock.calls.find(([request]) => request.title === 'Plugin settings')![0]
       const options = configure.options ?? []
-      const groups = options.map(option => option.group)
-      expect(groups.filter((group, index) => group !== groups[index - 1])).toEqual(['Tools', 'Integrations', 'Additional fields', 'Plugin configuration'])
-      expect(options.find(option => option.value === 'bash')).toMatchObject({ group: 'Tools', label: 'Shell' })
-      expect(options.find(option => option.value === 'web')).toMatchObject({ group: 'Integrations', label: 'Web providers' })
-      expect(options.find(option => option.value === 'advanced:web')).toMatchObject({ group: 'Additional fields', label: 'Advanced · Web providers' })
-      expect(options.find(option => option.value === 'advanced:custom')).toMatchObject({ group: 'Plugin configuration', label: 'Advanced · Custom' })
+      expect(options.map(option => option.value)).toEqual(['raw:bash', 'raw:custom', 'raw:web'])
+      expect(options.find(option => option.value === 'raw:bash')).toMatchObject({ label: 'bash', description: expect.stringContaining('2 fields') })
+      expect(options.find(option => option.value === 'raw:web')).toMatchObject({ label: 'web', description: expect.stringContaining('2 fields') })
+      expect(options.find(option => option.value === 'raw:custom')).toMatchObject({ label: 'custom', description: expect.stringContaining('1 fields') })
     } finally { await h.ctx.fiber.dispose() }
   })
 
   it('saves configuration and credentials through their sibling provider scopes', async () => {
     const mutate = vi.fn(async () => {}), set = vi.fn(async (_reference: string, _value: string) => {})
-    const h = await harness(['configure', 'advanced:custom', '0', 'set', 'test-token', null, null], {
+    const h = await harness(['configure', 'raw:custom', '0', 'set', 'test-token', null, null], {
       writable: true, describe: () => [{ ns: 'custom', revision: 7,
         schema: z.object({ apiKey: z.string().role('secret'), apiKeyEnv: z.string() }).toJSON(),
         value: {}, base: {}, user: {} }], mutate,
@@ -90,6 +88,24 @@ describe('native plugin management', () => {
         { op: 'unset', path: ['apiKey'] },
         { op: 'set', path: ['apiKeyEnv'], value: set.mock.calls[0]![0] },
       ], 7)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('lists and edits custom-page plugin configuration from Configure plugins', async () => {
+    const h = await harness(['configure', 'raw:forge-github', null, null], {
+      writable: true,
+      describe: () => [{ ns: 'forge-github', revision: 1, autoGenerate: false,
+        schema: z.object({ hosts: z.array(z.string()) }).toJSON(),
+        value: { hosts: ['github.com'] }, base: {}, user: {} }],
+    })
+    try {
+      await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
+      const configure = h.prompt.mock.calls[1]![0]
+      expect(configure.options).toContainEqual(expect.objectContaining({
+        value: 'raw:forge-github', label: 'forge-github',
+      }))
+      expect(h.prompt.mock.calls[2]![0]).toMatchObject({ title: 'forge-github', question: 'Choose a setting' })
+      expect(h.prompt.mock.calls[2]![0].options?.map(option => option.label)).toEqual(['hosts'])
     } finally { await h.ctx.fiber.dispose() }
   })
 
@@ -360,8 +376,8 @@ it('returns through configuration and bundle parents with their filters intact',
   h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'installation', installed: false,
     enabled: false, optional: false, removable: false, rows: [], overrides: [] }] as never)
   h.prompt.mockResolvedValueOnce('configure').mockImplementationOnce(async request => {
-    Object.assign(promptBrowserState(request)!, { query: 'custom', selected: 'advanced:custom' })
-    return 'advanced:custom'
+    Object.assign(promptBrowserState(request)!, { query: 'custom', selected: 'raw:custom' })
+    return 'raw:custom'
   }).mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce('bundles')
     .mockImplementationOnce(async request => {
       Object.assign(promptBrowserState(request)!, { query: 'codex', selected: bundle })
@@ -370,7 +386,7 @@ it('returns through configuration and bundle parents with their filters intact',
   try {
     expect((await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal))?.result.kind).toBe('success')
     expect(h.prompt.mock.calls[3]![0].title).toBe('Plugin settings')
-    expect(promptBrowserState(h.prompt.mock.calls[3]![0])).toMatchObject({ query: 'custom', selected: 'advanced:custom' })
+    expect(promptBrowserState(h.prompt.mock.calls[3]![0])).toMatchObject({ query: 'custom', selected: 'raw:custom' })
     const bundleAt = h.prompt.mock.calls.findIndex(([request]) => request.title === bundle)
     expect(bundleAt).toBeGreaterThan(0)
     expect(h.prompt.mock.calls[bundleAt]![0]).toMatchObject({ title: bundle })
@@ -397,3 +413,94 @@ it('shows a compact installation result and opens copyable full logs on demand',
     expect(h.commandOutput).not.toHaveBeenCalled()
   } finally { await h.ctx.fiber.dispose() }
 })
+
+it('lists bundle components with metadata and toggles an addressable row', async () => {
+  const bundle = '@deepseek-ai/dsh-experimental-tool-worktree'
+  const worktree = { rowId: 'worktree', moduleName: '@deepseek-ai/dsh-experimental-worktree', entryId: 'include:worktree',
+    meta: { title: { en: 'Worktree service' }, description: { en: 'Create named Git worktrees.' } } }
+  const toolRow = { ...row, entryId: 'include:tool-worktree', patchId: 'tool-worktree',
+    moduleName: '@deepseek-ai/dsh-experimental-tool-worktree', enabled: true, fiberPhase: 'active',
+    meta: { title: { en: 'Git worktrees' }, description: { en: 'Work on a new branch in a separate worktree.' } } } as PluginInfo
+  const h = await harness(['bundles', bundle, 'components', 'tool-worktree', 'toggle', 'accept'])
+  h.manager.listPlugins.mockResolvedValue([worktreeRow(), toolRow])
+  h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'installation', installed: false,
+    enabled: true, optional: false, removable: false, overrides: [],
+    rows: [worktree, { rowId: 'tool-worktree', moduleName: toolRow.moduleName, entryId: toolRow.entryId, meta: toolRow.meta }] }] as never)
+  h.manager.setPluginEnabled.mockResolvedValue({ ...changed, target: 'tool-worktree', enabled: false })
+  try {
+    await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
+    expect(h.prompt.mock.calls[1]![0].options?.[0]?.description).toContain('2 components')
+    const bundleDetail = h.prompt.mock.calls[2]![0]
+    expect(bundleDetail.options).toContainEqual(expect.objectContaining({ label: 'Components (2)', value: 'components', group: 'Info' }))
+    expect(bundleDetail.options?.some(option => option.value === 'settings')).toBe(false)
+    const list = h.prompt.mock.calls[3]![0]
+    expect(list).toMatchObject({ title: bundle, question: 'Choose a component to inspect' })
+    expect(list.options).toContainEqual(expect.objectContaining({
+      label: 'Git worktrees', value: 'tool-worktree',
+      preview: 'Work on a new branch in a separate worktree.',
+      description: 'tool-worktree · Enabled · active',
+      badge: { label: 'Enabled', tone: 'success' },
+    }))
+    expect(list.options).toContainEqual(expect.objectContaining({ label: 'Worktree service', value: 'worktree', description: 'worktree · Enabled · Not mounted' }))
+    const detail = h.prompt.mock.calls[4]![0]
+    expect(detail).toMatchObject({ title: 'Git worktrees', presentation: 'document' })
+    expect(detail.documentSource?.text).toContain('Component  tool-worktree')
+    expect(detail.documentSource?.text).toContain('Module  @deepseek-ai/dsh-experimental-tool-worktree')
+    expect(detail.documentSource?.text).toContain('Status  Enabled')
+    expect(detail.documentSource?.text).toContain('Work on a new branch in a separate worktree.')
+    expect(detail.options?.map(option => option.value)).toEqual(['back', 'toggle'])
+    expect(h.prompt.mock.calls[5]![0]).toMatchObject({ title: 'Component', question: 'Git worktrees' })
+    expect(h.manager.setPluginEnabled).toHaveBeenCalledWith(toolRow.entryId, false)
+    expect(h.prompt.mock.calls[6]![0].detail).toContain('tool-worktree: applied · disabled')
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+it('opens a disabled component settings page from a bundle with custom settings pages', async () => {
+  const bundle = '@scope/forge-pack'
+  const forgeRow = { ...row, entryId: 'include:forge-github', patchId: 'forge-github',
+    moduleName: '@deepseek-ai/dsh-experimental-forge-github', meta: { title: { en: 'GitHub forges' },
+      description: { en: 'Read pull requests with gh.' } } } as PluginInfo
+  const h = await harness(['bundles', bundle, 'components', 'forge-github', 'settings', null, 'back'], {
+    writable: true, describe: () => [{ ns: 'forge-github', revision: 3, autoGenerate: false,
+      schema: z.object({ hosts: z.array(z.string()), timeoutMs: z.number() }).toJSON(),
+      value: { hosts: ['github.com'], timeoutMs: 30_000 }, base: { hosts: ['github.com'], timeoutMs: 30_000 }, user: {} }],
+  })
+  h.manager.listPlugins.mockResolvedValue([forgeRow])
+  h.manager.listBundles.mockResolvedValue([{ name: bundle, official: true, availability: 'installation', installed: false,
+    enabled: true, optional: false, removable: false, overrides: [],
+    rows: [{ rowId: 'forge-github', moduleName: forgeRow.moduleName, entryId: forgeRow.entryId, meta: forgeRow.meta }] }] as never)
+  try {
+    await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
+    const bundleDetail = h.prompt.mock.calls[2]![0]
+    expect(bundleDetail.options).toContainEqual(expect.objectContaining({ label: 'Settings (1)', value: 'settings', group: 'Info' }))
+    const detail = h.prompt.mock.calls[4]![0]
+    expect(detail.options).toContainEqual(expect.objectContaining({ label: 'Open settings', value: 'settings' }))
+    const editor = h.prompt.mock.calls[5]![0]
+    expect(editor).toMatchObject({ title: 'forge-github', question: 'Choose a setting' })
+    expect(editor.options?.map(option => option.label)).toEqual(['hosts', 'timeoutMs'])
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+it('opens matching settings from a Plugin entry detail', async () => {
+  const forgeRow = { ...row, entryId: 'include:forge-github', patchId: 'forge-github',
+    moduleName: '@deepseek-ai/dsh-experimental-forge-github',
+    meta: { description: { en: 'Read pull requests with gh.' } } } as PluginInfo
+  const h = await harness(['entries', forgeRow.entryId, 'settings', null, 'back'], {
+    writable: true, describe: () => [{ ns: 'forge-github', revision: 3, autoGenerate: false,
+      schema: z.object({ hosts: z.array(z.string()) }).toJSON(),
+      value: { hosts: ['github.com'] }, base: { hosts: ['github.com'] }, user: {} }],
+  })
+  h.manager.listPlugins.mockResolvedValue([forgeRow])
+  try {
+    await h.ctx.commands.execute(h.agent, '/plugins', [], new AbortController().signal)
+    const detail = h.prompt.mock.calls[2]![0]
+    expect(detail.documentSource?.text).toContain('Read pull requests with gh.')
+    expect(detail.options).toContainEqual(expect.objectContaining({ label: 'Open settings', value: 'settings' }))
+    expect(h.prompt.mock.calls[3]![0]).toMatchObject({ title: 'forge-github', question: 'Choose a setting' })
+  } finally { await h.ctx.fiber.dispose() }
+})
+
+function worktreeRow(): PluginInfo {
+  return { entryId: 'include:worktree', patchId: 'worktree', moduleName: '@deepseek-ai/dsh-experimental-worktree',
+    enabled: true, fiberPhase: null } as PluginInfo
+}

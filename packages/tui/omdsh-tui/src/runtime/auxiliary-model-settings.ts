@@ -264,8 +264,8 @@ async function restoreAuxiliaryDefaults(ctx: Context, signal: AbortSignal): Prom
   }
   const choice = await ctx.tui.prompt({
     ...list,
-    title: 'Restore inherited setting',
-    question: 'Choose an auxiliary setting to restore',
+    title: 'Reset to default',
+    question: 'Reset which setting?',
     options: [
       ...(targets.length > 1 ? [{ label: text(ctx, 'All auxiliary model overrides'), value: '@all', badge: { label: text(ctx, '{count} sections', { count: targets.length }), tone: 'warning' as const } }] : []),
       ...targets.map(item => ({ label: item.label, value: item.ns })),
@@ -276,12 +276,11 @@ async function restoreAuxiliaryDefaults(ctx: Context, signal: AbortSignal): Prom
   if (choice === null || signal.aborted) return
   const chosen = choice === '@all' ? targets : targets.filter(item => item.ns === choice)
   const confirmed = await confirmPrompt(request => ctx.tui.prompt(request), {
-    title: text(ctx, 'Restore inherited setting'),
+    title: text(ctx, 'Reset to default'),
     question: choice === '@all'
-      ? text(ctx, 'Restore all auxiliary model overrides?')
-      : text(ctx, 'Restore inherited setting for {label}?', { label: chosen[0]!.label }),
-    detail: text(ctx, 'Only these Profile overrides will be removed.'),
-    acceptLabel: text(ctx, 'Restore inherited value'),
+      ? text(ctx, 'Reset all auxiliary model overrides to default?')
+      : text(ctx, 'Reset {label} to default?', { label: chosen[0]!.label }),
+    acceptLabel: text(ctx, 'Reset to default'),
     cancelLabel: text(ctx, 'Cancel'),
     signal,
   })
@@ -290,7 +289,7 @@ async function restoreAuxiliaryDefaults(ctx: Context, signal: AbortSignal): Prom
     const ok = await mutateChecked(ctx, item.ns, item.revision, [{ op: 'unset', path: ['model'] }, { op: 'unset', path: ['reasoningEffort'] }], signal)
     if (!ok) return
   }
-  ctx.tui.notice(text(ctx, 'Inherited setting restored.'), { transient: true })
+  ctx.tui.notice(text(ctx, 'Reset to default.'), { transient: true })
 }
 
 async function editSharedModel(ctx: Context, section: SettingsDescriptor, catalog: CatalogSnapshot, preview: Route | 'primary' | null, signal: AbortSignal): Promise<void> {
@@ -311,7 +310,7 @@ async function editSharedModel(ctx: Context, section: SettingsDescriptor, catalo
       ...(item.description === undefined ? {} : { preview: item.description }),
     })),
     ...(Object.hasOwn(object(section.user), 'model')
-      ? [{ label: text(ctx, 'Restore inherited value'), value: '@unset', group: text(ctx, 'Actions'), tone: 'muted' as const }]
+      ? [{ label: text(ctx, 'Reset to default'), value: '@unset', group: text(ctx, 'Actions'), tone: 'muted' as const }]
       : []),
   ]
   const choice = await ctx.tui.prompt({
@@ -598,7 +597,7 @@ export async function openAuxiliaryModelSettings(ctx: Context, signal: AbortSign
         group: text(ctx, 'Actions'),
       },
       ...(canWrite && anyOverride
-        ? [{ label: text(ctx, 'Restore inherited setting…'), value: '@restore', group: text(ctx, 'Actions') }]
+        ? [{ label: text(ctx, 'Reset to default'), value: '@restore', group: text(ctx, 'Actions') }]
         : []),
     ]
     const choice = await ctx.tui.prompt({

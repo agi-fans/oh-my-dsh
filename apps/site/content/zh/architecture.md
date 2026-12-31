@@ -48,16 +48,16 @@ packages/tui/omdsh-tui/             @agi-fans/dsh-tui
 | 插件、bundle、连接器与 Profile 组合 | `/plugins`、`omdsh plugin`、`omdsh --dump-config` | [插件与内置集成](plugins.md)、[命令行](cli.md) | `@agi-fans/oh-my-dsh` `profile/plugin`；DSH `app-boot` 与插件管理器 |
 | 诊断、状态栏、上下文、轨迹、Diff、doctor、日志 | 状态栏、`/context`、`/trajectory`、`/diff`、`/mcp`、`omdsh doctor` | [状态与诊断](observability.md)、[性能与边界](performance.md) | DSH `session-stats`/`token-meter`/`session-persistence`；TUI 视图；`@agi-fans/oh-my-dsh` doctor |
 | CLI、脚本模式、管道模式与补全 | `omdsh`、`omdsh exec --json`、`omdsh doctor`、`omdsh completions` | [命令行](cli.md) | `@agi-fans/oh-my-dsh` CLI/boot/exec；TUI 纯文本行读取器 |
-| 可选功能：CUA、Timeline、Forge 与开关 | `/settings` → `插件` → `可选功能`、`/timeline`、`/pr` | [设置](settings.md)、[状态与诊断](observability.md) | `cordis.yml` + Profile 补丁的行级组合；DSH `cua`、实验性 Forge/Timeline 插件 |
+| 可选功能：CUA、Timeline、Forge 与开关 | `/settings` → `功能`、`/timeline`、`/pr` | [设置](settings.md)、[状态与诊断](observability.md) | `cordis.yml` + Profile 补丁的行级组合；DSH `cua`、实验性 Forge/Timeline 插件 |
 
 ## 三、运行时组合概览与配置层次
 
 [`apps/omdsh/config/cordis.yml`](https://github.com/agi-fans/oh-my-dsh/blob/main/apps/omdsh/config/cordis.yml) 将以下模块组合到用户的 `$OMDSH_HOME/profiles/omdsh` 之上：
 
 - **基础设施与模型**：Cordis Loader、DeepSeek 账户/API Key 双路由与本地 OAuth 回调宿主、多服务商适配器、凭据库、设置与默认模型；
-- **会话与安全保护**：持久化 JSONL 会话；SQLite FTS5 **trigram** 全文搜索索引（在标题、提问、回复、思考与工具文本上建立 trigram 倒排与 CJK 二元组；位于 `cache/session-search.sqlite` 的可丢弃缓存）；会话标题与统计计量；审批规则（`approval-rules`）；文件恢复快照（`file-recovery`）；每轮改动汇总（`workspace-changes`）；spill、工具结果剪枝、图片卸载与重复工具提醒；
+- **会话与安全保护**：持久化 JSONL 会话；SQLite FTS5 **trigram** 全文搜索索引（在标题、提问、回复、思考与工具文本上建立 trigram 倒排与 CJK 二元组；位于 `cache/session-search.sqlite` 的可丢弃缓存）；会话标题与统计计量；审批规则（`approval-rules`）；文件恢复快照（`file-recovery`）；每轮改动汇总（`workspace-changes`）；spill、工具结果剪枝、图片卸载与重复调用提醒；
 - **平台工具与工作流**：按平台挂载单套 Shell（POSIX `bash` / Windows `pwsh`）、持久交互终端（`terminal`）、后台任务（`jobs`）、定时提醒（`schedule`）、网页搜索抓取、Todo、`/goal`、`/plan` 与 `/btw` 旁路提问；
-- **预设与多智能体**：`Standard` / `PTC` / `Minimal` / `Creator` 预设、三种子智能体通道（`subagent`、`subagent_fork`、`subagent_isolated`）、按会话开启的 Agent Teams（`/team`），以及 Git Worktrees、自动审查与终端多路复用位置上下文扩展；
+- **预设与多智能体**：`Standard` / `PTC` / `Minimal` / `Creator` 预设、三种子智能体通道（`subagent`、`subagent_fork`、`subagent_isolated`）、按会话开启的 Agent Teams（`/team`），以及 Git Worktrees、自动审查与终端窗格上下文扩展；
 - **扩展协议**：文件系统 Skills 与上游 GitHub 技能入口解析（`dsh-upstream-skills`）、实时 `/mcp` 服务器管理、静态 `mcp.json` 与只读 `lsp.json` 语言服务器；
 - **终端层**：本地 TUI Provider、工具展示桥、人机审批交互适配器、斜杠命令集与 Runner。
 

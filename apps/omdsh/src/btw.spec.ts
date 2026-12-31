@@ -128,7 +128,7 @@ describe('composed side consultation', () => {
   }, 35_000)
   it('uses the current model without tools and retains a separate session record without a private topic index', async () => {
     const root = home()
-    const turn = await bootTuiTurn({ preset: 'code', home: root, input: '/side Explain the approach\n',
+    const turn = await bootTuiTurn({ preset: 'code', home: root, input: '/btw Explain the approach\n',
       patch: '- id: session-title-llm\n  disabled: true\n' })
     expect(turn.status, turn.output).toBe(0)
     expect(turn.bodies, turn.output).toHaveLength(1)

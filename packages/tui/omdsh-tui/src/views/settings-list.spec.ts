@@ -87,15 +87,16 @@ describe('tuiSettingItems / applySettingValue', () => {
     const entry = { id: 'advisor', label: '咨询 🐳', description: 'Inherited', section: 'integrations' as const, namespace: 'advisor',
       inline: { path: ['allowModelConsultations'], revision: 7, value: 'On', choices: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }] } }
     const state = createSettings(prefs, 'plugin:advisor', undefined, undefined, [entry])
-    for (const event of [key('left'), key('right'), { type: 'text' as const, value: ' ' }]) {
+    for (const event of [key('left'), key('right'), key('enter'), { type: 'text' as const, value: ' ' }]) {
       expect(applySettingsEvent(state, event)).toEqual({ kind: 'set-plugin', entry, value: 'false' })
     }
-    expect(applySettingsEvent(state, key('enter'))).toEqual({ kind: 'open-plugin', id: 'advisor' })
     expect(state.prefs).toEqual(prefs)
     expect(state.plugins?.[0]?.inline?.value).toBe('On')
     for (const width of [32, 80, 160]) {
       const rendered = renderSettings(state, createTheme(color), width, 20)
-      expect(rendered.lines.join('\n')).toContain('On')
+      const text = stripAnsi(rendered.lines.join('\n'))
+      expect(text).toContain('On')
+      if (width >= 60) expect(text).toContain('←→ / Enter change')
       expect(rendered.lines.every(row => visibleWidth(row) <= width)).toBe(true)
     }
     entry.inline.choices = []
@@ -108,7 +109,7 @@ describe('tuiSettingItems / applySettingValue', () => {
       { id: 'parallel', label: 'Tool parallelism', description: 'Concurrency', section: 'agent' as const },
       { id: 'shell', label: 'Shell', description: 'Timeout', section: 'tools' as const },
     ]
-    const categories = [['parallel', 'Plugins'], ['child-models', 'Plugins'], ['shell', 'Plugins'], ['advisor', 'Plugins']]
+    const categories = [['parallel', 'Features'], ['child-models', 'Features'], ['shell', 'Features'], ['advisor', 'Features']]
     for (const [id, label] of categories) {
       const state = createSettings(prefs, `plugin:${id}`, agent, defaultFeatureStates(), plugins)
       expect(applySettingsEvent(state, key('enter'))).toEqual({ kind: 'open-plugin', id })
@@ -132,10 +133,27 @@ describe('tuiSettingItems / applySettingValue', () => {
     expect(applySettingsEvent(state, { type: 'key', id: 'right' })).toEqual({ kind: 'ignore' })
     for (const width of [32, 80]) {
       const rendered = renderSettings(state, createTheme(false, 'dark'), width, 20)
-      expect(rendered.lines.join('\n')).toContain('● Plugins')
+      expect(rendered.lines.join('\n')).toContain('● Features')
       expect(rendered.lines.join('\n')).toContain('Shell')
       for (const row of rendered.lines) expect(visibleWidth(row)).toBeLessThanOrEqual(width)
     }
+  })
+
+  it('hides raw advanced entries in Settings and deduplicates features owned by curated panels', () => {
+    const plugins = [
+      { id: 'forge:settings', label: 'Forge PR/MR', description: 'Forge', summary: 'Off', section: 'integrations' as const },
+      { id: 'timeline:settings', label: 'Timeline task tree', description: 'Timeline', summary: 'Off', section: 'agent' as const },
+      { id: 'raw:forge-github', label: 'forge-github', description: '2 fields', summary: '2 fields', section: 'advanced' as const,
+        subgroup: 'Plugin configuration', namespace: 'forge-github', fields: ['hosts', 'timeoutMs'] },
+      { id: 'raw:bash', label: 'bash', description: '5 fields', summary: '5 fields', section: 'advanced' as const,
+        subgroup: 'Plugin configuration', namespace: 'bash', fields: ['timeoutMs', 'graceMs'] },
+    ]
+    const items = tuiSettingItems(prefs, agent, defaultFeatureStates(), plugins)
+    expect(items.some(item => item.id.startsWith('plugin:raw:'))).toBe(false)
+    expect(items.filter(item => item.label === 'Forge PR/MR').map(item => item.id)).toEqual(['plugin:forge:settings'])
+    expect(items.filter(item => item.label === 'Timeline task tree').map(item => item.id)).toEqual(['plugin:timeline:settings'])
+    expect(items.find(item => item.id === 'feature:workspace-changes')?.group).toBe('Tools')
+    expect(items.find(item => item.id === 'feature:tool-session-query')?.group).toBe('Agents')
   })
 
     it('renders runtime values and plugin data verbatim in Simplified Chinese', () => {
@@ -403,8 +421,8 @@ describe('Features section', () => {
 
   it('appears only when a feature registry is supplied', () => {
     expect(renderSettings(createSettings(prefs, undefined, undefined, features), theme, 80, 40).lines.join('\n'))
-      .toContain('Plugins')
-    expect(renderSettings(createSettings(prefs), theme, 80, 40).lines.join('\n')).not.toContain('Plugins')
+      .toContain('Features')
+    expect(renderSettings(createSettings(prefs), theme, 80, 40).lines.join('\n')).not.toContain('Features')
   })
 
   it('lists every feature with its shipped state', () => {
@@ -416,10 +434,10 @@ describe('Features section', () => {
     const lines = renderSettings(open, theme, 80, 40).lines.join('\n')
     expect(lines).toContain('Record file changes')
     expect(lines).toContain('Session history tools')
-    expect(lines).toContain('Timeline task tree (experimental)')
-    expect(lines).toContain('Repeat-tool reminder')
+    expect(lines).toContain('Timeline task tree')
+    expect(lines).toContain('Repeated tool reminder')
     // timeline ships off; workspace-changes, tool-session-query, and repeat-tool-reminder ship on.
-    expect(lines).toMatch(/Timeline task tree \(experimental\)\s+off/u)
+    expect(lines).toMatch(/Timeline task tree\s+Off/u)
   })
 
   it('states that live application depends on the profile host', () => {
@@ -427,7 +445,7 @@ describe('Features section', () => {
     const at = items.findIndex(item => item.id === 'feature:workspace-changes')
     const open = { ...createSettings(prefs, undefined, undefined, features), selected: at }
     const lines = renderSettings(open, theme, 220, 40).lines.join('\n')
-    expect(lines).toContain('Saved in profile; applies live when supported')
+    expect(lines).toContain('Profile · Applies live when supported')
   })
 
   it('routes a feature toggle to the features apply domain, not the prefs one', () => {
@@ -717,7 +735,7 @@ it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item
     { id: 'access', label: 'Current session access', description: 'Access', group: 'General', subgroup: 'Session controls', value: 'Full access', values: [], action: 'permission' },
     { id: 'goal', label: 'Current goal', description: 'Goal', group: 'General', subgroup: 'Session controls', value: 'Open', values: [], action: 'goal' },
     { id: 'preset', label: 'Current session preset', description: 'Preset', group: 'General', subgroup: 'Session controls', value: 'Standard', values: [], action: 'agent' },
-    { id: 'plugins', label: 'Manage plugins', description: 'Manage', group: 'Plugins', subgroup: 'Plugin management', value: 'Open', values: [], action: 'plugins' },
+    { id: 'plugins', label: 'Manage plugins', description: 'Manage', group: 'Features', subgroup: 'Plugins', value: 'Open', values: [], action: 'plugins' },
   ]
   const config = { ...prefs, uiLanguage: language }, features = defaultFeatureStates()
   const items = tuiSettingItems(config, agent, features, plugins, undefined, actions)
@@ -725,9 +743,9 @@ it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item
     ['uiLanguage', 'Language'], ['access', 'Session controls'], ['transcriptView', 'Session preferences'],
     ['collapseTiming', 'Session preferences'], ['foldedReplies', 'Session preferences'],
     ['performanceUsage', 'Session preferences'], ['showFileChanges', 'Session preferences'],
-    ['plugin:preset', 'Session controls'], ['preset', 'Session controls'], ['plugins', 'Plugin management'],
+    ['plugin:preset', 'Session controls'], ['preset', 'Session controls'], ['plugins', 'Plugins'],
     ['plugin:shell', 'Tools'], ['plugin:subagents', 'Agents'], ['plugin:codex', 'Agents'], ['plugin:web', 'Integrations'],
-    ['feature:workspace-changes', 'Optional features'],
+    ['feature:workspace-changes', 'Tools'],
   ]
   for (const color of [false, true]) {
     const localized = createTheme(color, 'truecolor', 'dark', undefined, language)
@@ -765,7 +783,7 @@ it.each(['en', 'zh-CN'] as const)('groups General and plugins while keeping item
 describe('settings panel hierarchy', () => {
   it('paints plugin summary tones when unselected and anchors group headings', () => {
     const entries = [
-      { id: 'cua', label: 'Computer use', description: 'Desktop control', section: 'tools' as const, fields: [], summary: 'Enabled', summaryTone: 'success' as const },
+      { id: 'cua', label: 'Computer use', description: 'Desktop control', section: 'tools' as const, fields: [], summary: 'On', summaryTone: 'success' as const },
       { id: 'mcp', label: 'MCP servers', description: 'Server status', section: 'integrations' as const, fields: [], summary: 'None configured', summaryTone: 'warning' as const },
     ]
     const current = createTheme(true)
@@ -775,6 +793,31 @@ describe('settings panel hierarchy', () => {
     expect(text).toContain('─ Tools')
     expect(text).toContain('─ Integrations')
     const line = frame.lines.find(row => stripAnsi(row).includes('Computer use'))
-    expect(line).toContain(current.fg('success', 'Enabled'))
+    expect(line).toContain(current.fg('success', 'On'))
+    const selectedLine = frame.lines.find(row => stripAnsi(row).includes('MCP servers'))
+    expect(selectedLine).not.toContain(current.fg('warning', 'None configured'))
+  })
+
+  it('colors unselected On/Off rows uniformly across General, Features, and Terminal', () => {
+    const current = createTheme(true)
+    const features = defaultFeatureStates()
+    const entries = [
+      { id: 'tmux-context', label: 'Terminal pane context', description: 'Pane layout', section: 'tools' as const, fields: ['enabled'],
+        inline: { path: ['enabled'], value: 'On', choices: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }] }, summaryTone: 'success' as const },
+      { id: 'agent-team', label: 'Agent team', description: 'Shared task board', section: 'agent' as const, fields: ['defaultEnabled'],
+        inline: { path: ['defaultEnabled'], value: 'Off', choices: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }] }, summaryTone: 'muted' as const },
+    ]
+    const generalFrame = renderSettings(createSettings({ ...prefs, showFileChanges: true }, 'uiLanguage', undefined, features, entries), current, 90, 32)
+    expect(generalFrame.lines.find(row => stripAnsi(row).includes('File change summary'))).toContain(current.fg('success', 'On'))
+
+    const featuresFrame = renderSettings(createSettings(prefs, 'plugin:tmux-context', undefined, features, entries), current, 90, 32)
+    expect(featuresFrame.lines.find(row => stripAnsi(row).includes('Terminal pane context'))).not.toContain(current.fg('success', 'On'))
+    expect(featuresFrame.lines.find(row => stripAnsi(row).includes('Record file changes'))).toContain(current.fg('success', 'On'))
+    expect(featuresFrame.lines.find(row => stripAnsi(row).includes('Agent team'))).toContain(current.fg('muted', 'Off'))
+    expect(featuresFrame.lines.find(row => stripAnsi(row).includes('Timeline task tree'))).toContain(current.fg('muted', 'Off'))
+
+    const terminalFrame = renderSettings(createSettings({ ...prefs, colors: true, copyOnSelect: false }, 'theme', undefined, features, entries), current, 90, 32)
+    expect(terminalFrame.lines.find(row => stripAnsi(row).includes('Color'))).toContain(current.fg('success', 'On'))
+    expect(terminalFrame.lines.find(row => stripAnsi(row).includes('Copy on select'))).toContain(current.fg('muted', 'Off'))
   })
 })

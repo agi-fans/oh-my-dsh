@@ -48,7 +48,7 @@ description: 对比 Standard、PTC、Minimal、Creator 四种 Agent 预设，查
 
 | 工具 | 用途与备注 |
 |---|---|
-| `bash`（POSIX）/ `pwsh`（Windows） | 一次性平台 Shell。每次调用都会启动新 Shell，cwd、变量和函数不会保留，应改用 `workdir` 而不是 `cd`。随包默认超时 120 秒，可在 `/settings` → **`插件` → `工具` → `Shell`** 调整。长命令可用 `run_in_background: true` 运行；在 omdsh 中前台命令超时会转成后台任务。沙箱拒绝后可用更宽的 `sandbox_permissions` 与 `justification` 在同一回合重试一次，并由审批决定是否授予。 |
+| `bash`（POSIX）/ `pwsh`（Windows） | 一次性平台 Shell。每次调用都会启动新 Shell，cwd、变量和函数不会保留，应改用 `workdir` 而不是 `cd`。随包默认超时 120 秒，可在 `/settings` → **`功能` → `工具` → `Shell`** 调整。长命令可用 `run_in_background: true` 运行；在 omdsh 中前台命令超时会转成后台任务。沙箱拒绝后可用更宽的 `sandbox_permissions` 与 `justification` 在同一回合重试一次，并由审批决定是否授予。 |
 | `terminal_open` | 从已注册的后端类型创建按所有者隔离的持久终端会话，用于需要跨调用维持状态的 REPL 或交互式工作。 |
 | `terminal_send` | 向持久终端发送文本，可选择提交回车，并等待提示符、stdin 等待、输出静默、超时或退出；`run_in_background: true` 返回任务 ID。 |
 | `terminal_read` | 不发送输入，读取持久终端保留输出的有界分页。 |
@@ -67,7 +67,7 @@ description: 对比 Standard、PTC、Minimal、Creator 四种 Agent 预设，查
 |---|---|
 | `skill` | 按会话技能目录中的准确名称加载技能完整说明。用户可调用的技能也可直接输入 `/<skill-name>`。 |
 | `web_search` | 搜索网页，返回可选摘要答案与来源 URL；默认使用 DeepSeek 托管搜索接口（`deepseek-search-api`）。 |
-| `web_fetch` | 抓取 HTTP(S) URL 并返回解码后的文本；默认使用 DeepSeek 托管抓取接口（`deepseek-fetch-api`）。需要访问 `localhost` 或内网地址时，可在 `/settings` → **`插件` → `集成` → `网页搜索与抓取`** 将抓取后端改为 **`直接抓取`**（`http`）。 |
+| `web_fetch` | 抓取 HTTP(S) URL 并返回解码后的文本；默认使用 DeepSeek 托管抓取接口（`deepseek-fetch-api`）。需要访问 `localhost` 或内网地址时，可在 `/settings` → **`功能` → `外部集成` → `网页搜索与抓取`** 将抓取后端改为 **`直接抓取`**（`http`）。 |
 | `lsp` | 查询已配置的语言服务器，支持 `goToDefinition`、`findReferences`、`goToImplementation` 和 `hover`；`line` 与 `character` 是从 1 开始的 UTF-16 位置。只有 `lsp.json` 至少配置了一个启用服务器时才会挂载：读取用户 `$OMDSH_HOME/lsp.json` 与项目 `<repo>/.dsh/lsp.json`，同名项目条目覆盖用户条目；没有任何服务器时不挂载。详见[语言服务器（LSP）](language-servers.md)。 |
 
 ### 任务规划、长期目标、定时提醒、提问与交付物
@@ -96,7 +96,7 @@ description: 对比 Standard、PTC、Minimal、Creator 四种 Agent 预设，查
 | `session_event_trace` | 读取某个事件的直接替换与引用源事件关系。 |
 | `session_event_read` | 以 JSON 读取一条完整事件，并可附带相邻事件摘要。 |
 
-五个工具都是只读的，且只有目标会话的 cwd 与调用者完全一致时才允许跨会话访问。在 `/settings` → **`插件` → `可选功能`** 中关闭 **会话历史工具**，即可从每次请求中移除这五个 schema。
+五个工具都是只读的，且只有目标会话的 cwd 与调用者完全一致时才允许跨会话访问。在 `/settings` → **`功能` → `智能体`** 中关闭 **会话历史工具**，即可从每次请求中移除这五个 schema。
 
 ### 委派与 Agent Teams
 
@@ -131,14 +131,13 @@ description: 对比 Standard、PTC、Minimal、Creator 四种 Agent 预设，查
 
 ## 按需开关可选工具与功能
 
-大多数内置开关不需要编辑文件，直接位于 `/settings` → **`插件`**：
+大多数内置开关不需要编辑文件，直接位于 `/settings` → **`功能`**：
 
-- **工具：** 配置 **Shell**（默认超时、输出上限）、**工具并行度**、**文件恢复快照**、**归档时保留 worktree**（仅在 Git Worktrees 启用时显示）、**终端多路复用位置上下文**，以及仅在 macOS 与 Windows 显示的 **电脑操作**（默认关闭；开启后免重启在 PTC 的 `run_code` 中实时挂载 `cua`，在其他预设挂载 `cua_run_code`；自动引导操作系统与应用权限配置；显示首次使用说明与 30 秒审批倒计时，`Ctrl+T` 或开始输入可暂停；同时注册 `computer-use` 技能）。终端多路复用位置上下文内置于产品组合，不是 `插件包` 中的独立条目；它的 `refreshIntervalMs`（默认 `0`，每次变化都注入）位于高级字段或 YAML 覆盖中。
-- **智能体：** 配置 **子代理** 的深度、并发上限与可选模型选择。
-- **集成：** 管理 **MCP 服务器** 与 **网页搜索与抓取** 后端。
-- **可选功能：** 开关 **记录文件变更**、**会话历史工具**、**重复工具提醒**、**Forge PR/MR 集成（实验性）**（默认关闭；`/pr` 与 `/mr`；需要 `gh` 或 `glab`）与 **Timeline 任务树（实验性）**（默认关闭；`Alt+T` 或无参 `/timeline`；定时报告在启用前保持关闭）。开关会写入配置档案补丁中的受管区块，并在支持时热生效。
+- **工具：** 配置 **Shell**（默认超时、输出上限）、**并行工具调用数**、**桌面操控**（仅 macOS 与 Windows，默认关闭，免重启挂载 `cua`/`cua_run_code` 并引导权限与注册 `computer-use` 技能）、**文件恢复快照**、**记录文件变更**、**归档时保留 worktree**（仅在 Git Worktrees 启用时显示）与 **终端窗格上下文**（内置于产品组合，`refreshIntervalMs` 保留在 `/plugins` 或 YAML 中）。
+- **智能体：** 配置 **子代理** 的深度、并发与模型选择、**智能体团队**、**Timeline 任务树**（统一管理启停与定时报告、间隔、语言和 Todo 并存；默认关闭）、**会话历史工具** 与 **重复调用提醒**。
+- **外部集成：** 配置 **网页搜索与抓取** 后端及计费、**MCP 服务器** 与 **Forge PR/MR**（统一管理启停与 GitHub/GitLab 主机；默认关闭；需要 `gh` 或 `glab`）。
 
-已安装插件的设置与更少见的字段位于 `/plugins` → **`配置插件`**。这里按 **工具**、**智能体**、**集成**、**其他设置**、**补充配置**、**插件配置** 分组展示，未认领字段带高级标签：既有产品定制表单，也会为任何在 `Config` 中声明 `.volatile()` live 字段的活跃插件生成表单，显示继承/覆盖状态并执行带 revision 校验的写入。未被定制表单认领的内置字段会作为高级条目出现；第三方插件 schema 会以其配置档案行 id 为键，出现在高级插件配置条目中。
+由 Loader `disabled` 行控制的功能开关会写入配置档案补丁中的受管区块，并在支持时热生效。已安装插件管理、逐组件开关以及全部原始插件 `Config` 字段（包括自定义设置页 `autoGenerate: false` 插件及未在 `/settings` 暴露的底层字段），请打开 `/plugins` → **`配置插件`**、**`插件包` → `组件` / `设置`** 或 **`插件条目`**（也可通过 `/settings` → **功能** 底部的 **管理插件** 跳转进入）。
 
 只有表单未暴露的细粒度覆盖才需要编辑配置档案补丁 `$OMDSH_HOME/profiles/omdsh/cordis.patch.yml`（`$OMDSH_HOME/cordis.patch.yml` 的 home 补丁优先级更高）。补丁条目按行 id 定位，并整体替换该行的 `config` 对象，因此要写出你想要的完整配置。例如，禁用搜索但保留抓取，或启用模型主动中断子智能体：
 

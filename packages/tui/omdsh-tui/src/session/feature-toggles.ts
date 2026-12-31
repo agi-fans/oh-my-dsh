@@ -22,6 +22,10 @@ export interface FeatureToggle {
   id: string
   /** Composition rows controlled together when multiple rows compose one feature. */
   rowIds?: readonly string[]
+  /** Capability group within `/settings` → `Features`. */
+  group: 'Tools' | 'Agents' | 'Integrations'
+  /** Curated panel id that supersedes this inline row when Settings plugins are bound. */
+  panelId?: string
   /** Short row label for the settings overlay. */
   label: string
   /** What the feature does, and what turning it off costs. */
@@ -48,33 +52,40 @@ export function featureRowIds(feature: FeatureToggle): readonly string[] {
 export const FEATURE_TOGGLES: readonly FeatureToggle[] = [
   {
     id: 'workspace-changes',
+    group: 'Tools',
     label: 'Record file changes',
-    description: 'Record changed files and per-turn comparisons. Off skips Git snapshots for future turns.',
+    description: 'Track changed files each turn for summaries and /diff turn.',
     enabledByDefault: true,
   },
   {
     id: 'tool-session-query',
+    group: 'Agents',
     label: 'Session history tools',
-    description: 'Five tools that let the model search, trace and read its own earlier sessions. Off removes five tool schemas from every request.',
+    description: 'Let the agent search and read your earlier sessions in this workspace.',
     enabledByDefault: true,
   },
   {
     id: 'repeat-tool-reminder',
-    label: 'Repeat-tool reminder',
-    description: 'Nudge the model out of identical tool-call loops. Off removes the advisory text those nudges add to the context.',
+    group: 'Agents',
+    label: 'Repeated tool reminder',
+    description: 'Nudge the agent when it repeats the same tool call in a loop.',
     enabledByDefault: true,
   },
   {
     id: 'forge',
     rowIds: ['forge', 'forge-github', 'forge-gitlab', 'forge-session'],
-    label: 'Forge PR/MR integration (experimental)',
-    description: 'Inspect pull requests and merge requests bound to this session, review checks and threads, and quote feedback through /pr. Off by default; requires the gh or glab CLI.',
+    group: 'Integrations',
+    panelId: 'forge:settings',
+    label: 'Forge PR/MR',
+    description: 'Review and act on GitHub/GitLab PRs and MRs via /pr (requires gh or glab).',
     enabledByDefault: false,
   },
   {
     id: 'timeline',
-    label: 'Timeline task tree (experimental)',
-    description: 'Track long-running work with a task tree, a one-line progress bar, and historical reports. Off by default; timed reports remain off until enabled.',
+    group: 'Agents',
+    panelId: 'timeline:settings',
+    label: 'Timeline task tree',
+    description: 'Track long tasks with a progress bar, task tree (Alt+T), and optional timed reports.',
     enabledByDefault: false,
   },
 ]

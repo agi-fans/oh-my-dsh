@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Added
+
+- Added bundle component inspection and per-component management in `/plugins`: `Bundles` lists each bundle's contributed components with localized metadata, ids, status, diagnostics, confirmation-guarded Enable/Disable switches, and direct `Settings` access; `Plugin entries` also opens matching raw plugin settings.
+- Added **Agent team** (`agent-team.defaultEnabled`) under `/settings` → **Features** → **Agents**, and unified **Forge PR/MR** (toggle plus GitHub/GitLab host editing) and **Timeline task tree** (toggle plus timed reports, interval, language, and Todo coexistence) panels so each capability's enablement and curated options live in one entry.
+
+### Changed
+
+- Clarified the boundary between `/settings` and `/plugins`: renamed the third `/settings` tab from **Plugins** to **Features**, removed auto-generated `Plugin configuration` / `Additional fields` schema dumps, **Bundles and components**, and the separate **Optional features** bucket from `/settings`, moved single-switch features (**Record file changes**, **Session history tools**, **Repeated tool reminder**) into **Tools** / **Agents**, moved **MCP servers** into **Integrations**, and kept one bottom **Manage plugins** jump row into `/plugins`. `/plugins` (`Configure plugins`, `Bundles`, and `Plugin entries`) now exposes the complete raw schema fields for every configurable plugin namespace, including custom-page (`autoGenerate: false`) plugins.
+- Polished `/settings` interaction and copy: single-switch toggles change inline on `Enter` / `Space` / `←` / `→` without opening a redundant sub-page, text/number/secret inputs render inside a single framed card instead of a detached custom-answer box, short menus hide `type to filter`, reset copy is shortened to `Reset to default`, boolean values across all tabs use uniform `On` / `Off` coloring, and **Features** labels and summaries are simplified (**Parallel tool calls**, **Terminal pane context**, **Keep worktrees on archive**, **Agent team**, **Repeated tool reminder**, compact `2m · 64 KB` Shell summary).
+- Simplified `/context` by removing the 5×8 occupancy dot grid: it now shows used/context-window tokens and percentage, a single-line progress bar, remaining budget, session statistics, estimated composition, and `Details` / `Copy session ID` / `Compact` actions.
+
+### Removed
+
+- Removed the `auxiliary-model-translation` task slot; auxiliary background tasks are session titles, Timeline reports, and Auto review.
+- Removed the `/mr` alias for `/pr` and the `/side` alias for `/btw`.
+- Removed dead public package exports (`./command-permission`, `./command-terminal`, `./model-readiness`) and unreachable `bar`/`tokens` status-line context styles; status context now uses only `percent` and `detailed`.
+
 ## [0.37.0] - 2026-12-31
 
 ### Added

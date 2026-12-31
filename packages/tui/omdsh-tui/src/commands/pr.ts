@@ -234,7 +234,7 @@ async function handlePr(
   const forgeViewer = ctx.get('forge:viewer')
   const forgeSession = ctx.get('forgeSession')
   if (forge === undefined || forgeStatus === undefined || forgeCode === undefined || forgeSession === undefined) {
-    return { kind: 'error', text: t('Forge integration is not enabled. Turn on "Forge PR/MR integration (experimental)" under /settings → Plugins → Optional features.') }
+    return { kind: 'error', text: t('Forge integration is not enabled. Enable "Forge PR/MR" under /settings → Features → Integrations.') }
   }
   const session = invocation.agent.session
   const tui = ctx.tui
@@ -839,9 +839,6 @@ export function apply(ctx: Context): void {
       return commandFor(ctx, invocation, signal, t)
     },
   }]
-  registerCommands(ctx, [
-    ...handlers,
-    { name: 'mr', description: 'Inspect and act on merge requests bound to this session', input: { hint: '[url|discover]' }, handler: handlers[0]!.handler },
-  ], 'omdsh PR commands')
+  registerCommands(ctx, handlers, 'omdsh PR commands')
   ctx.effect(() => () => { closing.abort() })
 }

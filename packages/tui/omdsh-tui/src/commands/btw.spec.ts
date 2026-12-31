@@ -83,7 +83,7 @@ describe('side question', () => {
     await expect(request.run(() => {}, new AbortController().signal)).rejects.toThrow('unavailable')
   })
 
-  it('registers /side as an alias for /btw and formats empty usage with the invoked name', async () => {
+  it('registers only /btw and formats empty usage', async () => {
     const registered: { name: string; handler: (invocation: CommandInvocation) => unknown }[] = []
     const ctx = {
       commands: { register: vi.fn(def => { registered.push(def); return () => {} }) },
@@ -96,10 +96,10 @@ describe('side question', () => {
       }),
     } as unknown as Context
     apply(ctx)
-    expect(registered.map(def => def.name)).toEqual(['btw', 'side'])
+    expect(registered.map(def => def.name)).toEqual(['btw'])
 
     const h = harness('')
-    const sideEmpty = await sideQuestion(h.ctx, h.invocation, 'side')
-    expect(sideEmpty).toMatchObject({ kind: 'error', text: 'Usage: /side <your question>' })
+    const empty = await sideQuestion(h.ctx, h.invocation)
+    expect(empty).toMatchObject({ kind: 'error', text: 'Usage: /btw <your question>' })
   })
 })

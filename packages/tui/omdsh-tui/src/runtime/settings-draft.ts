@@ -103,7 +103,7 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
     diagnostic = 'Latest settings loaded. Your remaining changes are ready to apply.'
   }
   const restore = async (): Promise<void> => {
-    const choice = await ctx.tui.prompt({ ...list, title, question: 'Choose a setting to restore', detail: text('Restoring inheritance changes the draft. Apply saves it.'), initialValue: focused,
+    const choice = await ctx.tui.prompt({ ...list, title, question: 'Reset which setting?', detail: text('Staged in draft until you Apply.'), initialValue: focused,
       options: fields.map(field => ({
         label: text(field.label), value: field.key,
         badge: { label: summary(field), tone: changes.has(field.key) ? 'warning' as const : 'muted' as const },
@@ -116,7 +116,8 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
     let input = effective(field) === undefined ? '' : field.format(effective(field)), error = ''
     while (!signal.aborted) {
       const raw = await ctx.tui.prompt(askPrompt({ localize: ['title', 'question', 'actions'], title, question: field.label, initialInput: input,
-        detail: [text(field.help), text(error || 'Leave empty to restore inheritance.')].join('\n'), signal }))
+        submitLabel: text('save'),
+        detail: error !== '' ? text(error) : [text(field.help), text('Leave empty to reset to default.')].filter(Boolean).join('\n'), signal }))
       if (raw === null) return
       input = raw
       try {
@@ -136,7 +137,7 @@ export async function editSettingsDraft(ctx: Context, section: SettingsDescripto
           badge: { label: summary(field), tone: changes.has(field.key) ? 'warning' as const : 'muted' as const },
           preview: text(field.help), disabled: !writable,
         })),
-        { label: text('Restore inherited setting…'), value: '@restore', group: text('Actions'), disabled: !writable },
+        { label: text('Reset to default'), value: '@restore', group: text('Actions'), disabled: !writable },
         ...(stale ? [{ label: text('Load latest and keep draft'), value: '@reload', group: text('Actions') }] : []),
         { label: text('Apply'), value: '@apply', group: text('Actions'), submitLabel: text('Apply'), disabled: !writable || !changes.size },
         { label: text('Cancel'), value: '@cancel', tone: 'muted' as const },

@@ -20,17 +20,17 @@ describe('context overview', () => {
     }
   })
 
-  it('uses projected occupancy for the grid independently of the heuristic categories', () => {
+  it('uses projected occupancy for the progress bar independently of the heuristic categories', () => {
     const text = stripAnsi(renderContextOverview(snapshot, createTheme(false), 80).join('\n'))
-    expect(text.match(/■/gu)).toHaveLength(20)
+    expect(text).toContain('━'.repeat(16) + '─'.repeat(16))
     expect(text).toContain('64K / 128K')
     expect(text).toContain('≈ 50.1K')
     expect(text).toContain('Input 280K · Output 18K')
     const rows = renderContextOverview(snapshot, createTheme(false), 80).map(stripAnsi)
-    // 5×8 dot grid aligns one-to-one with the 5 occupancy + session rows, followed by a blank separator.
-    expect(rows.slice(0, 5).every(row => /^[■·](?: [■·]){7} {4}\S/u.test(row))).toBe(true)
-    expect(rows[5]).toBe('')
-    expect(rows[6]).toBe('Estimated composition')
+    expect(rows[0]).toContain('64K / 128K')
+    expect(rows[1]).toContain('━')
+    expect(rows[7]).toBe('')
+    expect(rows[8]).toBe('Estimated composition')
   })
 
   it('reports missing measurements and over-capacity values honestly', () => {
@@ -39,6 +39,6 @@ describe('context overview', () => {
     const text = renderContextOverview({ ...snapshot, pressure: { contextWindow: 100, projectedTokens: 120 } }, theme, 80).join('\n')
     expect(text).toContain('120.0%')
     expect(text).toContain('0 tokens remaining')
-    expect(text.match(/■/gu)).toHaveLength(40)
+    expect(text).toContain('━'.repeat(32))
   })
 })

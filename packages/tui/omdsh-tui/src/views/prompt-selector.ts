@@ -10,7 +10,7 @@ import { rankSearchResults } from '../input/fuzzy-search.ts'
 import { renderEditor, renderFramedBlock } from '../chrome/box.ts'
 import { renderMarkdown } from '../chrome/markdown.ts'
 import { BOX, SYMBOL, type Theme, type ThemeColor } from '../chrome/theme.ts'
-import { expandTabs, padToWidth, sliceCells, stripAnsi, truncateToWidth, visibleWidth, wrapTextStable } from '../chrome/width.ts'
+import { expandTabs, padToWidth, sliceCells, stripAnsi, truncateToWidth, visibleWidth, wrapIndexed, wrapTextStable, cursorOnWrapped } from '../chrome/width.ts'
 import { formatHotkeyKeys, formatOverlayHint, type HotkeyRow } from './hotkey-format.ts'
 import { renderListRow, type ListRow } from './list-view.ts'
 
@@ -844,8 +844,28 @@ export function renderPromptSelector(
       ? theme.fg('muted', '  ' + theme.text('type to filter'))
       : '  ' + theme.fg('text', input) + count)
   }
-  // A request that has options but no match has nothing to submit: advertising
-  // `enter select` there promises a key the handler swallows.
+  const hasEditor = state.request.allowCustom !== false && state.request.presentation !== 'progress'
+  const secret = state.request.secret === true
+  const displayInput = secret ? maskPromptSecret(input) : input
+  const embeddedInput = hasEditor && options.length === 0 && (detail !== '' || (state.request.summary?.length ?? 0) > 0 || state.request.wait !== undefined)
+  let embeddedCursor: { row: number; column: number } | undefined
+  if (embeddedInput) {
+    const inputWidth = Math.max(1, contentWidth - 4)
+    const layout = wrapIndexed(displayInput, inputWidth, Math.min(8, inputWidth))
+    const caret = cursorOnWrapped(layout, inputCursor, displayInput)
+    if (!compact && (body.length > 0 || scrollableDetailLines.length > 0)) body.push('')
+    const inputStartRow = bodyRow()
+    for (let i = 0; i < layout.length; i += 1) {
+      const row = layout[i]!
+      const prefix = i === 0 ? `  ${theme.fg('accent', `${SYMBOL.cursor} `)}` : '    '
+      const text = row.tabWidth === undefined ? row.text : expandTabs(row.text, row.tabWidth)
+      body.push(prefix + text)
+    }
+    embeddedCursor = {
+      row: inputStartRow + caret.row,
+      column: Math.min(Math.max(2, width - 3), 2 + 4 + caret.column),
+    }
+  }
   const exhausted = options.length === 0 && state.request.options !== undefined && state.request.allowCustom === false
   const submit = (state.request.multiSelect === true ? state.request.submitLabel : options[state.selected]?.submitLabel ?? state.request.submitLabel)?.trim()
     || (options.length === 0 ? theme.text('answer') : state.request.multiSelect === true ? theme.text('confirm') : theme.text('select'))
@@ -884,10 +904,7 @@ export function renderPromptSelector(
     if (line !== '') body.push(line)
   } else if (actionHints.length > 0) body.push(theme.fg('dim', actionHints.join(' · ')))
 
-  const hasEditor = state.request.allowCustom !== false && state.request.presentation !== 'progress'
-  const secret = state.request.secret === true
-  const displayInput = secret ? maskPromptSecret(input) : input
-  const separateEditor = hasEditor && (options.length > 0 || detail !== '' || (state.request.summary?.length ?? 0) > 0 || state.request.wait !== undefined)
+  const separateEditor = hasEditor && options.length > 0
     ? renderEditor({
       width,
       input: displayInput,
@@ -925,14 +942,22 @@ export function renderPromptSelector(
 
   const cardState = state.request.attentionKind === 'permission' || state.request.armMs !== undefined
     ? 'warning'
-    : 'info'
+    : embeddedInput ? 'running' : 'info'
   const card = renderFramedBlock({
-    header: state.request.title,
+    header: embeddedInput && secret ? `${state.request.title} · hidden` : state.request.title,
     state: cardState,
     ...(summaryLines.length > 0 ? { sections: [{ lines: summaryLines }, { label: '', lines: body }] } : { lines: body }),
     width,
     applyBg: false,
   }, theme)
+  if (embeddedCursor !== undefined) {
+    return {
+      lines: card, choices, actions,
+      ...(detailWindow === undefined ? {} : { document: detailWindow }),
+      cursor: { row: embeddedCursor.row + detailRows, column: embeddedCursor.column },
+      cursorVisible: true,
+    }
+  }
   if (!hasEditor) {
     // With a filter line the caret follows the editor's insertion point;
     // without one it stays on body padding, because the selector glyph

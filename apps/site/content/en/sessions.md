@@ -46,7 +46,7 @@ Press **`Esc` twice** from an empty input box to browse turns and branches in th
 
 Switching branches changes conversation history only. To also roll back files edited during a turn:
 
-1. **Enable once:** Turn on **`Settings → Plugins → Tools → File recovery snapshots`** (off by default; takes effect on the next turn).
+1. **Enable once:** Turn on **`Settings → Features → Tools → File recovery snapshots`** (off by default; takes effect on the next turn).
 2. **Restore in three steps:** Press `Esc` twice → highlight the turn → press **`Alt+R`** → pick files, review before/after previews, and confirm. Press `Alt+H` to read saved recovery reports.
 3. **Safety guarantees and limits:**
 - Every file is checked against its turn-end state—**files modified later by you or another process are flagged as conflicts and left untouched**; displaced files are kept as `.omdsh-recovery-<id>.backup` backups.

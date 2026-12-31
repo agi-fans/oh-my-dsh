@@ -76,7 +76,7 @@ omdsh supports both **live management in `/mcp`** and **static `mcp.json` files*
 
 ### Managing servers live in `/mcp`
 
-Run `/mcp` (or open `/settings` → **`Plugins` → `Integrations` → `MCP servers`**):
+Run `/mcp` (or open `/settings` → **`Features` → `Integrations` → `MCP servers`**):
 
 - **Add server (`Add server…`):**
 - Server names must match `[A-Za-z0-9_-]{1,32}` and be unique; tools register as `mcp__<name>__<tool>`.

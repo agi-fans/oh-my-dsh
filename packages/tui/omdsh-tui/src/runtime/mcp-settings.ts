@@ -262,14 +262,13 @@ export function mcpSettingsEntry(ctx: Context, sections?: readonly SettingsDescr
     id: MCP_SETTINGS_ID,
     label: 'MCP servers',
     section: 'integrations',
-    subgroup: 'MCP',
     fields: [],
     resettable: true,
     behavior: writable ? 'Profile · Saves immediately · Live' : 'Profile · Read only',
     summary: managerSummary(ctx),
     summaryTone,
     keywords: ['mcp', 'servers', 'stdio', 'streamable-http', 'tools'],
-    description: 'Add, enable, probe, restart, or remove live MCP servers. Static mcp.json servers continue to mount alongside them.',
+    description: 'Connect, test, restart, or remove live MCP servers (/mcp).',
   }]
 }
 

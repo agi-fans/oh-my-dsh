@@ -22,7 +22,7 @@ Run `/settings` (alias `/set`) and press `Enter`. The panel **docks directly abo
 |---|---|
 | `General` | `Language` (UI language, Response language); `Session controls` (Default access, Current session access, Default Agent preset, Current session preset, Current goal); `Session preferences` (Work steps display, When work steps collapse, Replies after collapse, Performance & usage, File change summary); `Other settings` |
 | `Models` | `Model selection` (Model and reasoning, Auxiliary models); `Accounts and API keys` (DeepSeek account, Sign in / add API key, Sign out / remove key); `Connection settings` (Endpoints and model lists) |
-| `Plugins` | `Plugin management` (Manage plugins); `Tools` (Shell, Tool parallelism, File recovery snapshots, Multiplexer location context, Computer use, Keep worktrees when archiving); `Agents` (Subagents); `Integrations` (MCP servers, Web search and fetch); `Optional features`; `Other settings` |
+| `Features` | `Tools` (Shell, Parallel tool calls, Computer use, File recovery snapshots, Record file changes, Keep worktrees on archive, Terminal pane context); `Agents` (Subagents, Agent team, Timeline task tree, Session history tools, Repeated tool reminder); `Integrations` (Web search and fetch, MCP servers, Forge PR/MR); `Plugins` (Manage plugins) |
 | `Terminal` | `Appearance` (Theme, Color, Motion, Math in replies, Mermaid in replies, Thinking in turns, Terminal title, Terminal status); `Input` (Editor, Keybindings, Mouse interaction, Send behavior while busy, Paste protection, Copy on select); `Notifications` (Notifications); `Startup` (Update checks, Release notes); `Status line` (Session metrics, Density, Customize items…) |
 
 ## Where settings are saved and when they apply
@@ -66,19 +66,18 @@ When you move through `Terminal` → `Status line` or its `Customize items…` s
 Open `Models` for:
 
 - `Model and reasoning` — opens `/model`; `Enter` saves the default, `Ctrl+D` applies only to the current session.
-- `Auxiliary models` — shared model and reasoning effort plus per-task overrides for session titles, Timeline reports, translation, and Auto review.
+- `Auxiliary models` — shared model and reasoning effort plus per-task overrides for session titles, Timeline reports, and Auto review.
 - `DeepSeek account` / `Sign in / add API key` / `Sign out / remove key` — manage the shared DeepSeek account or provider keys. API keys are stored in the credential file above; environment credentials are never modified by sign-out.
 - `Endpoints and model lists` — edit base URL, API protocol (`OpenAI Chat Completions`, `OpenAI Responses`, `Anthropic Messages`), model definitions (ID, context window, max output, input types such as `text` and `image`, reasoning levels), compatibility overrides, or fetch available models. This is also where you confirm a model’s declared `Image` input support before sending screenshots.
 
-### 5. Plugins, tools, and agents
+### 5. Features, tools, and integrations
 
-`Plugins` manages built-ins and third-party extensions:
+`Features` holds curated product capabilities without raw plugin schemas:
 
-- `Plugin management` opens the plugin manager; `Other settings` holds installed plugin configuration entries.
-- `Tools`: `Shell` default timeout (120 s) and output limit; `Tool parallelism` (parallel-safe tool calls per step, separate from subagents); `File recovery snapshots` (off by default, takes effect on the next turn); `Multiplexer location context` (tmux/Herdr/Zellij, next turn); `Computer use` (macOS/Windows, off by default); `Keep worktrees when archiving`.
-- `Agents` → `Subagents`: delegation depth (default 1), concurrent subagents (default 8), optional default subagent model, and model-selection allowlist; changes apply to future delegations, not running children.
-- `Integrations`: MCP servers (opens `/mcp`), Web search and fetch backends and billing.
-- `Optional features`: Record file changes, Session history tools, Repeat-tool reminder, Forge PR/MR integration (experimental), and Timeline task tree (experimental).
+- `Tools`: `Shell` default timeout (120 s) and output limit; `Parallel tool calls` (parallel-safe tool calls per step, separate from subagents); `Computer use` (macOS/Windows, off by default); `File recovery snapshots` (off by default, takes effect on the next turn); `Record file changes`; `Keep worktrees on archive`; `Terminal pane context` (tmux/Herdr/Zellij, next turn).
+- `Agents`: `Subagents` (delegation depth, concurrent subagents, optional default model, allowlist), `Agent team`, `Timeline task tree` (toggle plus timed reports, interval, language, and Todo coexistence), `Session history tools`, and `Repeated tool reminder`.
+- `Integrations`: `Web search and fetch` (providers and billing), `MCP servers` (opens `/mcp`), and `Forge PR/MR` (toggle plus GitHub/GitLab hosts).
+- `Plugins`: the bottom `Manage plugins` row jumps to `/plugins` for bundle install/update, per-component switches, diagnostics, and full raw plugin configuration.
 
 ### 6. Editor, input, and mouse
 

@@ -39,7 +39,7 @@ export const STATUS_LABEL_STYLES = ['compact', 'full'] as const
 export type StatusLabelStyle = (typeof STATUS_LABEL_STYLES)[number]
 
 /** How context occupancy is written, which is a rendering choice, not a layout one. */
-export const STATUS_CONTEXT_STYLES = ['percent', 'bar', 'tokens', 'detailed'] as const
+export const STATUS_CONTEXT_STYLES = ['percent', 'detailed'] as const
 export type StatusContextStyle = (typeof STATUS_CONTEXT_STYLES)[number]
 
 /**

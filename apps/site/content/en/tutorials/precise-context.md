@@ -107,7 +107,7 @@ If a side question pops up mid-refactor (“Does Node 22 support `AbortSignal.an
 /btw Is the OrderStatus enum we just changed hardcoded anywhere in the migration scripts?
 ```
 
-- `/btw` (alias `/side`) runs a **read-only side query** in its own **independent durable side session**, seeded from the committed parent conversation snapshot and linked to its parent. It uses the active model and **current reasoning effort** at the moment you ask, has **no tools** (the side-only policy blocks tool calls), and caps output at **8,192 tokens**.
+- `/btw` runs a **read-only side query** in its own **independent durable side session**, seeded from the committed parent conversation snapshot and linked to its parent. It uses the active model and **current reasoning effort** at the moment you ask, has **no tools** (the side-only policy blocks tool calls), and caps output at **8,192 tokens**.
 - It streams into a compact pane above the input box; press `Esc` to dismiss it and stop a running consultation. A finished answer folds into a `/btw <question>` row in the transcript; re-expand it later with `Ctrl+O` or copy it with `/copy` (shown as a side answer). The answer is **not** added to future main-thread context.
 - Only one side consultation can run for a parent session at a time, and `/btw` cannot be nested inside a side session. The detail line shows the side session’s status, token usage, and its separate session ID. To continue asking about that side conversation, open it later with `/resume <session-id>`; each new `/btw` starts a fresh side session from the main conversation’s current snapshot.
 
