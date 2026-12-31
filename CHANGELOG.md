@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+## [0.38.1] - 2026-12-31
+
 ### Fixed
 
 - Calibrated the startup Braille whale logo aspect ratio (`REFERENCE_CELL_ASPECT = 2.75`) and capped adaptive resampling at the canonical 20 columns so taller-line-height terminals keep the original proportions instead of stretching the whale horizontally.
@@ -1414,7 +1416,8 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 - Preserved terminal-cell alignment and right padding for long commands, CJK text, emoji, ANSI styling, and narrow viewports.
 - Stabilized incremental rendering, transcript scrolling, cursor placement, tool-output folding, and queued input during active turns.
 
-[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.38.0...HEAD
+[Unreleased]: https://github.com/agi-fans/oh-my-dsh/compare/v0.38.1...HEAD
+[0.38.1]: https://github.com/agi-fans/oh-my-dsh/compare/v0.38.0...v0.38.1
 [0.38.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/agi-fans/oh-my-dsh/compare/v0.35.2...v0.36.0

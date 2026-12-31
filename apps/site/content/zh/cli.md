@@ -90,7 +90,7 @@ omdsh exec --json --resume <session-id> "继续完成剩余单元测试" > run.n
 每条 JSON 均含 `schemaVersion: 1`、递增的 `sequence`、`type` 与 `data`（消费端应忽略未识别的事件类型），最终以唯一的 `run.finished` 结尾：
 
 ```json
-{"schemaVersion":1,"sequence":1,"type":"run.started","data":{"app":"omdsh","version":"0.38.0"}}
+{"schemaVersion":1,"sequence":1,"type":"run.started","data":{"app":"omdsh","version":"0.38.1"}}
 {"schemaVersion":1,"sequence":2,"type":"session.created","data":{"sessionId":"session-abc123","model":"deepseek-flash","cwd":"/path/to/repo"}}
 {"schemaVersion":1,"sequence":3,"type":"assistant.message","data":{"sessionId":"session-abc123","root":true,"eventSequence":7,"time":1767000000000,"turn":1,"step":1,"message":{"role":"assistant","content":[{"type":"text","text":"仓库包含两个包..."}]}}}
 {"schemaVersion":1,"sequence":4,"type":"run.finished","data":{"outcome":"completed","exitCode":0,"sessionId":"session-abc123","text":"仓库包含两个包..."}}
