@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog], and this project adheres to [Semantic
 
 ## [Unreleased]
 
+### Fixed
+
+- Calibrated the startup Braille whale logo aspect ratio (`REFERENCE_CELL_ASPECT = 2.75`) and capped adaptive resampling at the canonical 20 columns so taller-line-height terminals keep the original proportions instead of stretching the whale horizontally.
+
 ## [0.38.0] - 2026-12-31
 
 ### Added

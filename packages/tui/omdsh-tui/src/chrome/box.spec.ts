@@ -146,11 +146,13 @@ describe('renderWelcome', () => {
     }
   })
 
-  it('adapts the welcome lockup cleanly for wider and taller terminal cell aspect ratios', () => {
+  it('adapts the welcome lockup cleanly for shorter cells and caps taller cells at the canonical mark', () => {
     const wide = renderWelcome({ width: 92, version: '0.1.0', appName: 'Oh-My-DSH', cellAspect: 1.75 }, theme).map(stripAnsi)
-    const canonical = renderWelcome({ width: 92, version: '0.1.0', appName: 'Oh-My-DSH', cellAspect: 2.3 }, theme).map(stripAnsi)
+    const canonical = renderWelcome({ width: 92, version: '0.1.0', appName: 'Oh-My-DSH', cellAspect: 2.75 }, theme).map(stripAnsi)
+    const tall = renderWelcome({ width: 92, version: '0.1.0', appName: 'Oh-My-DSH', cellAspect: 3.1 }, theme).map(stripAnsi)
     expect(wide).toHaveLength(6)
     expect(canonical).toHaveLength(6)
+    expect(tall).toEqual(canonical)
     expect(wide[2]!.indexOf('Oh-My-DSH')).toBeLessThan(canonical[2]!.indexOf('Oh-My-DSH'))
     for (const row of wide) expect(oracleWidth(row)).toBeLessThanOrEqual(92)
   })

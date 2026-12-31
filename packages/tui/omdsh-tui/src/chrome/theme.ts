@@ -1002,10 +1002,10 @@ const BRAILLE_BITS: ReadonlyArray<readonly [number, number, number]> = [
   [0x80, 1, 3],
 ]
 
-/** Cell height/width ratio where the canonical 20×6 Braille whale matches its reference proportions. */
-const REFERENCE_CELL_ASPECT = 2.3
+/** Cell height/width ratio where the canonical 20×6 Braille whale keeps its intended proportions without upscaling. */
+const REFERENCE_CELL_ASPECT = 2.75
 const LOGO_MIN_COLS = 12
-const LOGO_MAX_COLS = 24
+const LOGO_MAX_COLS = 20
 const LOGO_DEFAULT_COLS = 20
 
 let decodedLogoGrid: Uint8Array[] | undefined
@@ -1031,9 +1031,10 @@ function logoGrid(): readonly Uint8Array[] {
 }
 
 /**
- * Resample the 6-row DeepSeek Braille mark horizontally for a terminal's reported
- * cell height/width ratio so the whale keeps consistent proportions across fonts
- * and line heights. Falls back to {@link DEEPSEEK_LOGO} when unreported.
+ * Narrow the 6-row DeepSeek Braille mark horizontally for terminals with shorter
+ * character cells so the whale keeps consistent proportions across fonts and line
+ * heights, without stretching past the canonical 20-column mark on taller cells.
+ * Falls back to {@link DEEPSEEK_LOGO} when unreported.
  */
 export function logoForCellAspect(cellAspect?: number): readonly string[] {
   if (cellAspect === undefined || !Number.isFinite(cellAspect) || cellAspect <= 0) return DEEPSEEK_LOGO

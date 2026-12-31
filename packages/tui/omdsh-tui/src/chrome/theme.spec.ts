@@ -374,19 +374,20 @@ describe('chrome', () => {
     expect(lines[0]).not.toContain('\x1b[')
   })
 
-  it('resamples the DeepSeek logo horizontally to preserve proportions across cell aspect ratios', () => {
+  it('narrows the DeepSeek logo for shorter cells without stretching past 20 columns on taller cells', () => {
     expect(logoForCellAspect()).toBe(DEEPSEEK_LOGO)
-    expect(logoForCellAspect(2.3)).toBe(DEEPSEEK_LOGO)
+    expect(logoForCellAspect(2.75)).toBe(DEEPSEEK_LOGO)
+    expect(logoForCellAspect(3.2)).toBe(DEEPSEEK_LOGO)
+    const mediumCells = logoForCellAspect(2.42)
+    expect(mediumCells).toHaveLength(6)
+    expect(mediumCells.every(line => Array.from(line).length === 18)).toBe(true)
+    expect(mediumCells[0]?.trim()).not.toBe('')
     const wideCells = logoForCellAspect(1.8)
     expect(wideCells).toHaveLength(6)
-    expect(wideCells.every(line => Array.from(line).length === 16)).toBe(true)
+    expect(wideCells.every(line => Array.from(line).length === 13)).toBe(true)
     expect(wideCells[0]?.trim()).not.toBe('')
-    const tallCells = logoForCellAspect(2.5)
-    expect(tallCells).toHaveLength(6)
-    expect(tallCells.every(line => Array.from(line).length === 22)).toBe(true)
-    expect(tallCells[0]?.trim()).not.toBe('')
     expect(Array.from(logoForCellAspect(0.5)[0]!).length).toBe(12)
-    expect(Array.from(logoForCellAspect(6)[0]!).length).toBe(24)
+    expect(Array.from(logoForCellAspect(6)[0]!).length).toBe(20)
   })
 })
 
